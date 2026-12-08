@@ -10,3 +10,4 @@ pub mod tracing_init;
 pub use transport::TunnelTransport;
 
 pub use transport::quic::QuinnTransport;
+pub use transport::yamux::YamuxTransport;
