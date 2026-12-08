@@ -1,0 +1,278 @@
+//! Wire protocol types and framing for tunneld.
+//!
+//! All messages are serialized with `postcard` and framed with a
+//! length-delimited codec (see [`framing`]).
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// Protocol version. Bumped on incompatible wire changes.
+pub const PROTOCOL_VERSION: u16 = 1;
+
+/// Hard cap on a single frame's payload size (OOM-DoS guard).
+pub const MAX_FRAME_SIZE: usize = 16 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[repr(u16)]
+pub enum MessageKind {
+    // Control plane
+    RegisterConnection = 1,
+    RegisterConnectionResponse = 2,
+    UnregisterConnection = 3,
+    UpdateConfiguration = 4,
+    SendLocalConfiguration = 5,
+    RegisterDatagramSession = 6,
+    UnregisterDatagramSession = 7,
+    Heartbeat = 8,
+    HeartbeatAck = 9,
+    // Data plane
+    HttpRequestHead = 20,
+    HttpResponseHead = 21,
+    BodyChunk = 22,
+    BodyEnd = 23,
+    TcpOpen = 30,
+    TcpAck = 31,
+    ClientOpen = 40,
+    ClientOpenAck = 41,
+    Error = 99,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Envelope {
+    pub version: u16,
+    pub kind: MessageKind,
+    pub payload: Vec<u8>,
+}
+
+impl Envelope {
+    pub fn new(kind: MessageKind, payload: Vec<u8>) -> Self {
+        Self {
+            version: PROTOCOL_VERSION,
+            kind,
+            payload,
+        }
+    }
+}
+
+/// Authentication presented at registration time.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TunnelAuth {
+    pub account_tag: String,
+    pub tunnel_secret: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConnectionOptions {
+    pub client_version: String,
+    pub os_arch: String,
+    pub replace_existing: bool,
+    pub compression_quality: u8,
+    pub num_previous_attempts: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegisterConnection {
+    pub auth: TunnelAuth,
+    pub tunnel_id: [u8; 16],
+    pub conn_index: u8,
+    pub config_hash: u64,
+    pub options: ConnectionOptions,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegisterConnectionResponse {
+    pub conn_uuid: [u8; 16],
+    pub location: String,
+    pub remotely_managed: bool,
+    pub sync_config: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnregisterConnection {
+    pub conn_uuid: [u8; 16],
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegisterDatagramSession {
+    pub session_id: u64,
+    pub dst_ip: Vec<u8>,
+    pub dst_port: u16,
+    pub close_after_idle_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnregisterDatagramSession {
+    pub session_id: u64,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HttpRequestHead {
+    pub method: String,
+    pub uri: String,
+    pub headers: Vec<(String, Vec<u8>)>,
+    pub has_body: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HttpResponseHead {
+    pub status: u16,
+    pub headers: Vec<(String, Vec<u8>)>,
+    pub has_body: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BodyChunk {
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BodyEnd {
+    pub trailers: Vec<(String, Vec<u8>)>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TcpOpen {
+    pub target_host: String,
+    pub target_port: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TcpAck {
+    pub ok: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClientOpen {
+    pub service_token: String,
+    pub target: String,
+    pub udp: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClientOpenAck {
+    pub ok: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateConfiguration {
+    pub version: i32,
+    pub config: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateConfigurationResponse {
+    pub latest_applied_version: i32,
+    pub err: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SendLocalConfiguration {
+    pub config_hash: u64,
+    pub routes: Vec<u8>,
+}
+
+#[derive(Debug, Error)]
+pub enum ProtoError {
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("frame too large: {0} > {1}")]
+    FrameTooLarge(usize, usize),
+    #[error("protocol version mismatch: got {got}, expected {expected}")]
+    VersionMismatch { got: u16, expected: u16 },
+    #[error("unknown message kind: {0}")]
+    UnknownKind(u16),
+    #[error("serialization error: {0}")]
+    Serde(String),
+}
+
+pub fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, ProtoError> {
+    postcard::to_allocvec(value).map_err(|e| ProtoError::Serde(e.to_string()))
+}
+
+pub fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T, ProtoError> {
+    postcard::from_bytes(bytes).map_err(|e| ProtoError::Serde(e.to_string()))
+}
+
+pub mod framing {
+    use super::{MAX_FRAME_SIZE, ProtoError};
+    use bytes::{Buf, BufMut, BytesMut};
+    use tokio_util::codec::{Decoder, Encoder};
+
+    #[derive(Debug, Default, Clone, Copy)]
+    pub struct FrameCodec {
+        pub max_frame_size: usize,
+    }
+
+    impl FrameCodec {
+        pub fn new() -> Self {
+            Self {
+                max_frame_size: MAX_FRAME_SIZE,
+            }
+        }
+    }
+
+    impl Decoder for FrameCodec {
+        type Item = bytes::Bytes;
+        type Error = ProtoError;
+
+        fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
+            if src.len() < 4 {
+                return Ok(None);
+            }
+            let len = u32::from_be_bytes([src[0], src[1], src[2], src[3]]) as usize;
+            if len > self.max_frame_size {
+                return Err(ProtoError::FrameTooLarge(len, self.max_frame_size));
+            }
+            if src.len() < 4 + len {
+                src.reserve(4 + len - src.len());
+                return Ok(None);
+            }
+            src.advance(4);
+            let payload = src.split_to(len).freeze();
+            Ok(Some(payload))
+        }
+    }
+
+    impl Encoder<bytes::Bytes> for FrameCodec {
+        type Error = ProtoError;
+
+        fn encode(&mut self, item: bytes::Bytes, dst: &mut BytesMut) -> Result<(), Self::Error> {
+            if item.len() > self.max_frame_size {
+                return Err(ProtoError::FrameTooLarge(item.len(), self.max_frame_size));
+            }
+            dst.reserve(4 + item.len());
+            dst.put_u32(item.len() as u32);
+            dst.put_slice(&item);
+            Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::BytesMut;
+    use super::*;
+
+    #[test]
+    fn roundtrip_envelope() {
+        let env = Envelope::new(MessageKind::Heartbeat, vec![1, 2, 3]);
+        let bytes = encode(&env).unwrap();
+        let dec: Envelope = decode(&bytes).unwrap();
+        assert_eq!(dec.kind, MessageKind::Heartbeat);
+        assert_eq!(dec.payload, vec![1, 2, 3]);
+        assert_eq!(dec.version, PROTOCOL_VERSION);
+    }
+
+    #[test]
+    fn frame_too_large() {
+        let mut codec = framing::FrameCodec::new();
+        let mut buf = BytesMut::new();
+        buf.put_u32((MAX_FRAME_SIZE + 1) as u32);
+        let res = codec.decode(&mut buf);
+        assert!(matches!(res, Err(ProtoError::FrameTooLarge(_, _))));
+    }
+}
