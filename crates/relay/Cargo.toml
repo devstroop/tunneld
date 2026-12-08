@@ -1,0 +1,20 @@
+[package]
+name = "tunneld-relay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "tunneld-relay"
+path = "src/bin/tunneld-relay.rs"
+
+[dependencies]
+tunneld-proto = { path = "../proto" }
+tunneld-core = { path = "../core" }
+tokio.workspace = true
+clap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+quinn.workspace = true
