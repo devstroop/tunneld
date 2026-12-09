@@ -62,6 +62,11 @@ pub struct IngressTable {
     /// rules. Scoped to this table (rather than a process-global) so that
     /// selection is reproducible and isolated from unrelated traffic.
     ///
+    /// A single counter is shared across all host/path specificity tiers, so
+    /// load-balancing rotation is coupled across unrelated selections under
+    /// mixed traffic. Use a per-tier counter if precise per-tier balancing
+    /// matters.
+    ///
     /// This is an `Arc<AtomicU64>`, so cloning an `IngressTable` shares the
     /// same counter (clones coordinate their load balancing). Use
     /// `IngressTable::new`/`Default` to obtain an independent counter.
@@ -119,25 +124,42 @@ impl IngressTable {
         if candidates.is_empty() {
             return None;
         }
-        // Pick the best specificity tier.
-        let best_key = candidates
+        // Recompute the best specificity tier from healthy candidates first, so
+        // a fully-unhealthy higher-specificity tier can be abandoned in favor of
+        // a healthy lower-specificity backend; fall back to all candidates when
+        // no healthy backend exists.
+        let healthy_candidates: Vec<_> = candidates
             .iter()
-            .map(|(hs, pl, _)| (*hs, *pl))
-            .max()
-            .unwrap();
-        let tier: Vec<IngressRule> = candidates
-            .into_iter()
-            .filter(|(hs, pl, _)| (*hs, *pl) == best_key)
-            .map(|(_, _, r)| r)
+            .filter(|(_, _, r)| r.healthy.load(std::sync::atomic::Ordering::Acquire))
+            .cloned()
             .collect();
+        let pool = if healthy_candidates.is_empty() {
+            &candidates
+        } else {
+            &healthy_candidates
+        };
+        let best_key = pool.iter().map(|(hs, pl, _)| (*hs, *pl)).max().unwrap();
+        let tier: Vec<IngressRule> = pool
+            .iter()
+            .filter(|(hs, pl, _)| (*hs, *pl) == best_key)
+            .map(|(_, _, r)| r.clone())
+            .collect();
+        // Prefer healthy backends within the chosen tier; fall back to all
+        // (including unhealthy) if none in the tier are healthy.
+        let healthy: Vec<IngressRule> = tier
+            .iter()
+            .filter(|r| r.healthy.load(std::sync::atomic::Ordering::Acquire))
+            .cloned()
+            .collect();
+        let tier = if healthy.is_empty() { tier } else { healthy };
+        if tier.is_empty() {
+            return None;
+        }
         if tier.len() == 1 {
             return tier.into_iter().next();
         }
         // Weighted selection among the tied tier.
-        let total: u64 = tier
-            .iter()
-            .map(|r| r.weight.max(1) as u64)
-            .sum();
+        let total: u64 = tier.iter().map(|r| r.weight.max(1) as u64).sum();
         let idx = self.counter.fetch_add(1, Ordering::Relaxed) % total;
         let mut acc = 0u64;
         for r in &tier {
@@ -146,11 +168,10 @@ impl IngressTable {
                 return Some(r.clone());
             }
         }
-        // Invariant: `idx` is in `[0, total)` and `total` is the sum of
-        // `weight.max(1)`, so the accumulated weights must reach `idx` inside
-        // the loop above. This fallback is defensive only.
-        debug_assert!(false, "weighted selection should have returned within the loop");
-        tier.into_iter().last()
+        // Defensive fallback: should be unreachable for non-empty tiers. Log
+        // rather than assert/panic, then degrade gracefully to the last entry.
+        tracing::warn!("weighted selection did not resolve within the tier; using last entry");
+        tier.last().cloned()
     }
 }
 
@@ -257,7 +278,10 @@ mod tests {
     fn method_filtering() {
         let mut r = rule("example.com", "*", "http://127.0.0.1:1");
         r.methods = vec!["GET".into()];
-        let table = IngressTable { rules: vec![r], ..Default::default() };
+        let table = IngressTable {
+            rules: vec![r],
+            ..Default::default()
+        };
         assert!(table
             .match_rule_with_method("example.com", "/", Some("GET"))
             .is_some());
@@ -284,4 +308,3 @@ mod tests {
         }
     }
 }
-
