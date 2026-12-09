@@ -14,7 +14,7 @@ struct Args {
     #[arg(short, long, default_value = "config.toml")]
     config: String,
     #[arg(long)]
-    relay: Option<String>,
+    edge: Option<String>,
     #[arg(long)]
     service_token: Option<String>,
     #[arg(long)]
@@ -51,11 +51,11 @@ async fn main() -> anyhow::Result<()> {
                 ClientConfig::default()
             }
         };
-    let relay_url = args.relay.clone().unwrap_or_else(|| {
-        if cfg.relay_url.is_empty() {
+    let edge_url = args.edge.clone().unwrap_or_else(|| {
+        if cfg.edge_url.is_empty() {
             "127.0.0.1:4433".into()
         } else {
-            cfg.relay_url.clone()
+            cfg.edge_url.clone()
         }
     });
     let service_token = args
@@ -69,26 +69,26 @@ async fn main() -> anyhow::Result<()> {
              Pass --service-token or run with --dev-mode for development."
         );
     }
-    let addr: SocketAddr = match relay_url.parse() {
+    let addr: SocketAddr = match edge_url.parse() {
         Ok(a) => a,
         Err(_) => {
             // First try the value as-is (host:port), then fall back to a
             // default port for bare hostnames/addresses.
-            let addrs: Vec<SocketAddr> = match tokio::net::lookup_host(&relay_url).await {
+            let addrs: Vec<SocketAddr> = match tokio::net::lookup_host(&edge_url).await {
                 Ok(a) => a.collect(),
-                Err(_) => tokio::net::lookup_host(format!("{relay_url}:4433"))
+                Err(_) => tokio::net::lookup_host(format!("{edge_url}:4433"))
                     .await?
                     .collect(),
             };
             addrs
                 .into_iter()
                 .next()
-                .ok_or_else(|| anyhow::anyhow!("no address resolved for {relay_url}"))?
+                .ok_or_else(|| anyhow::anyhow!("no address resolved for {edge_url}"))?
         }
     };
     if dev_mode {
         if !addr.ip().is_loopback() {
-            anyhow::bail!("dev mode is not allowed for non-loopback relay targets");
+            anyhow::bail!("dev mode is not allowed for non-loopback edge targets");
         }
         tracing::warn!("dev mode enabled: authentication is disabled");
     }
@@ -114,7 +114,7 @@ async fn main() -> anyhow::Result<()> {
     let mut endpoint = quinn::Endpoint::client("0.0.0.0:0".parse()?)?;
     endpoint.set_default_client_config(client_config);
     let conn = endpoint.connect(addr, "localhost")?.await?;
-    tracing::info!("connected to relay");
+    tracing::info!("connected to edge");
 
     let listener = TcpListener::bind(&local_listen).await?;
     tracing::info!(%local_listen, "listening for local TCP connections");

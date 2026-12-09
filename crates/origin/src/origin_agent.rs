@@ -12,7 +12,7 @@ use tunneld_proto::{
 
 #[derive(Clone)]
 pub struct OriginAgent {
-    pub relay_addr: SocketAddr,
+    pub edge_addr: SocketAddr,
     pub tunnel_id: [u8; 16],
     pub account_tag: String,
     pub tunnel_secret: Vec<u8>,
@@ -27,7 +27,7 @@ impl OriginAgent {
         let client_config = quinn::ClientConfig::new(std::sync::Arc::new(quic_client_config));
         let mut endpoint = quinn::Endpoint::client("0.0.0.0:0".parse()?)?;
         endpoint.set_default_client_config(client_config);
-        let conn = endpoint.connect(self.relay_addr, "localhost")?.await?;
+        let conn = endpoint.connect(self.edge_addr, "localhost")?.await?;
         // register
         use tunneld_proto::{ConnectionOptions, RegisterConnection, TunnelAuth};
         let reg = RegisterConnection {

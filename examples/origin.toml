@@ -1,5 +1,5 @@
 # Minimal origin configuration
-relay_url = "127.0.0.1:4433"
+edge_url = "127.0.0.1:4433"
 account_tag = "dev"
 tunnel_secret = "secret"
 ha_connections = 1

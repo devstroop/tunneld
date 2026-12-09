@@ -3,20 +3,20 @@ pub mod eyeball;
 pub mod registry;
 pub mod router;
 pub mod server;
-pub mod tcp_relay;
+pub mod tcp_edge;
 
 pub use error::*;
 pub use registry::*;
 pub use server::*;
-pub use tcp_relay::spawn_relay;
-pub use tcp_relay::RelayHandle;
+pub use tcp_edge::spawn_edge;
+pub use tcp_edge::EdgeHandle;
 
 pub fn crate_name() -> &'static str {
-    "relay"
+    "edge"
 }
 
-pub type Registry = crate::registry::RelayRegistry;
-pub type ConnectionRegistry = crate::registry::RelayRegistry;
+pub type Registry = crate::registry::EdgeRegistry;
+pub type ConnectionRegistry = crate::registry::EdgeRegistry;
 pub type ActiveConnection = crate::registry::ActiveConn;
 
 use anyhow::Result;
@@ -96,21 +96,21 @@ pub async fn run(listen: SocketAddr) -> Result<()> {
     let quic_server_config = QuicServerConfig::try_from(server_config.as_ref().clone()).unwrap();
     let server_config = quinn::ServerConfig::with_crypto(std::sync::Arc::new(quic_server_config));
     let endpoint = quinn::Endpoint::server(server_config, listen)?;
-    info!(%listen, "relay listening (QUIC)");
+    info!(%listen, "edge listening (QUIC)");
 
     let origin_slot: Arc<Mutex<Option<Connection>>> = Arc::new(Mutex::new(None));
     let sessions: Arc<Mutex<SessionTable>> = Arc::new(Mutex::new(SessionTable::default()));
     let client_targets: Arc<Mutex<std::collections::HashMap<u64, (IpAddr, u16)>>> =
         Arc::new(Mutex::new(std::collections::HashMap::new()));
     let client_counter = Arc::new(AtomicU64::new(0));
-    let relay_session_counter = Arc::new(AtomicU64::new(0));
+    let edge_session_counter = Arc::new(AtomicU64::new(0));
 
     // QUIC accept loop
     let origin_slot_q = origin_slot.clone();
     let sessions_q = sessions.clone();
     let client_targets_q = client_targets.clone();
     let client_counter_q = client_counter.clone();
-    let relay_session_counter_q = relay_session_counter.clone();
+    let edge_session_counter_q = edge_session_counter.clone();
     tokio::spawn(async move {
         while let Some(conn) = endpoint.accept().await {
             let conn = match conn.await {
@@ -130,7 +130,7 @@ pub async fn run(listen: SocketAddr) -> Result<()> {
                 sessions,
                 client_targets,
                 client_counter,
-                relay_session_counter_q.clone(),
+                edge_session_counter_q.clone(),
             ));
         }
     });
@@ -141,9 +141,9 @@ pub async fn run(listen: SocketAddr) -> Result<()> {
     let sessions_w = sessions.clone();
     let client_targets_w = client_targets.clone();
     let client_counter_w = client_counter.clone();
-    let relay_session_counter_w = relay_session_counter.clone();
+    let edge_session_counter_w = edge_session_counter.clone();
     tokio::spawn(async move {
-        info!(%listen, "relay WS listening (TCP)");
+        info!(%listen, "edge WS listening (TCP)");
         loop {
             if let Ok((stream, _)) = ws_listener.accept().await {
                 let origin_slot = origin_slot_w.clone();
@@ -156,7 +156,7 @@ pub async fn run(listen: SocketAddr) -> Result<()> {
                     sessions,
                     client_targets,
                     client_counter,
-                    relay_session_counter_w.clone(),
+                    edge_session_counter_w.clone(),
                 ));
             }
         }
@@ -170,7 +170,7 @@ pub async fn run(listen: SocketAddr) -> Result<()> {
 pub async fn run(listen: SocketAddr) -> Result<()> {
     let _ = listen;
     Err(anyhow::anyhow!(
-        "dev-tls feature is required for tunneld_relay::run without configured certificates"
+        "dev-tls feature is required for tunneld_edge::run without configured certificates"
     ))
 }
 
@@ -180,7 +180,7 @@ async fn handle_quic_conn(
     sessions: Arc<Mutex<SessionTable>>,
     client_targets: Arc<Mutex<std::collections::HashMap<u64, (IpAddr, u16)>>>,
     client_counter: Arc<AtomicU64>,
-    relay_session_counter: Arc<AtomicU64>,
+    edge_session_counter: Arc<AtomicU64>,
 ) {
     let mut client_ids: Vec<u64> = Vec::new();
     let mut client_task_handles: Vec<tokio::task::JoinHandle<()>> = Vec::new();
@@ -290,7 +290,7 @@ async fn handle_quic_conn(
                         let sessions = sessions.clone();
                         let client_targets = client_targets.clone();
                         let conn_c = conn.clone();
-                        let relay_session_counter = relay_session_counter.clone();
+                        let edge_session_counter = edge_session_counter.clone();
                         let handle = tokio::spawn(async move {
                             client_recv_loop_quic(
                                 conn_c,
@@ -298,7 +298,7 @@ async fn handle_quic_conn(
                                 origin_slot,
                                 sessions,
                                 client_targets,
-                                relay_session_counter,
+                                edge_session_counter,
                             )
                             .await;
                         });
@@ -330,8 +330,8 @@ async fn origin_recv_loop(conn: Connection, sessions: Arc<Mutex<SessionTable>>) 
                     drop_oversized();
                     continue;
                 }
-                if let Some((relay_sid, payload)) = decode_datagram(&data) {
-                    if relay_sid == 0 {
+                if let Some((edge_sid, payload)) = decode_datagram(&data) {
+                    if edge_sid == 0 {
                         // L3 raw IP forwarding to all connected clients.
                         let clients: Vec<ClientSink> = {
                             let mut out = Vec::new();
@@ -348,7 +348,7 @@ async fn origin_recv_loop(conn: Connection, sessions: Arc<Mutex<SessionTable>>) 
                         }
                         continue;
                     }
-                    let entry = sessions.lock().await.sessions.get(&relay_sid).cloned();
+                    let entry = sessions.lock().await.sessions.get(&edge_sid).cloned();
                     if let Some(entry) = entry {
                         let frame = encode_datagram(entry.client_sid, payload);
                         if frame.len() <= MAX_DATAGRAM {
@@ -375,7 +375,7 @@ async fn client_recv_loop_quic(
     origin_slot: Arc<Mutex<Option<Connection>>>,
     sessions: Arc<Mutex<SessionTable>>,
     client_targets: Arc<Mutex<std::collections::HashMap<u64, (IpAddr, u16)>>>,
-    relay_session_counter: Arc<AtomicU64>,
+    edge_session_counter: Arc<AtomicU64>,
 ) {
     loop {
         match conn.read_datagram().await {
@@ -410,9 +410,9 @@ async fn client_recv_loop_quic(
                     }
                     (e, r)
                 };
-                let mut relay_sid: Option<u64> = None;
+                let mut edge_sid: Option<u64> = None;
                 if let Some(Some(rsid)) = existing {
-                    relay_sid = Some(rsid);
+                    edge_sid = Some(rsid);
                 } else if existing == Some(None) {
                     // registration in progress; drop this datagram
                 } else if reserved {
@@ -427,7 +427,7 @@ async fn client_recv_loop_quic(
                     let mut new_rsid = 0u64;
                     if let Some(oc) = origin_conn {
                         if let Ok((mut s, mut r)) = oc.open_bi().await {
-                            new_rsid = relay_session_counter.fetch_add(1, Ordering::Relaxed) + 1;
+                            new_rsid = edge_session_counter.fetch_add(1, Ordering::Relaxed) + 1;
                             let reg = RegisterDatagramSession {
                                 session_id: new_rsid,
                                 dst_ip: ip_bytes(ip),
@@ -471,7 +471,7 @@ async fn client_recv_loop_quic(
                                         client_sid,
                                     },
                                 );
-                                relay_sid = Some(new_rsid);
+                                edge_sid = Some(new_rsid);
                             }
                             Some(Some(rsid)) => {
                                 if new_rsid != 0 && new_rsid != rsid {
@@ -499,7 +499,7 @@ async fn client_recv_loop_quic(
                                         });
                                     }
                                 }
-                                relay_sid = Some(rsid);
+                                edge_sid = Some(rsid);
                             }
                             None => {
                                 table
@@ -512,7 +512,7 @@ async fn client_recv_loop_quic(
                                         client_sid,
                                     },
                                 );
-                                relay_sid = Some(new_rsid);
+                                edge_sid = Some(new_rsid);
                             }
                         }
                     } else {
@@ -527,7 +527,7 @@ async fn client_recv_loop_quic(
                         );
                     }
                 }
-                if let Some(rsid) = relay_sid {
+                if let Some(rsid) = edge_sid {
                     let frame = encode_datagram(rsid, payload);
                     if frame.len() <= MAX_DATAGRAM {
                         let origin_conn = origin_slot.lock().await.clone();
@@ -552,7 +552,7 @@ async fn handle_ws_conn(
     sessions: Arc<Mutex<SessionTable>>,
     client_targets: Arc<Mutex<std::collections::HashMap<u64, (IpAddr, u16)>>>,
     client_counter: Arc<AtomicU64>,
-    relay_session_counter: Arc<AtomicU64>,
+    edge_session_counter: Arc<AtomicU64>,
 ) {
     use tokio_tungstenite::accept_async;
     let ws = match accept_async(stream).await {
@@ -632,9 +632,9 @@ async fn handle_ws_conn(
                     }
                     (e, r)
                 };
-                let mut relay_sid: Option<u64> = None;
+                let mut edge_sid: Option<u64> = None;
                 if let Some(Some(rsid)) = existing {
-                    relay_sid = Some(rsid);
+                    edge_sid = Some(rsid);
                 } else if existing == Some(None) {
                     // registration in progress; drop this datagram
                 } else if reserved {
@@ -649,7 +649,7 @@ async fn handle_ws_conn(
                     let mut new_rsid = 0u64;
                     if let Some(oc) = origin_conn {
                         if let Ok((mut s, mut r)) = oc.open_bi().await {
-                            new_rsid = relay_session_counter.fetch_add(1, Ordering::Relaxed) + 1;
+                            new_rsid = edge_session_counter.fetch_add(1, Ordering::Relaxed) + 1;
                             let reg = RegisterDatagramSession {
                                 session_id: new_rsid,
                                 dst_ip: ip_bytes(ip),
@@ -693,7 +693,7 @@ async fn handle_ws_conn(
                                         client_sid,
                                     },
                                 );
-                                relay_sid = Some(new_rsid);
+                                edge_sid = Some(new_rsid);
                             }
                             Some(Some(rsid)) => {
                                 if new_rsid != 0 && new_rsid != rsid {
@@ -721,7 +721,7 @@ async fn handle_ws_conn(
                                         });
                                     }
                                 }
-                                relay_sid = Some(rsid);
+                                edge_sid = Some(rsid);
                             }
                             None => {
                                 table
@@ -734,7 +734,7 @@ async fn handle_ws_conn(
                                         client_sid,
                                     },
                                 );
-                                relay_sid = Some(new_rsid);
+                                edge_sid = Some(new_rsid);
                             }
                         }
                     } else {
@@ -749,7 +749,7 @@ async fn handle_ws_conn(
                         );
                     }
                 }
-                if let Some(rsid) = relay_sid {
+                if let Some(rsid) = edge_sid {
                     let frame = encode_datagram(rsid, payload);
                     if frame.len() <= MAX_DATAGRAM {
                         let origin_conn = origin_slot.lock().await.clone();
@@ -774,7 +774,7 @@ async fn cleanup_client(
     origin_slot: Arc<Mutex<Option<Connection>>>,
     sessions: Arc<Mutex<SessionTable>>,
 ) {
-    let relay_sids: Vec<u64> = {
+    let edge_sids: Vec<u64> = {
         let mut table = sessions.lock().await;
         let keys: Vec<(u64, u64)> = table
             .client_sessions
@@ -796,7 +796,7 @@ async fn cleanup_client(
     let origin_conn = origin_slot.lock().await.clone();
     if let Some(oc) = origin_conn {
         let mut handles = Vec::new();
-        for rsid in relay_sids {
+        for rsid in edge_sids {
             let oc = oc.clone();
             let handle = tokio::spawn(async move {
                 if let Ok((mut s, mut r)) = oc.open_bi().await {
@@ -896,17 +896,17 @@ fn ip_bytes(ip: IpAddr) -> Vec<u8> {
     }
 }
 
-const MAX_FRAME_SIZE_RELAY: usize = 64 * 1024;
+const MAX_FRAME_SIZE_EDGE: usize = 64 * 1024;
 
 async fn read_frame(recv: &mut quinn::RecvStream) -> anyhow::Result<Vec<u8>> {
     let mut lenbuf = [0u8; 4];
     recv.read_exact(&mut lenbuf).await?;
     let len = u32::from_be_bytes(lenbuf) as usize;
-    if len > MAX_FRAME_SIZE_RELAY {
+    if len > MAX_FRAME_SIZE_EDGE {
         return Err(anyhow::anyhow!(
             "frame too large: {} > {}",
             len,
-            MAX_FRAME_SIZE_RELAY
+            MAX_FRAME_SIZE_EDGE
         ));
     }
     let mut buf = vec![0u8; len];

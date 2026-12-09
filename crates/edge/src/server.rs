@@ -1,4 +1,4 @@
-use crate::registry::{ActiveConn, RelayRegistry};
+use crate::registry::{ActiveConn, EdgeRegistry};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
@@ -7,16 +7,16 @@ use tunneld_proto::{
     UnregisterConnection, UpdateConfiguration, UpdateConfigurationResponse,
 };
 
-pub struct RelayServer {
+pub struct EdgeServer {
     pub listen: SocketAddr,
-    pub registry: Arc<RelayRegistry>,
+    pub registry: Arc<EdgeRegistry>,
 }
 
-impl RelayServer {
+impl EdgeServer {
     pub fn new(listen: SocketAddr) -> Self {
         Self {
             listen,
-            registry: Arc::new(RelayRegistry::new()),
+            registry: Arc::new(EdgeRegistry::new()),
         }
     }
 
@@ -24,7 +24,7 @@ impl RelayServer {
         #[cfg(not(feature = "dev-tls"))]
         {
             return Err(anyhow::anyhow!(
-                "dev-tls feature is required for RelayServer::run without configured certificates"
+                "dev-tls feature is required for EdgeServer::run without configured certificates"
             ));
         }
         #[cfg(feature = "dev-tls")]
@@ -35,7 +35,7 @@ impl RelayServer {
             let server_config =
                 quinn::ServerConfig::with_crypto(std::sync::Arc::new(quic_server_config));
             let endpoint = quinn::Endpoint::server(server_config, self.listen)?;
-            tracing::info!(%self.listen, "relay listening (QUIC)");
+            tracing::info!(%self.listen, "edge listening (QUIC)");
             while let Some(conn) = endpoint.accept().await {
                 let conn = match conn.await {
                     Ok(c) => c,
@@ -72,7 +72,7 @@ async fn write_frame(send: &mut quinn::SendStream, env: &Envelope) -> anyhow::Re
     Ok(())
 }
 
-async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<RelayRegistry>) {
+async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<EdgeRegistry>) {
     let (mut send, mut recv) = match conn.accept_bi().await {
         Ok(s) => s,
         Err(e) => {
@@ -104,7 +104,7 @@ async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<RelayRegistry
     registry.register(active);
     tracing::info!(conn_index = reg.conn_index, "registered origin");
 
-    // All origins registered with this relay are remotely managed by it.
+    // All origins registered with this edge are remotely managed by it.
     let resp = RegisterConnectionResponse {
         conn_uuid: uuid,
         location: "local".into(),
@@ -185,21 +185,21 @@ async fn read_frame_quinn_recv(recv: &mut quinn::RecvStream) -> anyhow::Result<E
     read_frame(recv).await
 }
 
-// --- http-proxy relay (RelayConfig / run_relay / eyeball) ---
+// --- http-proxy edge (EdgeConfig / run_edge / eyeball) ---
 
-use crate::registry::{transport_from_conn, RelayState};
+use crate::registry::{transport_from_conn, EdgeState};
 use futures::{SinkExt, StreamExt};
 use quinn::crypto::rustls::QuicServerConfig;
 use tokio_util::codec::Framed;
 use tunneld_proto::framing::FrameCodec;
 
 #[derive(Clone)]
-pub struct RelayConfig {
+pub struct EdgeConfig {
     pub quic_listen: SocketAddr,
     pub eyeball_listen: SocketAddr,
 }
 
-pub async fn run_relay(config: RelayConfig, state: Arc<RelayState>) -> anyhow::Result<()> {
+pub async fn run_edge(config: EdgeConfig, state: Arc<EdgeState>) -> anyhow::Result<()> {
     if let Ok(secret) = std::env::var("TUNNELD_TUNNEL_SECRET") {
         if let Ok(mut guard) = state.tunnel_secret_hash_str.lock() {
             match tunneld_core::auth::hash_secret_argon2(secret.as_bytes()) {
@@ -210,7 +210,7 @@ pub async fn run_relay(config: RelayConfig, state: Arc<RelayState>) -> anyhow::R
     }
     tracing::info!(
         allowlist_size = state.hostname_to_tunnel.len(),
-        "relay starting"
+        "edge starting"
     );
     let state_quic = state.clone();
     let quic_handle = tokio::spawn(run_quic_listener(config.quic_listen, state_quic));
@@ -239,7 +239,7 @@ pub async fn run_relay(config: RelayConfig, state: Arc<RelayState>) -> anyhow::R
     Ok(())
 }
 
-async fn run_quic_listener(listen: SocketAddr, state: Arc<RelayState>) -> anyhow::Result<()> {
+async fn run_quic_listener(listen: SocketAddr, state: Arc<EdgeState>) -> anyhow::Result<()> {
     #[cfg(not(feature = "dev-tls"))]
     {
         let _ = (listen, state);
@@ -274,7 +274,7 @@ async fn run_quic_listener(listen: SocketAddr, state: Arc<RelayState>) -> anyhow
     }
 }
 
-async fn handle_origin_connection(conn: quinn::Connection, state: Arc<RelayState>) {
+async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>) {
     let transport = transport_from_conn(conn.clone());
     // accept registration stream
     let (stream, _) = match transport.accept_bi().await {

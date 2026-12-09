@@ -12,4 +12,4 @@ RUN apt-get update \
 COPY --from=builder /src/target/release/tunneld-origin /usr/local/bin/tunneld-origin
 USER tunneld
 ENTRYPOINT ["/usr/local/bin/tunneld-origin"]
-CMD ["--relay", "relay:4433", "--dev-mode"]
+CMD ["--edge", "edge:4433", "--dev-mode"]

@@ -107,7 +107,7 @@ pub async fn handle_data_stream(
             return;
         }
     } else {
-        // The relay always sends a trailing BodyEnd; consume it (with a timeout)
+        // The edge always sends a trailing BodyEnd; consume it (with a timeout)
         // so no pending frame is left on the stream.
         let drained = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
@@ -419,7 +419,7 @@ async fn send_end(
 
 // run_origin helper
 pub async fn run_origin(
-    relay_addr: std::net::SocketAddr,
+    edge_addr: std::net::SocketAddr,
     tunnel_id: [u8; 16],
     ingress: SharedIngress,
     account_tag: String,
@@ -452,18 +452,18 @@ pub async fn run_origin(
         };
         endpoint.set_default_client_config(client_config);
 
-        let conn = match endpoint.connect(relay_addr, "localhost") {
+        let conn = match endpoint.connect(edge_addr, "localhost") {
             Ok(c) => match c.await {
                 Ok(conn) => conn,
                 Err(e) => {
-                    tracing::error!(%e, "connect to relay");
+                    tracing::error!(%e, "connect to edge");
                     tokio::time::sleep(backoff).await;
                     backoff = (backoff * 2).min(Duration::from_secs(30));
                     continue;
                 }
             },
             Err(e) => {
-                tracing::error!(%e, "start connect to relay");
+                tracing::error!(%e, "start connect to edge");
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(Duration::from_secs(30));
                 continue;
@@ -563,7 +563,7 @@ pub async fn run_origin(
         // keep alive until connection closes
         conn.closed().await;
         accept_handle.abort();
-        tracing::warn!("relay connection closed; reconnecting");
+        tracing::warn!("edge connection closed; reconnecting");
         tokio::time::sleep(backoff).await;
         backoff = (backoff * 2).min(Duration::from_secs(30));
     }

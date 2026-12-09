@@ -38,11 +38,11 @@ fn _install_crypto() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
-pub async fn run(relay: SocketAddr) -> Result<()> {
+pub async fn run(edge: SocketAddr) -> Result<()> {
     _install_crypto();
     loop {
         // Attempt connection with backoff.
-        let conn = match connect(relay).await {
+        let conn = match connect(edge).await {
             Ok(c) => c,
             Err(e) => {
                 warn!(%e, "origin connect failed");
@@ -62,7 +62,7 @@ pub async fn run(relay: SocketAddr) -> Result<()> {
             }
             continue;
         }
-        info!("origin registered with relay");
+        info!("origin registered with edge");
 
         let sessions: Arc<Mutex<HashMap<u64, Arc<UdpSocket>>>> =
             Arc::new(Mutex::new(HashMap::new()));
@@ -102,7 +102,7 @@ pub async fn run(relay: SocketAddr) -> Result<()> {
                                     Ok(p) => {
                                         let frame = encode_datagram(0, &p);
                                         if let Err(e) = conn_t.send_datagram(Bytes::from(frame)) {
-                                            warn!(%e, "failed to send L3 datagram to relay");
+                                            warn!(%e, "failed to send L3 datagram to edge");
                                         }
                                     }
                                     Err(e) => {
@@ -203,14 +203,14 @@ pub async fn run(relay: SocketAddr) -> Result<()> {
     }
 }
 
-async fn connect(relay: SocketAddr) -> Result<Connection> {
+async fn connect(edge: SocketAddr) -> Result<Connection> {
     use quinn::crypto::rustls::QuicClientConfig;
     let client_config = dev_client_config();
     let quic_client_config = QuicClientConfig::try_from(client_config.as_ref().clone()).unwrap();
     let client_config = quinn::ClientConfig::new(std::sync::Arc::new(quic_client_config));
     let mut endpoint = quinn::Endpoint::client("0.0.0.0:0".parse()?)?;
     endpoint.set_default_client_config(client_config);
-    let conn = endpoint.connect(relay, "localhost")?.await?;
+    let conn = endpoint.connect(edge, "localhost")?.await?;
     Ok(conn)
 }
 
@@ -341,7 +341,7 @@ async fn register_session(
     let sock = Arc::new(sock);
     // insert session before spawning reader task so early responses find it
     sessions.lock().await.insert(req.session_id, sock.clone());
-    // response reader task: local target -> relay
+    // response reader task: local target -> edge
     let conn = conn.clone();
     let sid = req.session_id;
     let sock_clone = sock.clone();

@@ -2,8 +2,8 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
+use tunneld_edge::spawn_edge;
 use tunneld_origin::OriginAgent;
-use tunneld_relay::spawn_relay;
 
 #[tokio::test]
 async fn socks_connect() {
@@ -21,9 +21,9 @@ async fn socks_connect() {
         }
     });
 
-    let relay = spawn_relay(false, false, true, None).await.unwrap();
+    let edge = spawn_edge(false, false, true, None).await.unwrap();
     let origin = OriginAgent {
-        relay_addr: relay.origin_addr,
+        edge_addr: edge.origin_addr,
         tunnel_id: [9u8; 16],
         account_tag: "dev".into(),
         tunnel_secret: vec![1, 2, 3],
@@ -35,7 +35,7 @@ async fn socks_connect() {
     });
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    let mut client = tokio::net::TcpStream::connect(relay.socks_proxy_addr.unwrap())
+    let mut client = tokio::net::TcpStream::connect(edge.socks_proxy_addr.unwrap())
         .await
         .unwrap();
     // greeting
@@ -84,9 +84,9 @@ async fn http_connect() {
         }
     });
 
-    let relay = spawn_relay(false, true, false, None).await.unwrap();
+    let edge = spawn_edge(false, true, false, None).await.unwrap();
     let origin = OriginAgent {
-        relay_addr: relay.origin_addr,
+        edge_addr: edge.origin_addr,
         tunnel_id: [10u8; 16],
         account_tag: "dev".into(),
         tunnel_secret: vec![1, 2, 3],
@@ -98,7 +98,7 @@ async fn http_connect() {
     });
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    let mut client = tokio::net::TcpStream::connect(relay.http_proxy_addr.unwrap())
+    let mut client = tokio::net::TcpStream::connect(edge.http_proxy_addr.unwrap())
         .await
         .unwrap();
     let connect_req = format!(
@@ -146,7 +146,7 @@ async fn bastion_echo() {
         }
     });
 
-    let relay = spawn_relay(
+    let edge = spawn_edge(
         true,
         false,
         false,
@@ -155,7 +155,7 @@ async fn bastion_echo() {
     .await
     .unwrap();
     let origin = OriginAgent {
-        relay_addr: relay.origin_addr,
+        edge_addr: edge.origin_addr,
         tunnel_id: [11u8; 16],
         account_tag: "dev".into(),
         tunnel_secret: vec![1, 2, 3],
@@ -167,7 +167,7 @@ async fn bastion_echo() {
     });
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    let mut client = tokio::net::TcpStream::connect(relay.tcp_proxy_addr.unwrap())
+    let mut client = tokio::net::TcpStream::connect(edge.tcp_proxy_addr.unwrap())
         .await
         .unwrap();
     client.write_all(b"hello bastion").await.unwrap();

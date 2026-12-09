@@ -28,7 +28,7 @@ use uuid::Uuid;
 #[derive(Parser, Debug)]
 struct Args {
     #[arg(short, long, default_value = "127.0.0.1:4433")]
-    relay: String,
+    edge: String,
     #[arg(short, long)]
     config: Option<PathBuf>,
     // multi-ha / config mode
@@ -111,9 +111,9 @@ async fn main() -> anyhow::Result<()> {
             async move { serve_management_with_shutdown(mgmt_cfg, shutdown_for_mgmt).await },
         );
 
-    // Fallback transport path (yamux over TCP/TLS) for non-QUIC relay URLs.
-    if is_fallback_scheme(&args.relay) {
-        let (prefer_quic, addr, server_name) = parse_target(&args.relay)?;
+    // Fallback transport path (yamux over TCP/TLS) for non-QUIC edge URLs.
+    if is_fallback_scheme(&args.edge) {
+        let (prefer_quic, addr, server_name) = parse_target(&args.edge)?;
         tracing::info!(%addr, prefer_quic, %server_name, "origin starting (fallback)");
 
         let client_config = dev_client_config();
@@ -149,12 +149,12 @@ async fn main() -> anyhow::Result<()> {
             }
         };
 
-        tracing::info!("connected to relay");
+        tracing::info!("connected to edge");
         register_transport(&*transport).await?;
         tracing::info!("registered");
 
         // Stay connected for the lifetime of the process; do not auto-exit.
-        // The origin remains registered with the relay until a shutdown signal.
+        // The origin remains registered with the edge until a shutdown signal.
         // Supervise the management server alongside the shutdown token so an
         // early management failure is surfaced instead of being swallowed.
         tokio::select! {
@@ -183,7 +183,7 @@ async fn main() -> anyhow::Result<()> {
                     tracing::error!(error = %e, path = %path.display(), "failed to parse config file; falling back to CLI defaults (hot-reload disabled)");
                     (
                         OriginConfig {
-                            relay_url: args.relay.clone(),
+                            edge_url: args.edge.clone(),
                             account_tag: args.account_tag.clone(),
                             tunnel_secret: args.tunnel_secret.clone(),
                             ha_connections: args.ha_connections,
@@ -196,7 +196,7 @@ async fn main() -> anyhow::Result<()> {
         } else {
             (
                 OriginConfig {
-                    relay_url: args.relay.clone(),
+                    edge_url: args.edge.clone(),
                     account_tag: args.account_tag.clone(),
                     tunnel_secret: args.tunnel_secret.clone(),
                     ha_connections: args.ha_connections,
@@ -210,7 +210,7 @@ async fn main() -> anyhow::Result<()> {
         let supervisor = OriginSupervisor {
             config: store,
             config_path: watch_path,
-            relay_addr: args.relay,
+            edge_addr: args.edge,
             server_name: "localhost".into(),
             token: shutdown.clone(),
         };
@@ -248,10 +248,10 @@ async fn main() -> anyhow::Result<()> {
              Pass --service-token or run with --dev-mode for development."
         );
     }
-    let addr: SocketAddr = args.relay.parse()?;
+    let addr: SocketAddr = args.edge.parse()?;
     if dev_mode {
         if !addr.ip().is_loopback() {
-            anyhow::bail!("dev mode is not allowed for non-loopback relay targets");
+            anyhow::bail!("dev mode is not allowed for non-loopback edge targets");
         }
         tracing::warn!("dev mode enabled: authentication is disabled");
     }
@@ -263,7 +263,7 @@ async fn main() -> anyhow::Result<()> {
     let mut endpoint = quinn::Endpoint::client("0.0.0.0:0".parse()?)?;
     endpoint.set_default_client_config(client_config);
     let conn = endpoint.connect(addr, "localhost")?.await?;
-    tracing::info!("connected to relay");
+    tracing::info!("connected to edge");
 
     let (mut send, mut recv) = conn.open_bi().await?;
     let reg = RegisterConnection {
@@ -341,7 +341,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 fn parse_target(s: &str) -> anyhow::Result<(bool, std::net::SocketAddr, String)> {
-    // Derive a server name / SNI host from the relay URL.
+    // Derive a server name / SNI host from the edge URL.
     let host_candidate = s.split("://").nth(1).unwrap_or(s);
     let host_candidate = host_candidate.split('/').next().unwrap_or(host_candidate);
     // Properly split a host (including bracketed IPv6 literals) from an
@@ -477,7 +477,7 @@ async fn register_transport(transport: &dyn TunnelTransport) -> anyhow::Result<(
     let resp_env: Envelope = tunneld_proto::decode(&payload)?;
     if resp_env.kind == MessageKind::Error {
         anyhow::bail!(
-            "relay registration failed: {}",
+            "edge registration failed: {}",
             String::from_utf8_lossy(&resp_env.payload)
         );
     }

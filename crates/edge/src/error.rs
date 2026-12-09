@@ -3,7 +3,7 @@ use tunneld_core::CoreError;
 use tunneld_proto::ProtoError;
 
 #[derive(Debug, Error)]
-pub enum RelayError {
+pub enum EdgeError {
     #[error("core error: {0}")]
     Core(#[from] CoreError),
     #[error("protocol error: {0}")]
@@ -28,10 +28,10 @@ pub enum RelayError {
     Other(String),
 }
 
-pub type Error = RelayError;
-pub type RelayResult<T> = Result<T, RelayError>;
+pub type Error = EdgeError;
+pub type EdgeResult<T> = Result<T, EdgeError>;
 
-impl RelayError {
+impl EdgeError {
     pub fn transport(msg: impl Into<String>) -> Self {
         Self::Transport(msg.into())
     }
@@ -58,24 +58,24 @@ impl RelayError {
     }
 }
 
-pub type TunneldRelayError = RelayError;
+pub type TunneldEdgeError = EdgeError;
 
 pub trait Context<T> {
-    fn context<C: Into<String>>(self, ctx: C) -> Result<T, RelayError>;
-    fn with_context<C, F>(self, f: F) -> Result<T, RelayError>
+    fn context<C: Into<String>>(self, ctx: C) -> Result<T, EdgeError>;
+    fn with_context<C, F>(self, f: F) -> Result<T, EdgeError>
     where
         C: Into<String>,
         F: FnOnce() -> C;
 }
 impl<T, E: std::fmt::Display> Context<T> for std::result::Result<T, E> {
-    fn context<C: Into<String>>(self, ctx: C) -> Result<T, RelayError> {
-        self.map_err(|e| RelayError::other(format!("{}: {}", ctx.into(), e)))
+    fn context<C: Into<String>>(self, ctx: C) -> Result<T, EdgeError> {
+        self.map_err(|e| EdgeError::other(format!("{}: {}", ctx.into(), e)))
     }
-    fn with_context<C, F>(self, f: F) -> Result<T, RelayError>
+    fn with_context<C, F>(self, f: F) -> Result<T, EdgeError>
     where
         C: Into<String>,
         F: FnOnce() -> C,
     {
-        self.map_err(|e| RelayError::other(format!("{}: {}", f().into(), e)))
+        self.map_err(|e| EdgeError::other(format!("{}: {}", f().into(), e)))
     }
 }

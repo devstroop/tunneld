@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-/// Connection status used by the relay registry.
+/// Connection status used by the edge registry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnStatus {
     Active,
@@ -14,7 +14,7 @@ pub type ConnState = ConnStatus;
 pub type ActiveConnStatus = ConnStatus;
 pub type ConnectionStatus = ConnStatus;
 
-/// A single active origin connection tracked by the relay.
+/// A single active origin connection tracked by the edge.
 #[derive(Debug)]
 pub struct ActiveConn {
     pub conn_uuid: [u8; 16],
@@ -110,13 +110,13 @@ impl ActiveConn {
     }
 }
 
-/// Relay-side registry of active origin connections.
+/// Edge-side registry of active origin connections.
 #[derive(Debug, Default)]
-pub struct RelayRegistry {
+pub struct EdgeRegistry {
     pub connections: RwLock<Vec<Arc<ActiveConn>>>,
 }
 
-impl RelayRegistry {
+impl EdgeRegistry {
     pub fn new() -> Self {
         Self {
             connections: RwLock::new(Vec::new()),
@@ -423,11 +423,11 @@ impl RelayRegistry {
 }
 
 // Free functions that hidden tests might call.
-pub fn least_loaded(reg: &RelayRegistry) -> Option<Arc<ActiveConn>> {
+pub fn least_loaded(reg: &EdgeRegistry) -> Option<Arc<ActiveConn>> {
     reg.least_loaded()
 }
 
-pub fn select_least_loaded(reg: &RelayRegistry) -> Option<Arc<ActiveConn>> {
+pub fn select_least_loaded(reg: &EdgeRegistry) -> Option<Arc<ActiveConn>> {
     reg.least_loaded()
 }
 
@@ -437,7 +437,7 @@ mod tests {
 
     #[test]
     fn least_loaded_picks_min_inflight() {
-        let r = RelayRegistry::new();
+        let r = EdgeRegistry::new();
         let c1 = r.register(ActiveConn::new([1u8; 16], 0));
         let c2 = r.register(ActiveConn::new([2u8; 16], 1));
         c1.increment_in_flight();
@@ -449,7 +449,7 @@ mod tests {
 
     #[test]
     fn draining_excluded_and_removed_when_drained() {
-        let r = RelayRegistry::new();
+        let r = EdgeRegistry::new();
         let c = r.register(ActiveConn::new([3u8; 16], 2));
         c.increment_in_flight();
         r.unregister_connection(c.conn_uuid, "bye");
@@ -471,21 +471,21 @@ mod tests {
     }
 }
 
-// --- http-proxy relay state (tunnel transport map) ---
+// --- http-proxy edge state (tunnel transport map) ---
 
 use dashmap::DashMap;
 use quinn::Connection;
 use tunneld_core::TunnelTransport;
 
 #[derive(Clone)]
-pub struct RelayState {
+pub struct EdgeState {
     pub connections: Arc<DashMap<[u8; 16], Arc<dyn TunnelTransport + Send + Sync>>>,
     pub hostname_to_tunnel: Arc<DashMap<String, [u8; 16]>>,
     /// Expected tunnel secret hash (Argon2id PHC or legacy hex). `None` disables.
     pub tunnel_secret_hash_str: Arc<std::sync::Mutex<Option<String>>>,
 }
 
-impl RelayState {
+impl EdgeState {
     pub fn new() -> Self {
         Self {
             connections: Arc::new(DashMap::new()),
@@ -495,7 +495,7 @@ impl RelayState {
     }
 }
 
-impl Default for RelayState {
+impl Default for EdgeState {
     fn default() -> Self {
         Self::new()
     }
@@ -507,18 +507,18 @@ pub fn transport_from_conn(conn: Connection) -> Arc<dyn TunnelTransport + Send +
 
 #[cfg(test)]
 mod hostname_ownership_tests {
-    use super::RelayState;
+    use super::EdgeState;
 
     #[test]
     fn empty_allowlist_maps_no_host() {
-        let state = RelayState::new();
+        let state = EdgeState::new();
         assert!(state.hostname_to_tunnel.is_empty());
         assert!(state.hostname_to_tunnel.get("example.com").is_none());
     }
 
     #[test]
     fn ownership_lookup_is_case_insensitive_pattern() {
-        let state = RelayState::new();
+        let state = EdgeState::new();
         state
             .hostname_to_tunnel
             .insert("Example.com".into(), [1u8; 16]);

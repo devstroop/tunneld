@@ -15,23 +15,23 @@ async fn udp_echo() {
         }
     });
 
-    let relay_addr: SocketAddr = "127.0.0.1:19100".parse().unwrap();
+    let edge_addr: SocketAddr = "127.0.0.1:19100".parse().unwrap();
     tokio::spawn(async move {
-        tunneld_relay::run(relay_addr).await.unwrap();
+        tunneld_edge::run(edge_addr).await.unwrap();
     });
     tokio::time::sleep(Duration::from_millis(300)).await;
 
-    let origin_relay = relay_addr;
+    let origin_edge = edge_addr;
     tokio::spawn(async move {
-        tunneld_origin::run(origin_relay).await.unwrap();
+        tunneld_origin::run(origin_edge).await.unwrap();
     });
     tokio::time::sleep(Duration::from_millis(300)).await;
 
     let listen_addr: SocketAddr = "127.0.0.1:19098".parse().unwrap();
     let target = "127.0.0.1:19101".to_string();
-    let relay_for_client = relay_addr;
+    let edge_for_client = edge_addr;
     tokio::spawn(async move {
-        tunneld_client::run(relay_for_client, listen_addr, target, false)
+        tunneld_client::run(edge_for_client, listen_addr, target, false)
             .await
             .unwrap();
     });

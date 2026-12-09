@@ -1,4 +1,4 @@
-//! Admin REST + WebSocket API + metrics for tunneld-relay.
+//! Admin REST + WebSocket API + metrics for tunneld-edge.
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, FromRequestParts, Query};
@@ -173,7 +173,7 @@ async fn serve_admin_inner(
         .layer(Extension(state.clone()));
 
     let listener = TcpListener::bind(config.listen).await?;
-    tracing::info!(addr = %config.listen, "relay admin server listening");
+    tracing::info!(addr = %config.listen, "edge admin server listening");
     if let Some(shutdown) = shutdown {
         axum::serve(
             listener,

@@ -34,28 +34,23 @@ fn _install_crypto() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
-pub async fn run(
-    relay: SocketAddr,
-    listen: SocketAddr,
-    target: String,
-    use_ws: bool,
-) -> Result<()> {
+pub async fn run(edge: SocketAddr, listen: SocketAddr, target: String, use_ws: bool) -> Result<()> {
     _install_crypto();
     if use_ws {
-        run_ws(relay, listen, target).await
+        run_ws(edge, listen, target).await
     } else {
-        run_quic(relay, listen, target).await
+        run_quic(edge, listen, target).await
     }
 }
 
-async fn run_quic(relay: SocketAddr, listen: SocketAddr, target: String) -> Result<()> {
+async fn run_quic(edge: SocketAddr, listen: SocketAddr, target: String) -> Result<()> {
     use quinn::crypto::rustls::QuicClientConfig;
     let client_config = dev_client_config();
     let quic_client_config = QuicClientConfig::try_from(client_config.as_ref().clone()).unwrap();
     let client_config = quinn::ClientConfig::new(std::sync::Arc::new(quic_client_config));
     let mut endpoint = quinn::Endpoint::client("0.0.0.0:0".parse()?)?;
     endpoint.set_default_client_config(client_config);
-    let conn = endpoint.connect(relay, "localhost")?.await?;
+    let conn = endpoint.connect(edge, "localhost")?.await?;
 
     // ClientOpen
     let (mut send, mut recv) = conn.open_bi().await?;
@@ -114,7 +109,7 @@ async fn run_quic(relay: SocketAddr, listen: SocketAddr, target: String) -> Resu
                                     Ok(p) => {
                                         let frame = encode_datagram(0, &p);
                                         if let Err(e) = conn_t.send_datagram(Bytes::from(frame)) {
-                                            warn!(%e, "failed to send L3 datagram to relay");
+                                            warn!(%e, "failed to send L3 datagram to edge");
                                         }
                                     }
                                     Err(e) => {
@@ -198,18 +193,18 @@ async fn run_quic(relay: SocketAddr, listen: SocketAddr, target: String) -> Resu
             }
             _ = conn.closed() => {
                 recv_handle.abort();
-                return Err(anyhow::anyhow!("relay connection closed"));
+                return Err(anyhow::anyhow!("edge connection closed"));
             }
         }
     }
 }
 
-async fn run_ws(relay: SocketAddr, listen: SocketAddr, target: String) -> Result<()> {
+async fn run_ws(edge: SocketAddr, listen: SocketAddr, target: String) -> Result<()> {
     use tokio_tungstenite::connect_async;
-    let url = if relay.ip().is_ipv6() {
-        format!("ws://[{}]:{}/", relay.ip(), relay.port())
+    let url = if edge.ip().is_ipv6() {
+        format!("ws://[{}]:{}/", edge.ip(), edge.port())
     } else {
-        format!("ws://{}:{}/", relay.ip(), relay.port())
+        format!("ws://{}:{}/", edge.ip(), edge.port())
     };
     let (ws, _) = connect_async(&url).await?;
     use futures_util::{SinkExt, StreamExt};
@@ -310,12 +305,12 @@ async fn run_ws(relay: SocketAddr, listen: SocketAddr, target: String) -> Result
             }
             _ = &mut loss_rx => {
                 read_handle.abort();
-                return Err(anyhow::anyhow!("relay connection closed"));
+                return Err(anyhow::anyhow!("edge connection closed"));
             }
             res = &mut read_handle => {
                 let _ = res;
                 read_handle.abort();
-                return Err(anyhow::anyhow!("relay connection closed"));
+                return Err(anyhow::anyhow!("edge connection closed"));
             }
         }
     }

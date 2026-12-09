@@ -11,7 +11,7 @@ use tunneld_proto::{
 // (endpoint lifetime is managed by keeping a live handle until connect_once returns)
 
 pub struct OriginConnection {
-    pub relay_addr: String,
+    pub edge_addr: String,
     pub server_name: String,
     pub conn_index: u8,
     pub config: SharedConfig<OriginConfig>,
@@ -92,16 +92,16 @@ impl OriginConnection {
         let mut endpoint = quinn::Endpoint::client("0.0.0.0:0".parse()?)?;
         endpoint.set_default_client_config(client_config);
 
-        // Resolve the relay address from the shared config (relay_url), falling
+        // Resolve the edge address from the shared config (edge_url), falling
         // back to the CLI-provided address, so hot-reloaded config takes effect.
         // Note: config changes are applied on the next reconnect attempt.
         let cfg = self.config.load();
-        let relay_url = if cfg.relay_url.is_empty() {
-            self.relay_addr.clone()
+        let edge_url = if cfg.edge_url.is_empty() {
+            self.edge_addr.clone()
         } else {
-            cfg.relay_url.clone()
+            cfg.edge_url.clone()
         };
-        let addr = resolve_relay_addr(&relay_url).await?;
+        let addr = resolve_edge_addr(&edge_url).await?;
         let conn = endpoint.connect(addr, &self.server_name)?.await?;
 
         let (mut send, mut recv) = conn.open_bi().await?;
@@ -135,7 +135,7 @@ impl OriginConnection {
             anyhow::bail!("unexpected response kind");
         }
         let resp: RegisterConnectionResponse = tunneld_proto::decode(&resp_env.payload)?;
-        // Honor the relay's remote-management intent from registration.
+        // Honor the edge's remote-management intent from registration.
         if resp.remotely_managed {
             self.config.rcu(|cur| {
                 let mut cfg = (**cur).clone();
@@ -143,9 +143,9 @@ impl OriginConnection {
                 Arc::new(cfg)
             });
         }
-        tracing::info!(conn_index = self.conn_index, "registered with relay");
+        tracing::info!(conn_index = self.conn_index, "registered with edge");
 
-        // control loop: handle incoming streams from relay + shutdown
+        // control loop: handle incoming streams from edge + shutdown
         let conn_clone = conn.clone();
         let endpoint_clone = endpoint.clone();
         let token = self.token.clone();
@@ -287,8 +287,8 @@ fn apply_remote_config(
         // fields from the latest snapshot.
         let mut new_cfg = parsed.clone();
         new_cfg.config_path = cur.config_path.clone();
-        if new_cfg.relay_url.is_empty() {
-            new_cfg.relay_url = cur.relay_url.clone();
+        if new_cfg.edge_url.is_empty() {
+            new_cfg.edge_url = cur.edge_url.clone();
         }
         if new_cfg.ha_connections == 0 {
             new_cfg.ha_connections = cur.ha_connections;
@@ -313,7 +313,7 @@ fn apply_remote_config(
     }
 }
 
-pub async fn resolve_relay_addr(s: &str) -> anyhow::Result<std::net::SocketAddr> {
+pub async fn resolve_edge_addr(s: &str) -> anyhow::Result<std::net::SocketAddr> {
     if let Ok(addr) = s.parse() {
         return Ok(addr);
     }

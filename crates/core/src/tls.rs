@@ -185,7 +185,7 @@ pub fn client_config(
 }
 
 // ---------------------------------------------------------------------------
-// SNI-based cert resolver (relay)
+// SNI-based cert resolver (edge)
 // ---------------------------------------------------------------------------
 
 use rustls::server::ResolvesServerCert;
