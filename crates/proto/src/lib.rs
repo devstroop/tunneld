@@ -38,6 +38,10 @@ pub enum MessageKind {
     ClientOpen = 40,
     ClientOpenAck = 41,
     Error = 99,
+    // L3 / ICMP (v2)
+    L3Packet = 50,
+    L3Register = 51,
+    L3RegisterAck = 52,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -189,6 +193,32 @@ pub struct SendLocalConfiguration {
     pub config_hash: u64,
     pub routes: Vec<u8>,
 }
+
+
+// L3 / ICMP v2 wire helpers
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct L3Register {
+    pub client_ip: Vec<u8>,
+    pub prefix_len: u8,
+    pub mtu: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct L3RegisterAck {
+    pub ok: bool,
+    pub assigned_ip: Vec<u8>,
+    pub gateway_ip: Vec<u8>,
+    pub prefix_len: u8,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct L3Packet {
+    pub bytes: Vec<u8>,
+}
+
+pub mod packet;
+pub use packet::*;
 
 #[derive(Debug, Error)]
 pub enum ProtoError {
