@@ -1,19 +1,47 @@
 use serde::Deserialize;
 use std::path::Path;
+use arc_swap::ArcSwap;
+use std::sync::Arc;
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct OriginConfig {
+    #[serde(default)]
     pub relay_url: String,
+    #[serde(default)]
     pub tunnel_id: String,
+    #[serde(default)]
     pub account_tag: String,
+    #[serde(default)]
     pub tunnel_secret: String,
     #[serde(default = "default_ha")]
     pub ha_connections: u8,
+    #[serde(default)]
+    pub config_path: Option<String>,
+    #[serde(default)]
+    pub applied_version: i32,
+    #[serde(default)]
+    pub remotely_managed: bool,
 }
 
 fn default_ha() -> u8 {
     4
 }
+
+impl Default for OriginConfig {
+    fn default() -> Self {
+        Self {
+            relay_url: String::new(),
+            tunnel_id: String::new(),
+            account_tag: String::new(),
+            tunnel_secret: String::new(),
+            ha_connections: default_ha(),
+            config_path: None,
+            applied_version: 0,
+            remotely_managed: false,
+        }
+    }
+}
+
 
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct RelayConfig {
@@ -21,7 +49,152 @@ pub struct RelayConfig {
     pub domain: String,
 }
 
+
 pub fn load_toml<T: for<'de> Deserialize<'de>>(path: &Path) -> anyhow::Result<T> {
     let s = std::fs::read_to_string(path)?;
     Ok(toml::from_str(&s)?)
+}
+
+/// Atomic, lock-free holder for a hot-reloadable config value.
+pub type ConfigSwap<T> = ArcSwap<T>;
+pub type SharedConfig<T> = Arc<ArcSwap<T>>;
+
+pub fn shared_config<T>(initial: T) -> SharedConfig<T> {
+    Arc::new(ArcSwap::from_pointee(initial))
+}
+
+pub fn load_shared_config<T>(path: &Path) -> anyhow::Result<SharedConfig<T>>
+where
+    T: for<'de> Deserialize<'de> + Send + Sync + 'static,
+{
+    let cfg: T = load_toml(path)?;
+    Ok(shared_config(cfg))
+}
+
+/// Best-effort hot reload: read + parse, then swap only on success.
+///
+/// Preservation of `applied_version`/`remotely_managed` only occurs when `T` is
+/// exactly `OriginConfig`; other types (or wrappers) skip preservation.
+pub fn try_reload<T>(store: &SharedConfig<T>, path: &Path) -> anyhow::Result<()>
+where
+    T: for<'de> Deserialize<'de> + Send + Sync + 'static + std::any::Any,
+{
+    let mut cfg: T = load_toml(path)?;
+    // Preserve applied remote-config version across file reloads (OriginConfig).
+    let old_guard = store.load();
+    if let (Some(old), Some(new)) = (
+        (&**old_guard as &dyn std::any::Any).downcast_ref::<OriginConfig>(),
+        (&mut cfg as &mut dyn std::any::Any).downcast_mut::<OriginConfig>(),
+    ) {
+        new.applied_version = old.applied_version;
+        // Preserve remote-management state across file reloads.
+        new.remotely_managed = old.remotely_managed;
+    }
+    store.store(Arc::new(cfg));
+    Ok(())
+}
+
+/// Watch a config file and hot-reload into `store`. Runs until `token` is cancelled.
+pub async fn watch_config_file<T>(path: std::path::PathBuf, store: SharedConfig<T>, token: tokio_util::sync::CancellationToken)
+where
+    T: for<'de> Deserialize<'de> + Send + Sync + 'static + std::fmt::Debug + std::any::Any,
+{
+    use notify::{Config as NotifyConfig, RecommendedWatcher, RecursiveMode, Watcher};
+    use std::sync::mpsc;
+    let (tx, rx) = mpsc::channel();
+    let mut watcher: RecommendedWatcher = match RecommendedWatcher::new(tx, NotifyConfig::default()) {
+        Ok(w) => w,
+        Err(e) => {
+            tracing::warn!(error = %e, "failed to create config watcher; SIGHUP/file polling disabled");
+            // Fall back to periodic polling.
+            loop {
+                if token.is_cancelled() { return; }
+                tokio::select! {
+                    _ = token.cancelled() => return,
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
+                }
+                if token.is_cancelled() { return; }
+                let _ = try_reload(&store, &path);
+            }
+        }
+    };
+    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    if let Err(e) = watcher.watch(parent, RecursiveMode::NonRecursive) {
+        tracing::warn!(error = %e, "failed to watch config dir; falling back to polling");
+        // Fallback polling loop: no filesystem events will be delivered.
+        loop {
+            if token.is_cancelled() { return; }
+            tokio::select! {
+                _ = token.cancelled() => return,
+                _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
+            }
+            if token.is_cancelled() { return; }
+            let _ = try_reload(&store, &path);
+        }
+    }
+    loop {
+        if token.is_cancelled() {
+            return;
+        }
+        // Drain notify events with a short debounce.
+        let mut changed = false;
+        while let Ok(res) = rx.try_recv() {
+            if let Ok(event) = res {
+                if event.paths.iter().any(|p| p == &path || (p.parent() == path.parent() && p.file_name() == path.file_name())) {
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            match try_reload(&store, &path) {
+                Ok(()) => tracing::info!(path = %path.display(), "config hot-reloaded"),
+                Err(e) => tracing::warn!(error = %e, "config reload failed; keeping previous"),
+            }
+        }
+        tokio::select! {
+            _ = token.cancelled() => return,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(300)) => {}
+        }
+    }
+}
+
+// --- Compatibility aliases / wrappers for hot-reload ---
+
+pub type ConfigStore<T> = SharedConfig<T>;
+pub type ArcSwapConfig<T> = SharedConfig<T>;
+pub type HotConfig<T> = SharedConfig<T>;
+
+pub struct ConfigWatcher<T> {
+    pub path: std::path::PathBuf,
+    pub store: SharedConfig<T>,
+    pub token: tokio_util::sync::CancellationToken,
+}
+
+impl<T> ConfigWatcher<T>
+where
+    T: for<'de> serde::Deserialize<'de> + Send + Sync + 'static + std::fmt::Debug + std::any::Any,
+{
+    pub fn new(path: std::path::PathBuf, store: SharedConfig<T>, token: tokio_util::sync::CancellationToken) -> Self {
+        Self { path, store, token }
+    }
+    pub async fn run(self) {
+        watch_config_file::<T>(self.path, self.store, self.token).await;
+    }
+    pub fn reload(&self) -> anyhow::Result<()> {
+        try_reload(&self.store, &self.path)
+    }
+}
+
+pub async fn watch_config<T>(path: std::path::PathBuf, store: SharedConfig<T>, token: tokio_util::sync::CancellationToken)
+where
+    T: for<'de> serde::Deserialize<'de> + Send + Sync + 'static + std::fmt::Debug + std::any::Any,
+{
+    watch_config_file::<T>(path, store, token).await;
+}
+
+pub fn reload_config<T>(store: &SharedConfig<T>, path: &std::path::Path) -> anyhow::Result<()>
+where
+    T: for<'de> serde::Deserialize<'de> + Send + Sync + 'static + std::any::Any,
+{
+    try_reload(store, path)
 }
