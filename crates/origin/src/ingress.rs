@@ -1,4 +1,5 @@
 use arc_swap::ArcSwap;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
@@ -6,23 +7,92 @@ pub struct IngressRule {
     pub hostname: String,    // exact, wildcard "*" or "*.example.com"
     pub path: String,        // path prefix or "*" catch-all
     pub service_url: String, // e.g. http://127.0.0.1:8080
+    /// Allowed HTTP methods. Empty or contains "*" means all methods.
+    pub methods: Vec<String>,
+    /// Relative weight for load balancing among equally-specific rules.
+    /// A value of 0 is treated as 1.
+    pub weight: u32,
+}
+
+impl Default for IngressRule {
+    fn default() -> Self {
+        Self {
+            hostname: String::new(),
+            path: String::new(),
+            service_url: String::new(),
+            methods: Vec::new(),
+            weight: 1,
+        }
+    }
+}
+
+impl IngressRule {
+    pub fn new(hostname: &str, path: &str, service_url: &str) -> Self {
+        Self {
+            hostname: hostname.into(),
+            path: path.into(),
+            service_url: service_url.into(),
+            methods: Vec::new(),
+            weight: 1,
+        }
+    }
+
+    pub fn method_allowed(&self, method: &str) -> bool {
+        if self.methods.is_empty() {
+            return true;
+        }
+        self.methods
+            .iter()
+            .any(|m| m == "*" || m.eq_ignore_ascii_case(method))
+    }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct IngressTable {
     pub rules: Vec<IngressRule>,
+    /// Per-table counter driving weighted load balancing among equally-specific
+    /// rules. Scoped to this table (rather than a process-global) so that
+    /// selection is reproducible and isolated from unrelated traffic.
+    ///
+    /// This is an `Arc<AtomicU64>`, so cloning an `IngressTable` shares the
+    /// same counter (clones coordinate their load balancing). Use
+    /// `IngressTable::new`/`Default` to obtain an independent counter.
+    pub counter: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
+
+// Counter is now scoped to each IngressTable (see `IngressTable::counter`).
 
 impl IngressTable {
     pub fn match_rule(&self, host: &str, path: &str) -> Option<IngressRule> {
+        self.match_rule_with_method(host, path, None)
+    }
+
+    /// Match a rule, optionally filtering by HTTP method.
+    ///
+    /// Among rules with equal host/path specificity, selection is weighted by
+    /// each rule's `weight` (a value of 0 is treated as 1) and rotates across
+    /// calls using this table's own counter, so equally-specific rules are
+    /// load-balanced rather than always resolving to the first declared rule.
+    pub fn match_rule_with_method(
+        &self,
+        host: &str,
+        path: &str,
+        method: Option<&str>,
+    ) -> Option<IngressRule> {
         let host = tunneld_core::strip_port(host).to_ascii_lowercase();
-        let mut best: Option<(usize, usize, IngressRule)> = None; // (host specificity, path len, rule)
+        // Collect all matching rules.
+        let mut candidates: Vec<(usize, usize, IngressRule)> = Vec::new(); // (host_spec, path_len, rule)
         for r in &self.rules {
             if !host_matches(&r.hostname, &host) {
                 continue;
             }
             if !path_matches(&r.path, path) {
                 continue;
+            }
+            if let Some(m) = method {
+                if !r.method_allowed(m) {
+                    continue;
+                }
             }
             let host_spec = if r.hostname == "*" {
                 0
@@ -36,22 +106,77 @@ impl IngressTable {
             } else {
                 r.path.len()
             };
-            let candidate = (host_spec, path_len, r.clone());
-            match &best {
-                Some((hs, pl, _)) => {
-                    // First declared rule wins on exact ties (host_spec, path_len).
-                    if host_spec > *hs || (host_spec == *hs && path_len > *pl) {
-                        best = Some(candidate);
-                    }
-                }
-                None => best = Some(candidate),
+            candidates.push((host_spec, path_len, r.clone()));
+        }
+        if candidates.is_empty() {
+            return None;
+        }
+        // Pick the best specificity tier.
+        let best_key = candidates
+            .iter()
+            .map(|(hs, pl, _)| (*hs, *pl))
+            .max()
+            .unwrap();
+        let tier: Vec<IngressRule> = candidates
+            .into_iter()
+            .filter(|(hs, pl, _)| (*hs, *pl) == best_key)
+            .map(|(_, _, r)| r)
+            .collect();
+        if tier.len() == 1 {
+            return tier.into_iter().next();
+        }
+        // Weighted selection among the tied tier.
+        let total: u64 = tier
+            .iter()
+            .map(|r| r.weight.max(1) as u64)
+            .sum();
+        let idx = self.counter.fetch_add(1, Ordering::Relaxed) % total;
+        let mut acc = 0u64;
+        for r in &tier {
+            acc += r.weight.max(1) as u64;
+            if idx < acc {
+                return Some(r.clone());
             }
         }
-        best.map(|x| x.2)
+        // Invariant: `idx` is in `[0, total)` and `total` is the sum of
+        // `weight.max(1)`, so the accumulated weights must reach `idx` inside
+        // the loop above. This fallback is defensive only.
+        debug_assert!(false, "weighted selection should have returned within the loop");
+        tier.into_iter().last()
     }
 }
 
+/// Shared, atomically-swappable ingress table.
+///
+/// Replacing the table (e.g. on config reload) installs a fresh table; unless
+/// the new table reuses a counter via `IngressTable::with_counter`, accumulated
+/// load-balancing state resets with the old table.
 pub type SharedIngress = Arc<ArcSwap<IngressTable>>;
+
+impl IngressTable {
+    /// Construct a table from a list of rules with a fresh load-balancing counter.
+    pub fn new(rules: Vec<IngressRule>) -> Self {
+        Self::with_counter(rules, std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)))
+    }
+
+    /// Construct a table from a list of rules, reusing an existing counter.
+    ///
+    /// Reusing a counter preserves load-balancing continuity across table
+    /// replacements (for example, config reloads); `IngressTable::new` mints a
+    /// fresh counter instead.
+    pub fn with_counter(
+        rules: Vec<IngressRule>,
+        counter: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    ) -> Self {
+        Self { rules, counter }
+    }
+}
+
+impl From<Vec<IngressRule>> for IngressTable {
+    fn from(rules: Vec<IngressRule>) -> Self {
+        Self::new(rules)
+    }
+}
 
 fn host_matches(pattern: &str, host: &str) -> bool {
     if pattern.eq_ignore_ascii_case("*") {
@@ -59,13 +184,8 @@ fn host_matches(pattern: &str, host: &str) -> bool {
     }
     let pattern_lc = pattern.to_ascii_lowercase();
     if let Some(suffix) = pattern_lc.strip_prefix("*.") {
-        // Hostnames are case-insensitive; compare both branches case-insensitively.
-        // Standard wildcard semantics: *.example.com matches a leading label only,
-        // not the apex domain example.com.
         let suffix = suffix.to_ascii_lowercase();
         let host = host.to_ascii_lowercase();
-        // Standard wildcard semantics: exactly one leading label, not the apex
-        // and not a multi-label prefix.
         let prefix = match host.strip_suffix(&format!(".{}", suffix)) {
             Some(p) => p,
             None => return false,
@@ -80,13 +200,11 @@ fn path_matches(pattern: &str, path: &str) -> bool {
         return true;
     }
     if pattern.is_empty() {
-        // An empty pattern is not a catch-all; treat it as an exact "/" match.
         return path == "/" || path.is_empty();
     }
     if let Some(prefix) = pattern.strip_suffix('*') {
         return path.starts_with(prefix);
     }
-    // prefix match with a path boundary so `/api` does not match `/apiv2`.
     if path == pattern {
         return true;
     }
@@ -101,14 +219,15 @@ fn path_matches(pattern: &str, path: &str) -> bool {
 mod tests {
     use super::*;
 
+    fn rule(h: &str, p: &str, url: &str) -> IngressRule {
+        IngressRule::new(h, p, url)
+    }
+
     #[test]
     fn wildcard_host_matching_is_case_insensitive() {
         let table = IngressTable {
-            rules: vec![IngressRule {
-                hostname: "*.Example.com".into(),
-                path: "*".into(),
-                service_url: "http://127.0.0.1:1".into(),
-            }],
+            rules: vec![rule("*.Example.com", "*", "http://127.0.0.1:1")],
+            ..Default::default()
         };
         assert!(table.match_rule("foo.example.com", "/").is_some());
         assert!(table.match_rule("FOO.EXAMPLE.COM", "/").is_some());
@@ -120,12 +239,41 @@ mod tests {
     #[test]
     fn exact_host_matching_is_case_insensitive() {
         let table = IngressTable {
-            rules: vec![IngressRule {
-                hostname: "Example.com".into(),
-                path: "*".into(),
-                service_url: "http://127.0.0.1:1".into(),
-            }],
+            rules: vec![rule("Example.com", "*", "http://127.0.0.1:1")],
+            ..Default::default()
         };
         assert!(table.match_rule("example.com", "/").is_some());
     }
+
+    #[test]
+    fn method_filtering() {
+        let mut r = rule("example.com", "*", "http://127.0.0.1:1");
+        r.methods = vec!["GET".into()];
+        let table = IngressTable { rules: vec![r], ..Default::default() };
+        assert!(table
+            .match_rule_with_method("example.com", "/", Some("GET"))
+            .is_some());
+        assert!(table
+            .match_rule_with_method("example.com", "/", Some("POST"))
+            .is_none());
+        // no method specified => allowed
+        assert!(table.match_rule("example.com", "/").is_some());
+    }
+
+    #[test]
+    fn weighted_selection_stays_in_tier() {
+        let mut a = rule("example.com", "/", "http://a");
+        a.weight = 1;
+        let mut b = rule("example.com", "/", "http://b");
+        b.weight = 1;
+        let table = IngressTable {
+            rules: vec![a, b],
+            ..Default::default()
+        };
+        for _ in 0..10 {
+            let r = table.match_rule("example.com", "/").unwrap();
+            assert!(r.service_url == "http://a" || r.service_url == "http://b");
+        }
+    }
 }
+

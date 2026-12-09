@@ -64,7 +64,10 @@ async fn http_get_end_to_end() {
             hostname: "*".into(),
             path: "*".into(),
             service_url: format!("http://{}", local_addr),
+            methods: Vec::new(),
+            weight: 1,
         }],
+        ..Default::default()
     };
     let shared: SharedIngress = Arc::new(ArcSwap::from_pointee(ingress_table));
     tokio::spawn(run_origin(quic_addr, tunnel_id, shared, "dev".into()));
