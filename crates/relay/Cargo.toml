@@ -9,6 +9,10 @@ license.workspace = true
 name = "tunneld-relay"
 path = "src/bin/tunneld-relay.rs"
 
+[features]
+default = ["dev-tls"]
+dev-tls = ["tunneld-core/dev-tls"]
+
 [dependencies]
 tunneld-proto = { path = "../proto" }
 tunneld-core = { path = "../core" }

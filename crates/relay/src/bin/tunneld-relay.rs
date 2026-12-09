@@ -9,6 +9,7 @@ use tokio::sync::Mutex;
 use quinn::crypto::rustls::QuicServerConfig;
 use tracing_subscriber::EnvFilter;
 use tunneld_core::config::RelayConfig;
+#[cfg(feature = "dev-tls")]
 use tunneld_core::tls::dev_server_config;
 use tunneld_core::transport::quic::QuinnBiStream;
 use tunneld_core::transport::yamux::YamuxTransport;
@@ -38,6 +39,16 @@ struct Args {
     admin_listen: String,
     #[arg(long, default_value = "", aliases = ["admin-token", "token"])]
     admin_token: String,
+    #[arg(long, aliases = ["cert", "tls_cert", "certificate"])]
+    cert_path: Option<String>,
+    #[arg(long, aliases = ["key", "tls_key", "private_key"])]
+    key_path: Option<String>,
+    #[arg(long, aliases = ["certs_dir", "cert_dir"])]
+    certs_dir: Option<String>,
+    #[arg(long, aliases = ["ca", "ca_cert", "ca_bundle"])]
+    ca_path: Option<String>,
+    #[arg(long, aliases = ["tls_min", "min_tls_version"])]
+    tls_min_version: Option<String>,
 }
 
 struct Registry {
@@ -125,16 +136,16 @@ async fn main() -> anyhow::Result<()> {
         anyhow::bail!("dev mode is not allowed on a non-loopback address");
     }
 
-    // expected hash
+    // expected hash (Argon2id PHC or legacy SHA-256 hex)
     let expected = if let Some(h) = &args.service_token_hash {
-        tunneld_core::auth::hex_decode_32(h)
+        Some(h.clone())
     } else if let Some(t) = &args.service_token {
-        Some(tunneld_core::auth::hash_secret(t.as_bytes()))
+        Some(tunneld_core::auth::hash_secret_argon2(t.as_bytes())?)
     } else if let Some(c) = &cfg {
         if let Some(h) = &c.service_token_hash {
-            tunneld_core::auth::hex_decode_32(h)
+            Some(h.clone())
         } else if let Some(t) = &c.service_token {
-            Some(tunneld_core::auth::hash_secret(t.as_bytes()))
+            Some(tunneld_core::auth::hash_secret_argon2(t.as_bytes())?)
         } else {
             None
         }
@@ -189,7 +200,63 @@ async fn main() -> anyhow::Result<()> {
         admin::serve_admin_with_shutdown(admin_cfg, admin_registry_for_admin, shutdown_admin).await
     });
 
-    let server_config = dev_server_config();
+    let tls_min_version = args.tls_min_version.clone()
+        .or_else(|| cfg.as_ref().and_then(|c| c.tls_min_version.clone()));
+    let cert_path = args.cert_path.clone()
+        .or_else(|| cfg.as_ref().and_then(|c| c.cert_path.clone()));
+    let key_path = args.key_path.clone()
+        .or_else(|| cfg.as_ref().and_then(|c| c.key_path.clone()));
+    let certs_dir = args.certs_dir.clone()
+        .or_else(|| cfg.as_ref().and_then(|c| c.certs_dir.clone()));
+
+    let resolver = std::sync::Arc::new(tunneld_core::tls::SniCertResolver::new());
+    let mut loaded = false;
+    if let Some(dir) = &certs_dir {
+        match resolver.load_dir(std::path::Path::new(dir)) {
+            Ok(n) if n > 0 => {
+                loaded = true;
+                let r = resolver.clone();
+                tokio::spawn(async move {
+                    loop {
+                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                        let _ = r.reload();
+                    }
+                });
+            }
+            Ok(_) => {
+                tracing::warn!(dir = %dir, "no certificates loaded from certs dir");
+            }
+            Err(e) => {
+                tracing::error!(%e, dir = %dir, "failed to load certs dir");
+            }
+        }
+    }
+    if let (Some(c), Some(k)) = (&cert_path, &key_path) {
+        let names = vec!["localhost".to_string()];
+        match resolver.load_cert(std::path::Path::new(c), std::path::Path::new(k), &names) {
+            Ok(()) => {
+                loaded = true;
+            }
+            Err(e) => {
+                tracing::error!(%e, cert = %c, key = %k, "failed to load cert/key");
+            }
+        }
+    }
+
+    let tls_server_config = if loaded {
+        tunneld_core::tls::server_config_with_resolver(resolver.clone(), tls_min_version.as_deref())
+    } else {
+        #[cfg(feature = "dev-tls")]
+        {
+            dev_server_config()
+        }
+        #[cfg(not(feature = "dev-tls"))]
+        {
+            anyhow::bail!("no TLS certificate configured and dev-tls feature is disabled");
+        }
+    };
+
+    let server_config = tls_server_config.clone();
     let quic_server_config = QuicServerConfig::try_from(server_config.as_ref().clone())?;
     let server_config = quinn::ServerConfig::with_crypto(std::sync::Arc::new(quic_server_config));
     let endpoint = quinn::Endpoint::server(server_config, addr)?;
@@ -199,12 +266,11 @@ async fn main() -> anyhow::Result<()> {
         tracing::error!(%addr, %e, "failed to bind TCP listener");
         e
     })?;
-    let tls_server_config = dev_server_config();
 
     // Spawn QUIC accept loop (rich path).
     let quic_registry = registry.clone();
     let quic_admin_registry = admin_registry.clone();
-    let quic_expected = expected;
+    let quic_expected = expected.clone();
     let quic_dev_mode = dev_mode;
     let shutdown_quic = shutdown.clone();
     let quic_handle = tokio::spawn(async move {
@@ -221,7 +287,7 @@ async fn main() -> anyhow::Result<()> {
                             tracing::info!(remote = %conn.remote_address(), "connection accepted");
                             let registry = quic_registry.clone();
                             let admin_registry = quic_admin_registry.clone();
-                            let expected = quic_expected;
+                            let expected = quic_expected.clone();
                             let dev_mode = quic_dev_mode;
                             tokio::spawn(handle_conn(conn, registry, admin_registry, expected, dev_mode));
                         }
@@ -236,7 +302,7 @@ async fn main() -> anyhow::Result<()> {
     // Spawn TCP accept loop (yamux fallback path).
     let tcp_tls_cfg = tls_server_config.clone();
     let tcp_admin_registry = admin_registry.clone();
-    let tcp_expected = expected;
+    let tcp_expected = expected.clone();
     let tcp_dev_mode = dev_mode;
     let shutdown_tcp = shutdown.clone();
     let tcp_handle = tokio::spawn(async move {
@@ -248,7 +314,7 @@ async fn main() -> anyhow::Result<()> {
                         Ok((stream, peer)) => {
                             let cfg = tcp_tls_cfg.clone();
                             let admin_registry = tcp_admin_registry.clone();
-                            let expected = tcp_expected;
+                            let expected = tcp_expected.clone();
                             let dev_mode = tcp_dev_mode;
                             let peer_addr = peer;
                             tokio::spawn(async move {
@@ -304,7 +370,7 @@ async fn handle_conn(
     conn: quinn::Connection,
     registry: Arc<Registry>,
     admin_registry: AdminRegistry,
-    expected: Option<[u8; 32]>,
+    expected: Option<String>,
     dev_mode: bool,
 ) {
     loop {
@@ -319,7 +385,7 @@ async fn handle_conn(
                     recv,
                     registry,
                     admin_registry,
-                    expected,
+                    expected.clone(),
                     dev_mode,
                 ));
             }
@@ -337,7 +403,7 @@ async fn handle_stream(
     mut recv: quinn::RecvStream,
     registry: Arc<Registry>,
     admin_registry: AdminRegistry,
-    expected: Option<[u8; 32]>,
+    expected: Option<String>,
     dev_mode: bool,
 ) -> anyhow::Result<()> {
     // read first frame
@@ -374,8 +440,8 @@ async fn handle_stream(
                 }
             };
             // Authenticate the origin before registration.
-            let origin_ok = match expected {
-                Some(exp) => tunneld_core::auth::verify_secret(&reg.auth.tunnel_secret, &exp),
+            let origin_ok = match &expected {
+                Some(exp) => tunneld_core::auth::verify_secret_auto(&reg.auth.tunnel_secret, exp),
                 None => dev_mode,
             };
             if !origin_ok {
@@ -437,8 +503,8 @@ async fn handle_stream(
             };
 
             // validate token
-            let token_ok = match expected {
-                Some(exp) => tunneld_core::auth::verify_secret(co.service_token.as_bytes(), &exp),
+            let token_ok = match &expected {
+                Some(exp) => tunneld_core::auth::verify_secret_auto(co.service_token.as_bytes(), exp),
                 None => dev_mode,
             };
             if !token_ok {
@@ -553,7 +619,7 @@ impl Drop for FallbackRegGuard {
 async fn handle_transport(
     transport: Box<dyn TunnelTransport>,
     admin_registry: AdminRegistry,
-    expected: Option<[u8; 32]>,
+    expected: Option<String>,
     dev_mode: bool,
     peer: std::net::SocketAddr,
 ) {
@@ -597,8 +663,8 @@ async fn handle_transport(
                     }
                 };
                 // Authenticate origin (consistent with QUIC path).
-                let origin_ok = match expected {
-                    Some(exp) => tunneld_core::auth::verify_secret(&reg.auth.tunnel_secret, &exp),
+                let origin_ok = match &expected {
+                    Some(exp) => tunneld_core::auth::verify_secret_auto(&reg.auth.tunnel_secret, exp),
                     None => dev_mode,
                 };
                 if !origin_ok {

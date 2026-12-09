@@ -1,7 +1,7 @@
 use crate::registry::{ActiveConn, RelayRegistry};
 use std::net::SocketAddr;
 use std::sync::Arc;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tunneld_proto::{
     self, Envelope, MessageKind, RegisterConnection, RegisterConnectionResponse,
     UnregisterConnection, UpdateConfiguration, UpdateConfigurationResponse,
@@ -21,27 +21,36 @@ impl RelayServer {
     }
 
     pub async fn run(&self) -> anyhow::Result<()> {
-        let server_config = tunneld_core::tls::dev_server_config();
-        let quic_server_config =
-            quinn::crypto::rustls::QuicServerConfig::try_from(server_config.as_ref().clone())?;
-        let server_config =
-            quinn::ServerConfig::with_crypto(std::sync::Arc::new(quic_server_config));
-        let endpoint = quinn::Endpoint::server(server_config, self.listen)?;
-        tracing::info!(%self.listen, "relay listening (QUIC)");
-        while let Some(conn) = endpoint.accept().await {
-            let conn = match conn.await {
-                Ok(c) => c,
-                Err(e) => {
-                    tracing::warn!(%e);
-                    continue;
-                }
-            };
-            let registry = self.registry.clone();
-            tokio::spawn(async move {
-                handle_origin_conn(conn, registry).await;
-            });
+        #[cfg(not(feature = "dev-tls"))]
+        {
+            return Err(anyhow::anyhow!(
+                "dev-tls feature is required for RelayServer::run without configured certificates"
+            ));
         }
-        Ok(())
+        #[cfg(feature = "dev-tls")]
+        {
+            let server_config = tunneld_core::tls::dev_server_config();
+            let quic_server_config =
+                quinn::crypto::rustls::QuicServerConfig::try_from(server_config.as_ref().clone())?;
+            let server_config =
+                quinn::ServerConfig::with_crypto(std::sync::Arc::new(quic_server_config));
+            let endpoint = quinn::Endpoint::server(server_config, self.listen)?;
+            tracing::info!(%self.listen, "relay listening (QUIC)");
+            while let Some(conn) = endpoint.accept().await {
+                let conn = match conn.await {
+                    Ok(c) => c,
+                    Err(e) => {
+                        tracing::warn!(%e);
+                        continue;
+                    }
+                };
+                let registry = self.registry.clone();
+                tokio::spawn(async move {
+                    handle_origin_conn(conn, registry).await;
+                });
+            }
+            Ok(())
+        }
     }
 }
 
@@ -192,8 +201,11 @@ pub struct RelayConfig {
 
 pub async fn run_relay(config: RelayConfig, state: Arc<RelayState>) -> anyhow::Result<()> {
     if let Ok(secret) = std::env::var("TUNNELD_TUNNEL_SECRET") {
-        if let Ok(mut guard) = state.tunnel_secret_hash.lock() {
-            *guard = Some(tunneld_core::auth::hash_secret(secret.as_bytes()));
+        if let Ok(mut guard) = state.tunnel_secret_hash_str.lock() {
+            match tunneld_core::auth::hash_secret_argon2(secret.as_bytes()) {
+                Ok(h) => *guard = Some(h),
+                Err(e) => tracing::error!(%e, "failed to hash tunnel secret"),
+            }
         }
     }
     tracing::info!(
@@ -228,27 +240,37 @@ pub async fn run_relay(config: RelayConfig, state: Arc<RelayState>) -> anyhow::R
 }
 
 async fn run_quic_listener(listen: SocketAddr, state: Arc<RelayState>) -> anyhow::Result<()> {
-    let server_config = tunneld_core::tls::dev_server_config();
-    let quic_server_config = QuicServerConfig::try_from(server_config.as_ref().clone())
-        .map_err(|e| anyhow::anyhow!("build quic server config: {e}"))?;
-    let server_config = quinn::ServerConfig::with_crypto(std::sync::Arc::new(quic_server_config));
-    let endpoint = quinn::Endpoint::server(server_config, listen)
-        .map_err(|e| anyhow::anyhow!("bind quic endpoint: {e}"))?;
-    loop {
-        match endpoint.accept().await {
-            Some(incoming) => match incoming.await {
-                Ok(conn) => {
-                    let state = state.clone();
-                    tokio::spawn(handle_origin_connection(conn, state));
-                }
-                Err(e) => {
-                    tracing::warn!(%e, "incoming connection failed");
-                }
-            },
-            None => break,
-        }
+    #[cfg(not(feature = "dev-tls"))]
+    {
+        let _ = (listen, state);
+        return Err(anyhow::anyhow!(
+            "dev-tls feature is required for run_quic_listener without configured certificates"
+        ));
     }
-    Ok(())
+    #[cfg(feature = "dev-tls")]
+    {
+        let server_config = tunneld_core::tls::dev_server_config();
+        let quic_server_config = QuicServerConfig::try_from(server_config.as_ref().clone())
+            .map_err(|e| anyhow::anyhow!("build quic server config: {e}"))?;
+        let server_config = quinn::ServerConfig::with_crypto(std::sync::Arc::new(quic_server_config));
+        let endpoint = quinn::Endpoint::server(server_config, listen)
+            .map_err(|e| anyhow::anyhow!("bind quic endpoint: {e}"))?;
+        loop {
+            match endpoint.accept().await {
+                Some(incoming) => match incoming.await {
+                    Ok(conn) => {
+                        let state = state.clone();
+                        tokio::spawn(handle_origin_connection(conn, state));
+                    }
+                    Err(e) => {
+                        tracing::warn!(%e, "incoming connection failed");
+                    }
+                },
+                None => break,
+            }
+        }
+        Ok(())
+    }
 }
 
 async fn handle_origin_connection(conn: quinn::Connection, state: Arc<RelayState>) {
@@ -287,9 +309,9 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<RelayState
     }
 
     // Validate the tunnel secret when one is configured.
-    let expected_hash = state.tunnel_secret_hash.lock().ok().and_then(|g| *g);
-    if let Some(expected) = expected_hash {
-        if !tunneld_core::auth::verify_secret(&reg.auth.tunnel_secret, &expected) {
+    let expected_str = state.tunnel_secret_hash_str.lock().ok().and_then(|g| g.clone());
+    if let Some(expected) = expected_str {
+        if !tunneld_core::auth::verify_secret_auto(&reg.auth.tunnel_secret, &expected) {
             tracing::warn!(tunnel_id = ?reg.tunnel_id, "origin registration rejected: bad secret");
             return;
         }

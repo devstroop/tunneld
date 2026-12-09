@@ -11,12 +11,14 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 use tokio_util::codec::Framed;
+#[cfg(feature = "dev-tls")]
 use tunneld_core::tls::dev_server_config;
 use tunneld_proto::framing::FrameCodec;
 use tunneld_proto::{
     self, BodyChunk, BodyEnd, Envelope, HttpRequestHead, HttpResponseHead, MessageKind,
 };
 
+#[cfg(feature = "dev-tls")]
 pub async fn run_eyeball_listener(
     listen: SocketAddr,
     state: Arc<RelayState>,
@@ -53,6 +55,18 @@ pub async fn run_eyeball_listener(
     }
     Ok(())
 }
+
+#[cfg(not(feature = "dev-tls"))]
+pub async fn run_eyeball_listener(
+    listen: SocketAddr,
+    state: Arc<RelayState>,
+) -> anyhow::Result<()> {
+    let _ = (listen, state);
+    Err(anyhow::anyhow!(
+        "dev-tls feature is required for run_eyeball_listener without configured certificates"
+    ))
+}
+
 
 async fn handle_request(
     state: Arc<RelayState>,

@@ -436,8 +436,8 @@ use tunneld_core::{QuinnTransport, TunnelTransport};
 pub struct RelayState {
     pub connections: Arc<DashMap<[u8; 16], Arc<dyn TunnelTransport + Send + Sync>>>,
     pub hostname_to_tunnel: Arc<DashMap<String, [u8; 16]>>,
-    /// Expected tunnel secret hash (SHA-256). `None` disables validation (dev mode).
-    pub tunnel_secret_hash: Arc<std::sync::Mutex<Option<[u8; 32]>>>,
+    /// Expected tunnel secret hash (Argon2id PHC or legacy hex). `None` disables.
+    pub tunnel_secret_hash_str: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl RelayState {
@@ -445,7 +445,7 @@ impl RelayState {
         Self {
             connections: Arc::new(DashMap::new()),
             hostname_to_tunnel: Arc::new(DashMap::new()),
-            tunnel_secret_hash: Arc::new(std::sync::Mutex::new(None)),
+            tunnel_secret_hash_str: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 }

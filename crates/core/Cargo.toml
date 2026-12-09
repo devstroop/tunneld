@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = ["dev-tls", "webpki-roots"]
+dev-tls = []
+
 [dependencies]
 tunneld-proto = { path = "../proto" }
 tokio.workspace = true
@@ -31,5 +35,7 @@ futures = "0.3"
 metrics-exporter-prometheus.workspace = true
 quinn.workspace = true
 sha2 = "0.10"
+argon2 = { version = "0.6", features = ["default"] }
+webpki-roots = { version = "1", optional = true }
 libc = "0.2"
 subtle = "2"
