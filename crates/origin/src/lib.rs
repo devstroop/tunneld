@@ -1,1 +1,328 @@
-pub fn crate_name() -> &'static str { "origin" }
+//! Origin connector daemon library.
+
+use anyhow::Result;
+use bytes::Bytes;
+use quinn::Connection;
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+use tokio::io::AsyncWriteExt;
+use tokio::net::UdpSocket;
+use tokio::sync::Mutex;
+use tracing::{debug, info, warn};
+use tunneld_core::tls::dev_client_config;
+use tunneld_proto::{
+    self, decode_datagram, encode, encode_datagram, Envelope, MessageKind,
+    RegisterConnection, RegisterConnectionResponse, RegisterDatagramSession,
+    RegisterDatagramSessionResponse, TunnelAuth, ConnectionOptions, UnregisterDatagramSession,
+    UnregisterDatagramSessionResponse,
+};
+
+pub fn crate_name() -> &'static str {
+    "origin"
+}
+
+fn _install_crypto() { let _ = rustls::crypto::ring::default_provider().install_default(); }
+
+pub async fn run(relay: SocketAddr) -> Result<()> {
+    _install_crypto();
+    loop {
+        // Attempt connection with backoff.
+        let conn = match connect(relay).await {
+            Ok(c) => c,
+            Err(e) => {
+                warn!(%e, "origin connect failed");
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => return Ok(()),
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
+                }
+                continue;
+            }
+        };
+        if let Err(e) = register_connection(&conn).await {
+            warn!(%e, "origin registration failed");
+            conn.close(0u32.into(), b"reg failed");
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => return Ok(()),
+                _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
+            }
+            continue;
+        }
+        info!("origin registered with relay");
+
+        let sessions: Arc<Mutex<HashMap<u64, Arc<UdpSocket>>>> = Arc::new(Mutex::new(HashMap::new()));
+        let tasks: Arc<Mutex<HashMap<u64, tokio::task::JoinHandle<()>>>> = Arc::new(Mutex::new(HashMap::new()));
+        let control_handles: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
+        let conn_for_dg = conn.clone();
+        let sessions_for_dg = sessions.clone();
+        let dg_handle = tokio::spawn(async move {
+            loop {
+                match conn_for_dg.read_datagram().await {
+                    Ok(data) => {
+                        if let Some((sid, payload)) = decode_datagram(&data) {
+                            let sock = sessions_for_dg.lock().await.get(&sid).cloned();
+                            if let Some(sock) = sock {
+                                let _ = sock.send(payload).await;
+                            } else {
+                                warn!(session_id = sid, "unknown session");
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        warn!(%e, "origin datagram recv ended");
+                        break;
+                    }
+                }
+            }
+        });
+
+        let conn_for_ctl = conn.clone();
+        let sessions_for_ctl = sessions.clone();
+        let tasks_for_ctl = tasks.clone();
+        let control_handles_for_ctl = control_handles.clone();
+        let ctl_handle = tokio::spawn(async move {
+            loop {
+                match conn_for_ctl.accept_bi().await {
+                    Ok((mut send, mut recv)) => {
+                        let sessions = sessions_for_ctl.clone();
+                        let tasks = tasks_for_ctl.clone();
+                        let conn = conn_for_ctl.clone();
+                        let control_handles = control_handles_for_ctl.clone();
+                        let h = tokio::spawn(async move {
+                            handle_control_stream(&mut send, &mut recv, &sessions, &tasks, &conn).await;
+                        });
+                        control_handles.lock().await.push(h);
+                    }
+                    Err(e) => {
+                        warn!(%e, "origin accept_bi ended");
+                        break;
+                    }
+                }
+            }
+        });
+
+        // Wait for connection to drop or ctrl_c.
+        tokio::select! {
+            res = conn.closed() => {
+                warn!(?res, "origin connection closed");
+            }
+            _ = tokio::signal::ctrl_c() => {
+                conn.close(0u32.into(), b"done");
+                return Ok(());
+            }
+        }
+
+        dg_handle.abort();
+        ctl_handle.abort();
+        for (_, h) in tasks.lock().await.drain() {
+            h.abort();
+        }
+        for h in control_handles.lock().await.drain(..) {
+            h.abort();
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+}
+
+
+async fn connect(relay: SocketAddr) -> Result<Connection> {
+    use quinn::crypto::rustls::QuicClientConfig;
+    let client_config = dev_client_config();
+    let quic_client_config = QuicClientConfig::try_from(client_config.as_ref().clone()).unwrap();
+    let client_config = quinn::ClientConfig::new(std::sync::Arc::new(quic_client_config));
+    let mut endpoint = quinn::Endpoint::client("0.0.0.0:0".parse()?)?;
+    endpoint.set_default_client_config(client_config);
+    let conn = endpoint.connect(relay, "localhost")?.await?;
+    Ok(conn)
+}
+
+async fn register_connection(conn: &Connection) -> Result<()> {
+    let (mut send, mut recv) = conn.open_bi().await?;
+    let reg = RegisterConnection {
+        auth: TunnelAuth {
+            account_tag: "dev".into(),
+            tunnel_secret: vec![1, 2, 3],
+        },
+        tunnel_id: [0u8; 16],
+        conn_index: 0,
+        config_hash: 0,
+        options: ConnectionOptions {
+            client_version: "0.1.0".into(),
+            os_arch: "x86_64".into(),
+            replace_existing: false,
+            compression_quality: 0,
+            num_previous_attempts: 0,
+        },
+    };
+    let payload = encode(&reg)?;
+    let env = Envelope::new(MessageKind::RegisterConnection, payload);
+    let bytes = encode(&env)?;
+    write_frame(&mut send, &bytes).await?;
+    let frame = read_frame(&mut recv).await?;
+    let resp_env: Envelope = tunneld_proto::decode(&frame)?;
+    let _resp: RegisterConnectionResponse = tunneld_proto::decode(&resp_env.payload)?;
+    Ok(())
+}
+
+async fn handle_control_stream(
+    send: &mut quinn::SendStream,
+    recv: &mut quinn::RecvStream,
+    sessions: &Arc<Mutex<HashMap<u64, Arc<UdpSocket>>>>,
+    tasks: &Arc<Mutex<HashMap<u64, tokio::task::JoinHandle<()>>>>,
+    conn: &Connection,
+) {
+    loop {
+        let frame = match read_frame(recv).await {
+            Ok(f) => f,
+            Err(_) => break,
+        };
+        let env: Envelope = match tunneld_proto::decode(&frame) {
+            Ok(e) => e,
+            Err(_) => break,
+        };
+        match env.kind {
+            MessageKind::RegisterDatagramSession => {
+                let req: RegisterDatagramSession = match tunneld_proto::decode(&env.payload) {
+                    Ok(r) => r,
+                    Err(_) => break,
+                };
+                let ok = register_session(req, sessions, tasks, conn).await;
+                let resp = RegisterDatagramSessionResponse {
+                    ok,
+                    error: if ok { None } else { Some("failed".into()) },
+                };
+                let Ok(payload) = encode(&resp) else { break; };
+                let resp_env = Envelope::new(
+                    MessageKind::RegisterDatagramSessionResponse,
+                    payload,
+                );
+                let Ok(bytes) = encode(&resp_env) else { break; };
+                if write_frame(send, &bytes).await.is_err() {
+                    break;
+                }
+            }
+            MessageKind::UnregisterDatagramSession => {
+                let req: UnregisterDatagramSession = match tunneld_proto::decode(&env.payload) {
+                    Ok(r) => r,
+                    Err(_) => break,
+                };
+                sessions.lock().await.remove(&req.session_id);
+                if let Some(h) = tasks.lock().await.remove(&req.session_id) {
+                    h.abort();
+                }
+                let resp = UnregisterDatagramSessionResponse {
+                    ok: true,
+                    error: None,
+                };
+                let Ok(payload) = encode(&resp) else { break; };
+                let resp_env = Envelope::new(
+                    MessageKind::UnregisterDatagramSessionResponse,
+                    payload,
+                );
+                let Ok(bytes) = encode(&resp_env) else { break; };
+                if write_frame(send, &bytes).await.is_err() {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+async fn register_session(
+    req: RegisterDatagramSession,
+    sessions: &Arc<Mutex<HashMap<u64, Arc<UdpSocket>>>>,
+    tasks: &Arc<Mutex<HashMap<u64, tokio::task::JoinHandle<()>>>>,
+    conn: &Connection,
+) -> bool {
+    let ip = if req.dst_ip.len() == 4 {
+        IpAddr::V4(std::net::Ipv4Addr::new(
+            req.dst_ip[0],
+            req.dst_ip[1],
+            req.dst_ip[2],
+            req.dst_ip[3],
+        ))
+    } else if req.dst_ip.len() == 16 {
+        let mut arr = [0u8; 16];
+        arr.copy_from_slice(&req.dst_ip);
+        IpAddr::V6(std::net::Ipv6Addr::from(arr))
+    } else {
+        return false;
+    };
+    let dst = SocketAddr::new(ip, req.dst_port);
+    let sock = match UdpSocket::bind("0.0.0.0:0").await {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    if sock.connect(dst).await.is_err() {
+        return false;
+    }
+    let sock = Arc::new(sock);
+    // insert session before spawning reader task so early responses find it
+    sessions.lock().await.insert(req.session_id, sock.clone());
+    // response reader task: local target -> relay
+    let conn = conn.clone();
+    let sid = req.session_id;
+    let sock_clone = sock.clone();
+    let sessions_task = sessions.clone();
+    let tasks_clone = tasks.clone();
+    // Hold the tasks lock across spawn so a fast-failing task cannot remove a
+    // not-yet-inserted handle.
+    let mut tasks_guard = tasks.lock().await;
+    let handle = tokio::spawn(async move {
+        let mut buf = vec![0u8; 65535];
+        loop {
+            match sock_clone.recv(&mut buf).await {
+                Ok(n) => {
+                    let frame = encode_datagram(sid, &buf[..n]);
+                    if let Err(e) = conn.send_datagram(Bytes::from(frame)) {
+                        debug!(%e, "failed to send datagram");
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        // remove stale entry on socket failure
+        let removed = {
+            let mut map = sessions_task.lock().await;
+            if map.get(&sid).map(|s| Arc::ptr_eq(s, &sock_clone)).unwrap_or(false) {
+                map.remove(&sid);
+                true
+            } else {
+                false
+            }
+        };
+        if removed {
+            tasks_clone.lock().await.remove(&sid);
+        } else {
+            debug!(session_id = sid, "retaining newer session socket/task");
+        }
+    });
+    tasks_guard.insert(req.session_id, handle);
+    drop(tasks_guard);
+    true
+}
+
+const MAX_FRAME_SIZE: usize = 64 * 1024;
+
+async fn read_frame(recv: &mut quinn::RecvStream) -> anyhow::Result<Vec<u8>> {
+    let mut lenbuf = [0u8; 4];
+    recv.read_exact(&mut lenbuf).await?;
+    let len = u32::from_be_bytes(lenbuf) as usize;
+    if len > MAX_FRAME_SIZE {
+        return Err(anyhow::anyhow!("frame too large: {} > {}", len, MAX_FRAME_SIZE));
+    }
+    let mut buf = vec![0u8; len];
+    recv.read_exact(&mut buf).await?;
+    Ok(buf)
+}
+
+async fn write_frame(send: &mut quinn::SendStream, bytes: &[u8]) -> anyhow::Result<()> {
+    send.write_all(&(bytes.len() as u32).to_be_bytes()).await?;
+    send.write_all(bytes).await?;
+    send.flush().await?;
+    Ok(())
+}
+
+// expose helpers for bin
+pub use quinn::Connection as QuinnConnection;
