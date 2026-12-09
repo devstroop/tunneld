@@ -46,6 +46,10 @@ impl Registry {
         let key = hex_encode(&tunnel_id);
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.entry(key.clone()).or_default().push(conn);
+        drop(g);
+        // Total counter via delta; gauge reconciled from authoritative count.
+        tunneld_core::metrics::connections_inc();
+        tunneld_core::metrics::connections_active(self.connection_count());
     }
     pub fn register_connection(&self, tunnel_id: [u8; 16], conn: ConnectionInfo) {
         self.register(tunnel_id, conn);
@@ -75,6 +79,10 @@ impl Registry {
                 g.remove(&key);
             }
         }
+        drop(g);
+        // Gauge reconciled from authoritative count; dec kept for total/delta callers.
+        tunneld_core::metrics::connections_dec();
+        tunneld_core::metrics::connections_active(self.connection_count());
     }
 
     pub fn snapshot(&self) -> Vec<TunnelStatus> {
@@ -100,6 +108,8 @@ pub struct AdminState {
     pub metrics_handle: Option<PrometheusHandle>,
     pub loopback: bool,
 }
+
+static ADMIN_STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
 #[derive(Clone)]
 pub struct AdminConfig {
@@ -130,6 +140,7 @@ async fn serve_admin_inner(
         tunneld_core::metrics::install_prometheus().await
     };
     let loopback = config.listen.ip().is_loopback();
+    let _ = ADMIN_STARTED.set(std::time::Instant::now());
     let state = Arc::new(AdminState {
         admin_token: config.admin_token.clone().filter(|t| !t.is_empty()),
         registry,
@@ -141,6 +152,8 @@ async fn serve_admin_inner(
         .route("/ping", get(ping))
         .route("/health", get(health))
         .route("/healthz", get(health))
+        .route("/ready", get(ready))
+        .route("/version", get(version))
         .route("/metrics", get(metrics_handler))
         .route("/admin/tunnels", get(list_tunnels))
         .route("/tunnels", get(list_tunnels))
@@ -188,12 +201,40 @@ async fn health(
     if !admin_authorized(&state, &headers, &q) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    tunneld_core::metrics::admin_status();
     Json(json!({
         "status": "ok",
+        "version": env!("CARGO_PKG_VERSION"),
+        "uptime_seconds": ADMIN_STARTED.get().map(|i| i.elapsed().as_secs()).unwrap_or(0),
         "connections": state.registry.connection_count(),
         "tunnels": state.registry.snapshot().len(),
+        "metrics_available": state.metrics_handle.is_some() || tunneld_core::metrics::get_prometheus().is_some(),
     }))
     .into_response()
+}
+
+async fn ready(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !admin_authorized(&state, &headers, &q) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    tunneld_core::metrics::admin_status();
+    Json(json!({"ready": true, "status": "ok"})).into_response()
+}
+
+async fn version(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !admin_authorized(&state, &headers, &q) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    tunneld_core::metrics::admin_status();
+    Json(json!({"version": env!("CARGO_PKG_VERSION")})).into_response()
 }
 
 #[derive(Deserialize)]
