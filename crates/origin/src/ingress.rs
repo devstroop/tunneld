@@ -179,13 +179,266 @@ impl IngressTable {
 ///
 /// Replacing the table (e.g. on config reload) installs a fresh table; unless
 /// the new table reuses a counter via `IngressTable::with_counter`, accumulated
-/// load-balancing state resets with the old table.
+/// load-balancing state resets with the old table. Prefer
+/// `replace_ingress_table` when swapping tables so the previous counter is
+/// carried over automatically.
 pub type SharedIngress = Arc<ArcSwap<IngressTable>>;
+
+/// Replace the table stored in `shared` while preserving the previous table's
+/// load-balancing counter.
+///
+/// Config reloads that build a new `IngressTable` (for example via
+/// `IngressTable::new` or `From`) would otherwise reset accumulated
+/// load-balancing state. This helper carries the previous counter over so
+/// balancing continuity is preserved. Use `shared.store(...)` directly only when
+/// a fresh counter is explicitly desired.
+pub fn replace_ingress_table(shared: &SharedIngress, mut new_table: IngressTable) {
+    let previous = shared.load();
+    new_table.counter = previous.counter.clone();
+    // Carry over health state for matching backends so a reload does not
+    // reset a known-bad backend to healthy. Matching is by service_url and
+    // health_check_path.
+    for new_rule in &mut new_table.rules {
+        if let Some(prev) = previous.rules.iter().find(|p| {
+            // Carry health state over for the same backend endpoint. Require the
+            // routing host, path, and methods to match as well, so distinct
+            // rules that merely share a service URL do not inherit each other's
+            // health.
+            p.hostname == new_rule.hostname
+                && p.path == new_rule.path
+                && p.service_url == new_rule.service_url
+                && p.methods == new_rule.methods
+                && p.health_check_path == new_rule.health_check_path
+        }) {
+            new_rule.healthy = prev.healthy.clone();
+        }
+    }
+    shared.store(Arc::new(new_table));
+}
+
+pub async fn run_health_checks(shared: SharedIngress) {
+    use std::collections::{HashMap, HashSet};
+    use std::time::Duration;
+
+    // Hysteresis thresholds: a backend must fail/succeed this many times in a
+    // row before its health flag flips, so a single transient probe result can
+    // no longer flap the state.
+    const FAILURE_THRESHOLD: u32 = 2;
+    const SUCCESS_THRESHOLD: u32 = 2;
+
+    // Per-backend consecutive-outcome counters, keyed by the health flag's Arc
+    // pointer. Streaks are cleared whenever the set of flags changes (see
+    // below), so a reused allocation cannot inherit stale state.
+    let mut streaks: HashMap<usize, (u32, u32)> = HashMap::new();
+    // Identity (routing metadata) last observed for each health flag, used to
+    // reset streaks when a reused Arc now backs a different rule.
+    let mut arc_identities: HashMap<usize, String> = HashMap::new();
+    // Track the set of health flags seen last cycle; if it changes (backend
+    // replacement/reload), drop all streaks so a reused URL cannot inherit
+    // stale consecutive counts from a previous backend.
+    let mut previous_arcs: HashSet<usize> = HashSet::new();
+
+    loop {
+        let table = shared.load();
+
+        // Collect the probe targets up front so we can probe them concurrently
+        // instead of serially.
+        let targets: Vec<(Arc<std::sync::atomic::AtomicBool>, String, String)> = table
+            .rules
+            .iter()
+            .filter_map(|rule| {
+                rule.health_check_path.as_ref().and_then(|path| {
+                    let normalized = if path.starts_with('/') {
+                        path.clone()
+                    } else {
+                        format!("/{}", path)
+                    };
+                    let url = format!("{}{}", rule.service_url.trim_end_matches('/'), normalized);
+                    if url.parse::<hyper::Uri>().is_err() {
+                        tracing::warn!(%url, "invalid health-check URL; skipping probe");
+                        return None;
+                    }
+                    let identity = format!(
+                        "{}\x00{}\x00{}\x00{}\x00{}\x00{:?}",
+                        rule.hostname,
+                        rule.path,
+                        rule.service_url,
+                        rule.methods.join(","),
+                        rule.weight,
+                        rule.health_check_path
+                    );
+                    Some((rule.healthy.clone(), url, identity))
+                })
+            })
+            .collect();
+
+        let current_arcs: HashSet<usize> = targets
+            .iter()
+            .map(|(healthy, _, _)| Arc::as_ptr(healthy) as usize)
+            .collect();
+        if current_arcs != previous_arcs {
+            streaks.clear();
+            arc_identities.clear();
+            previous_arcs = current_arcs;
+        }
+        // Reset streaks for any reused Arc whose rule identity changed.
+        for (healthy, _, identity) in &targets {
+            let key = Arc::as_ptr(healthy) as usize;
+            if let Some(prev) = arc_identities.get(&key) {
+                if prev != identity {
+                    streaks.remove(&key);
+                }
+            }
+            arc_identities.insert(key, identity.clone());
+        }
+
+        let futures = targets.iter().map(|(healthy, url, _)| {
+            let healthy = healthy.clone();
+            let url = url.clone();
+            async move {
+                let result = http_probe(&url).await;
+                (healthy, url, result)
+            }
+        });
+        let results = futures::future::join_all(futures).await;
+
+        // Re-load the active table before applying results so that a reload
+        // which swapped the table mid-cycle does not cause us to update
+        // orphaned flags that the proxy no longer reads.
+        let active_table = shared.load();
+        let active_arcs: HashSet<usize> = active_table
+            .rules
+            .iter()
+            .map(|r| Arc::as_ptr(&r.healthy) as usize)
+            .collect();
+
+        for (healthy, _url, ok) in results {
+            let key = Arc::as_ptr(&healthy) as usize;
+            // Skip results for backends that are no longer in the active table.
+            if !active_arcs.contains(&key) {
+                continue;
+            }
+            let entry = streaks.entry(key).or_insert((0, 0));
+            if ok {
+                entry.0 = entry.0.saturating_add(1);
+                entry.1 = 0;
+                if entry.0 >= SUCCESS_THRESHOLD {
+                    healthy.store(true, Ordering::Release);
+                }
+            } else {
+                entry.1 = entry.1.saturating_add(1);
+                entry.0 = 0;
+                if entry.1 >= FAILURE_THRESHOLD {
+                    healthy.store(false, Ordering::Release);
+                }
+            }
+        }
+
+        // Drop counters/identities for backends that are no longer present in
+        // the active table to avoid unbounded growth across config reloads.
+        streaks.retain(|key, _| active_arcs.contains(key));
+        arc_identities.retain(|key, _| active_arcs.contains(key));
+
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
+static HEALTH_HTTP_CLIENT: std::sync::OnceLock<
+    std::sync::Arc<
+        hyper_util::client::legacy::Client<
+            hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
+            http_body_util::Full<bytes::Bytes>,
+        >,
+    >,
+> = std::sync::OnceLock::new();
+
+fn health_http_client() -> std::sync::Arc<
+    hyper_util::client::legacy::Client<
+        hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
+        http_body_util::Full<bytes::Bytes>,
+    >,
+> {
+    HEALTH_HTTP_CLIENT
+        .get_or_init(|| {
+            // Combine native system roots with the Mozilla webpki set so that
+            // backends using either public or private/internal CAs can be
+            // probed successfully.
+            let mut roots = rustls::RootCertStore::empty();
+            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            let native = rustls_native_certs::load_native_certs();
+            for cert in native.certs {
+                let _ = roots.add(cert);
+            }
+            let tls_config = rustls::ClientConfig::builder()
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            let https = hyper_rustls::HttpsConnectorBuilder::new()
+                .with_tls_config(tls_config)
+                .https_or_http()
+                .enable_http1()
+                .build();
+            std::sync::Arc::new(
+                hyper_util::client::legacy::Client::builder(hyper_util::rt::TokioExecutor::new())
+                    .build(https),
+            )
+        })
+        .clone()
+}
+
+async fn http_probe(url: &str) -> bool {
+    use std::time::Duration;
+    let uri: hyper::Uri = match url.parse() {
+        Ok(u) => u,
+        Err(_) => return false,
+    };
+    let client = health_http_client();
+    let req = match hyper::Request::builder()
+        .uri(uri)
+        .body(http_body_util::Full::new(bytes::Bytes::new()))
+    {
+        Ok(r) => r,
+        Err(_) => return false,
+    };
+    // Wrap the entire request + body collection in the timeout so a backend
+    // that sends headers promptly but stalls the body cannot hang the probe.
+    let res = tokio::time::timeout(Duration::from_secs(2), async {
+        let resp = client.request(req).await?;
+        let ok = resp.status().is_success();
+        // Drain the body (bounded) so a misbehaving backend cannot exhaust
+        // memory or hold the probe open.
+        use http_body_util::BodyExt;
+        let mut body = resp.into_body();
+        let mut total = 0usize;
+        const MAX_BODY: usize = 64 * 1024;
+        while total < MAX_BODY {
+            match body.frame().await {
+                Some(Ok(frame)) => {
+                    if let Some(data) = frame.data_ref() {
+                        if total + data.len() > MAX_BODY {
+                            break;
+                        }
+                        total += data.len();
+                    }
+                }
+                _ => break,
+            }
+        }
+        Ok::<bool, hyper_util::client::legacy::Error>(ok)
+    })
+    .await;
+    match res {
+        Ok(Ok(ok)) => ok,
+        _ => false,
+    }
+}
 
 impl IngressTable {
     /// Construct a table from a list of rules with a fresh load-balancing counter.
     pub fn new(rules: Vec<IngressRule>) -> Self {
-        Self::with_counter(rules, std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)))
+        Self::with_counter(
+            rules,
+            std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        )
     }
 
     /// Construct a table from a list of rules, reusing an existing counter.

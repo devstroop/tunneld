@@ -950,11 +950,13 @@ dependencies = [
  "http",
  "hyper",
  "hyper-util",
+ "log",
  "rustls",
  "rustls-native-certs",
  "tokio",
  "tokio-rustls",
  "tower-service",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -2608,6 +2610,7 @@ dependencies = [
  "http",
  "http-body-util",
  "hyper",
+ "hyper-rustls",
  "hyper-util",
  "metrics",
  "metrics-exporter-prometheus",
@@ -2615,6 +2618,7 @@ dependencies = [
  "quinn",
  "rand 0.8.8",
  "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "subtle",
@@ -2627,6 +2631,7 @@ dependencies = [
  "tunneld-core",
  "tunneld-proto",
  "uuid",
+ "webpki-roots",
 ]
 
 [[package]]
