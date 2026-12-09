@@ -1,0 +1,318 @@
+//! Localhost-only HTTP + WebSocket management server for tunneld-origin.
+
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use metrics_exporter_prometheus::PrometheusHandle;
+use serde::Deserialize;
+use serde_json::json;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tokio::net::TcpListener;
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub struct ManagementState {
+    pub connector_id: Uuid,
+    pub hostname: String,
+    pub service_ip: String,
+    pub enable_diagnostics: bool,
+    pub admin_token: Option<String>,
+    pub metrics_handle: Option<PrometheusHandle>,
+    pub loopback: bool,
+}
+
+#[derive(Clone)]
+pub struct ManagementConfig {
+    pub listen: SocketAddr,
+    pub connector_id: Uuid,
+    pub label: String,
+    pub service_ip: String,
+    pub enable_diagnostics: bool,
+    pub admin_token: Option<String>,
+}
+
+pub async fn serve_management(config: ManagementConfig) -> anyhow::Result<()> {
+    serve_management_inner(config, None).await
+}
+
+pub async fn serve_management_with_shutdown(
+    config: ManagementConfig,
+    shutdown: tokio_util::sync::CancellationToken,
+) -> anyhow::Result<()> {
+    serve_management_inner(config, Some(shutdown)).await
+}
+
+async fn serve_management_inner(
+    config: ManagementConfig,
+    shutdown: Option<tokio_util::sync::CancellationToken>,
+) -> anyhow::Result<()> {
+    let hostname = if config.label.is_empty() {
+        std::env::var("HOSTNAME").unwrap_or_else(|_| {
+            hostname::get().unwrap_or_else(|| "unknown".to_string())
+        })
+    } else {
+        format!("custom:{}", config.label)
+    };
+
+    let metrics_handle = if let Some(h) = tunneld_core::metrics::get_prometheus() {
+        Some(h)
+    } else {
+        tunneld_core::metrics::install_prometheus().await
+    };
+
+    let loopback = config.listen.ip().is_loopback();
+    let state = Arc::new(ManagementState {
+        connector_id: config.connector_id,
+        hostname,
+        service_ip: config.service_ip,
+        enable_diagnostics: config.enable_diagnostics,
+        admin_token: config.admin_token,
+        metrics_handle,
+        loopback,
+    });
+
+    let mut router = Router::new()
+        .route("/ping", get(ping).head(ping_head))
+        .route("/host_details", get(host_details))
+        .route("/host-details", get(host_details))
+        .route("/hostdetails", get(host_details))
+        .route("/details", get(host_details))
+        .route("/logs", get(logs_ws))
+        .route("/metrics", get(metrics_handler))
+        .with_state(state.clone());
+
+    if config.enable_diagnostics {
+        router = router
+            .route("/debug/pprof/", get(pprof_index))
+            .route("/debug/pprof/heap", get(pprof_heap))
+            .route("/debug/pprof/goroutine", get(pprof_goroutine));
+    }
+
+    let listener = TcpListener::bind(config.listen).await?;
+    tracing::info!(addr = %config.listen, "origin management server listening");
+    if let Some(shutdown) = shutdown {
+        axum::serve(listener, router)
+            .with_graceful_shutdown(async move { shutdown.cancelled().await })
+            .await?;
+    } else {
+        axum::serve(listener, router).await?;
+    }
+    Ok(())
+}
+
+// ---- handlers ----
+
+async fn ping(
+    State(state): State<Arc<ManagementState>>,
+    headers: HeaderMap,
+    Query(q): Query<HostDetailsQuery>,
+) -> Response {
+    if !authorized(&state, &headers, &q.access_token, &q.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    (StatusCode::OK, "OK").into_response()
+}
+
+async fn ping_head(
+    State(state): State<Arc<ManagementState>>,
+    headers: HeaderMap,
+    Query(q): Query<HostDetailsQuery>,
+) -> StatusCode {
+    if !authorized(&state, &headers, &q.access_token, &q.token) {
+        return StatusCode::UNAUTHORIZED;
+    }
+    StatusCode::OK
+}
+
+#[derive(Deserialize)]
+struct HostDetailsQuery {
+    #[serde(default)]
+    access_token: Option<String>,
+    #[serde(default)]
+    token: Option<String>,
+}
+
+async fn host_details(
+    State(state): State<Arc<ManagementState>>,
+    headers: HeaderMap,
+    Query(q): Query<HostDetailsQuery>,
+) -> Response {
+    if !authorized(&state, &headers, &q.access_token, &q.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let service_ip = state.service_ip.clone();
+    let ip = match tokio::task::spawn_blocking(move || private_ip(&service_ip)).await {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!(%e, "private_ip task join failed");
+            None
+        }
+    };
+    Json(json!({
+        "connector_id": state.connector_id.to_string(),
+        "ip": ip.unwrap_or_default(),
+        "hostname": state.hostname.clone(),
+    }))
+    .into_response()
+}
+
+async fn metrics_handler(
+    State(state): State<Arc<ManagementState>>,
+    headers: HeaderMap,
+    Query(q): Query<HostDetailsQuery>,
+) -> Response {
+    if !authorized(&state, &headers, &q.access_token, &q.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let h = state.metrics_handle.clone().or_else(tunneld_core::metrics::get_prometheus);
+    if let Some(h) = h {
+        (StatusCode::OK, h.render()).into_response()
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, "metrics unavailable").into_response()
+    }
+}
+
+async fn logs_ws(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<ManagementState>>,
+    headers: HeaderMap,
+    Query(q): Query<HostDetailsQuery>,
+) -> Response {
+    if !authorized(&state, &headers, &q.access_token, &q.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    ws.on_upgrade(handle_logs_socket)
+}
+
+async fn handle_logs_socket(mut socket: WebSocket) {
+    let _ = socket
+        .send(Message::Text(
+            json!({"type":"logs","message":"management log stream started"}).to_string().into(),
+        ))
+        .await;
+    let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+    loop {
+        tokio::select! {
+            _ = interval.tick() => {
+                if socket.send(Message::Ping(axum::body::Bytes::new())).await.is_err() {
+                    break;
+                }
+            }
+            msg = socket.recv() => {
+                match msg {
+                    Some(Ok(Message::Close(_))) | None => break,
+                    Some(Err(_)) => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+async fn pprof_index(
+    State(state): State<Arc<ManagementState>>,
+    headers: HeaderMap,
+    Query(q): Query<HostDetailsQuery>,
+) -> Response {
+    if !authorized(&state, &headers, &q.access_token, &q.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    (StatusCode::OK, "pprof index (local only)").into_response()
+}
+
+async fn pprof_heap(
+    State(state): State<Arc<ManagementState>>,
+    headers: HeaderMap,
+    Query(q): Query<HostDetailsQuery>,
+) -> Response {
+    if !authorized(&state, &headers, &q.access_token, &q.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut resp = Response::new(axum::body::Body::from(Vec::<u8>::new()));
+    resp.headers_mut()
+        .insert("content-type", "application/octet-stream".parse().unwrap());
+    *resp.status_mut() = StatusCode::OK;
+    resp
+}
+
+async fn pprof_goroutine(
+    State(state): State<Arc<ManagementState>>,
+    headers: HeaderMap,
+    Query(q): Query<HostDetailsQuery>,
+) -> Response {
+    if !authorized(&state, &headers, &q.access_token, &q.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut resp = Response::new(axum::body::Body::from(Vec::<u8>::new()));
+    resp.headers_mut()
+        .insert("content-type", "application/octet-stream".parse().unwrap());
+    *resp.status_mut() = StatusCode::OK;
+    resp
+}
+
+fn authorized(
+    state: &ManagementState,
+    headers: &HeaderMap,
+    q1: &Option<String>,
+    q2: &Option<String>,
+) -> bool {
+    // localhost management server: allow if no token configured and bind is loopback
+    let Some(expected) = &state.admin_token else {
+        return state.loopback;
+    };
+    if expected.is_empty() {
+        return state.loopback;
+    }
+    // query
+    for q in [q1, q2] {
+        if let Some(t) = q {
+            if t == expected {
+                return true;
+            }
+        }
+    }
+    // headers
+    if let Some(v) = headers.get("authorization") {
+        if let Ok(s) = v.to_str() {
+            if let Some(tok) = s.strip_prefix("Bearer ") {
+                if tok == expected {
+                    return true;
+                }
+            }
+        }
+    }
+    if let Some(v) = headers.get("x-admin-token") {
+        if let Ok(s) = v.to_str() {
+            if s == expected {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn private_ip(service_ip: &str) -> Option<String> {
+    use std::net::TcpStream;
+    use std::time::Duration;
+    let addr = if service_ip.is_empty() {
+        "1.1.1.1:80"
+    } else {
+        service_ip
+    };
+    let stream = TcpStream::connect_timeout(&addr.parse().ok()?, Duration::from_secs(1)).ok()?;
+    let local = stream.local_addr().ok()?;
+    Some(local.ip().to_string())
+}
+
+// hostname crate not available; implement via libc? Use std fallback.
+mod hostname {
+    pub fn get() -> Option<String> {
+        std::fs::read_to_string("/etc/hostname")
+            .ok()
+            .map(|s| s.trim().to_string())
+    }
+}
