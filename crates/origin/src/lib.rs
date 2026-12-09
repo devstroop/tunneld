@@ -1,10 +1,12 @@
 pub mod connection;
+pub mod error;
 pub mod ingress;
 pub mod origin_agent;
 pub mod proxy;
 pub mod supervisor;
 
 pub use connection::OriginConnection;
+pub use error::*;
 pub use ingress::{IngressRule, IngressTable, SharedIngress};
 pub use origin_agent::OriginAgent;
 pub use proxy::{handle_data_stream, run_origin};
@@ -416,3 +418,10 @@ pub mod management;
 pub use management as mgmt;
 pub use management as management_server;
 pub use management::*;
+pub use error as errors;
+
+// Re-export core hardening primitives for convenience.
+pub use tunneld_core::backpressure;
+pub use tunneld_core::circuit_breaker;
+pub use tunneld_core::reconnect;
+pub use tunneld_core::drain;
