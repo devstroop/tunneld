@@ -1,17 +1,26 @@
 use clap::Parser;
-use std::net::SocketAddr;
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::time::timeout;
+
 use tunneld_core::tls::dev_client_config;
 use tunneld_core::transport::quic::QuinnBiStream;
+use tunneld_core::transport::quic::QuinnTransport;
+use tunneld_core::transport::yamux::YamuxTransport;
+use tunneld_core::TunnelTransport;
 use quinn::crypto::rustls::QuicClientConfig;
 use tunneld_proto::{self, Envelope, MessageKind, RegisterConnection, RegisterConnectionResponse, TunnelAuth, ConnectionOptions};
 
 use tunneld_core::config::{OriginConfig, shared_config, load_toml};
 use tunneld_core::shutdown::signal_token;
 use tunneld_origin::supervisor::OriginSupervisor;
+use tunneld_origin::management::{ManagementConfig, serve_management_with_shutdown};
+use uuid::Uuid;
 
 #[derive(Parser, Debug)]
 struct Args {
@@ -35,14 +44,100 @@ struct Args {
     service_token: Option<String>,
     #[arg(long, alias = "dev", alias = "dev_mode", alias = "dev-mode")]
     dev_mode: bool,
+    // management / observability
+    #[arg(long, default_value = "127.0.0.1:20241", aliases = ["management-address", "management-addr", "management", "metrics"])]
+    management_listen: String,
+    #[arg(long, default_value = "", aliases = ["label", "hostname-label"])]
+    management_label: String,
+    #[arg(long, default_value = "1.1.1.1:80")]
+    management_service_ip: String,
+    #[arg(long, default_value = "true", action = clap::ArgAction::Set, value_parser = clap::value_parser!(bool))]
+    management_diagnostics: bool,
+    #[arg(long)]
+    management_token: Option<String>,
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).init();
+    tracing_subscriber::fmt().with_writer(std::io::stderr).with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).init();
     let args = Args::parse();
 
+    // metrics
+    if tunneld_core::metrics::install_prometheus().await.is_some() {
+        tunneld_core::metrics::record_build_info();
+    }
+
     let client_access_mode = args.dev_mode || args.service_token.is_some();
+
+    let shutdown = signal_token();
+
+    // management server
+    let mgmt_addr: SocketAddr = args.management_listen.parse()?;
+    if mgmt_addr.ip().is_unspecified() {
+        tracing::warn!(%mgmt_addr, "management server bound to all interfaces; consider 127.0.0.1");
+    }
+    if args.management_token.is_none() && !mgmt_addr.ip().is_loopback() {
+        tracing::warn!("no management token configured for non-loopback bind; endpoints will deny requests");
+    }
+    let mgmt_cfg = ManagementConfig {
+        listen: mgmt_addr,
+        connector_id: Uuid::new_v4(),
+        label: args.management_label.clone(),
+        service_ip: args.management_service_ip.clone(),
+        enable_diagnostics: args.management_diagnostics,
+        admin_token: args.management_token.clone().filter(|t| !t.is_empty()),
+    };
+    let shutdown_for_mgmt = shutdown.clone();
+    let mut mgmt_task = tokio::spawn(async move { serve_management_with_shutdown(mgmt_cfg, shutdown_for_mgmt).await });
+
+    // Fallback transport path (yamux over TCP/TLS) for non-QUIC relay URLs.
+    if is_fallback_scheme(&args.relay) {
+        let (prefer_quic, addr, server_name) = parse_target(&args.relay)?;
+        tracing::info!(%addr, prefer_quic, %server_name, "origin starting (fallback)");
+
+        let client_config = dev_client_config();
+        let quic_client_config = Arc::new(QuicClientConfig::try_from(client_config.as_ref().clone()).map_err(|e| anyhow::anyhow!("{}", e))?);
+
+        let transport: Box<dyn TunnelTransport> = if !prefer_quic {
+            Box::new(YamuxTransport::connect_tcp(addr, client_config.clone(), &server_name).await?)
+        } else {
+            match timeout(Duration::from_secs(3), connect_quic(addr, quic_client_config.clone(), server_name.clone())).await {
+                Ok(Ok(conn)) => Box::new(QuinnTransport { conn }),
+                Ok(Err(e)) => {
+                    tracing::warn!(%e, "QUIC connect failed; falling back to TCP");
+                    Box::new(YamuxTransport::connect_tcp(addr, client_config.clone(), &server_name).await?)
+                }
+                Err(_) => {
+                    tracing::warn!("QUIC connect timed out; falling back to TCP");
+                    Box::new(YamuxTransport::connect_tcp(addr, client_config.clone(), &server_name).await?)
+                }
+            }
+        };
+
+        tracing::info!("connected to relay");
+        register_transport(&*transport).await?;
+        tracing::info!("registered");
+
+        // Stay connected for the lifetime of the process; do not auto-exit.
+        // The origin remains registered with the relay until a shutdown signal.
+        // Supervise the management server alongside the shutdown token so an
+        // early management failure is surfaced instead of being swallowed.
+        tokio::select! {
+            _ = shutdown.cancelled() => {}
+            res = &mut mgmt_task => {
+                match res {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => tracing::error!(%e, "management server failed"),
+                    Err(e) => tracing::error!(%e, "management task panicked"),
+                }
+                shutdown.cancel();
+            }
+        }
+        transport.close("shutdown").await;
+        shutdown.cancel();
+        let _ = mgmt_task.await;
+        return Ok(());
+    }
 
     if !client_access_mode {
         // Multi-HA / config-managed mode (preserves prior features).
@@ -77,16 +172,34 @@ async fn main() -> anyhow::Result<()> {
         };
         let store = shared_config(cfg);
 
-        let token = signal_token();
-
         let supervisor = OriginSupervisor {
             config: store,
             config_path: watch_path,
             relay_addr: args.relay,
             server_name: "localhost".into(),
-            token: token.clone(),
+            token: shutdown.clone(),
         };
-        supervisor.run().await?;
+        let mut sup_handle = tokio::spawn(async move { supervisor.run().await });
+
+        tokio::select! {
+            res = &mut mgmt_task => {
+                match res {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => tracing::error!(%e, "management server failed"),
+                    Err(e) => tracing::error!(%e, "management task panicked"),
+                }
+            }
+            res = &mut sup_handle => {
+                match res {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => tracing::error!(%e, "supervisor failed"),
+                    Err(e) => tracing::error!(%e, "supervisor task panicked"),
+                }
+            }
+        }
+        shutdown.cancel();
+        let _ = mgmt_task.await;
+        let _ = sup_handle.await;
         return Ok(());
     }
 
@@ -153,7 +266,6 @@ async fn main() -> anyhow::Result<()> {
     drop(recv);
 
     let target = args.target.clone();
-    let shutdown = tunneld_core::shutdown::signal_token();
     loop {
         tokio::select! {
             _ = shutdown.cancelled() => { break; }
@@ -184,6 +296,132 @@ async fn main() -> anyhow::Result<()> {
             }
         }
     }
+    shutdown.cancel();
+    let _ = mgmt_task.await;
     conn.close(0u32.into(), b"shutdown");
     Ok(())
+}
+
+
+fn parse_target(s: &str) -> anyhow::Result<(bool, std::net::SocketAddr, String)> {
+    // Derive a server name / SNI host from the relay URL.
+    let host_candidate = s.split("://").nth(1).unwrap_or(s);
+    let host_candidate = host_candidate.split('/').next().unwrap_or(host_candidate);
+    // Properly split a host (including bracketed IPv6 literals) from an
+    // optional port, instead of naively splitting on ':'.
+    let server_name = if host_candidate.starts_with('[') {
+        host_candidate
+            .trim_start_matches('[')
+            .split(']')
+            .next()
+            .unwrap_or("localhost")
+            .to_string()
+    } else if let Some(idx) = host_candidate.rfind(':') {
+        let (h, p) = host_candidate.split_at(idx);
+        if !h.is_empty() && p[1..].chars().all(|c| c.is_ascii_digit()) {
+            h.to_string()
+        } else {
+            host_candidate.to_string()
+        }
+    } else {
+        if host_candidate.is_empty() {
+            "localhost".to_string()
+        } else {
+            host_candidate.to_string()
+        }
+    };
+    let (quic, rest) = if let Some(r) = s.strip_prefix("quic://") {
+        (true, r)
+    } else if let Some(r) = s.strip_prefix("tcp://") {
+        (false, r)
+    } else if let Some(r) = s.strip_prefix("tls://") {
+        (false, r)
+    } else if let Some(r) = s.strip_prefix("yamux://") {
+        (false, r)
+    } else if let Some(r) = s.strip_prefix("https://") {
+        (false, r)
+    } else if let Some(r) = s.strip_prefix("http://") {
+        (false, r)
+    } else {
+        (true, s)
+    };
+    let rest = rest.split('/').next().unwrap_or(rest);
+    let addr = resolve_addr(rest)?;
+    Ok((quic, addr, server_name))
+}
+
+fn resolve_addr(rest: &str) -> anyhow::Result<std::net::SocketAddr> {
+    if let Ok(a) = rest.parse::<std::net::SocketAddr>() {
+        return Ok(a);
+    }
+    if let Ok(it) = rest.to_socket_addrs() {
+        let mut addrs: Vec<std::net::SocketAddr> = it.collect();
+        if let Some(a) = addrs.into_iter().next() {
+            return Ok(a);
+        }
+    }
+    let with_port = format!("{}:4433", rest);
+    if let Ok(it) = with_port.to_socket_addrs() {
+        let mut addrs: Vec<std::net::SocketAddr> = it.collect();
+        if let Some(a) = addrs.into_iter().next() {
+            return Ok(a);
+        }
+    }
+    anyhow::bail!("invalid or unresolvable address: {:?}", rest)
+}
+
+async fn connect_quic(addr: std::net::SocketAddr, quic_client_config: Arc<QuicClientConfig>, server_name: String) -> anyhow::Result<quinn::Connection> {
+    let client_config = quinn::ClientConfig::new(quic_client_config);
+    let mut endpoint = quinn::Endpoint::client("0.0.0.0:0".parse()?)?;
+    endpoint.set_default_client_config(client_config);
+    let sn = if server_name.is_empty() { "localhost".to_string() } else { server_name };
+    let conn = endpoint.connect(addr, &sn)?.await?;
+    Ok(conn)
+}
+
+async fn register_transport(transport: &dyn TunnelTransport) -> anyhow::Result<()> {
+    let (stream, _) = transport.open_bi().await.map_err(|e| anyhow::anyhow!("{}", e))?;
+    let (mut recv, mut send) = tokio::io::split(stream);
+    let reg = RegisterConnection {
+        auth: TunnelAuth { account_tag: "dev".into(), tunnel_secret: vec![1, 2, 3] },
+        tunnel_id: [0u8; 16],
+        conn_index: 0,
+        config_hash: 0,
+        options: ConnectionOptions {
+            client_version: "0.1.0".into(),
+            os_arch: "x86_64".into(),
+            replace_existing: false,
+            compression_quality: 0,
+            num_previous_attempts: 0,
+        },
+    };
+    let env = Envelope::new(MessageKind::RegisterConnection, tunneld_proto::encode(&reg)?);
+    let bytes = tunneld_proto::encode(&env)?;
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        send.write_all(&(bytes.len() as u32).to_be_bytes()).await?;
+        send.write_all(&bytes).await?;
+        send.flush().await?;
+        Ok::<(), std::io::Error>(())
+    }).await??;
+
+    let mut buf = vec![0u8; 4];
+    tokio::time::timeout(std::time::Duration::from_secs(10), recv.read_exact(&mut buf)).await??;
+    let len = u32::from_be_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
+    let mut payload = vec![0u8; len];
+    tokio::time::timeout(std::time::Duration::from_secs(10), recv.read_exact(&mut payload)).await??;
+    let resp_env: Envelope = tunneld_proto::decode(&payload)?;
+    if resp_env.kind == MessageKind::Error {
+        anyhow::bail!("relay registration failed: {}", String::from_utf8_lossy(&resp_env.payload));
+    }
+    let _resp: RegisterConnectionResponse = tunneld_proto::decode(&resp_env.payload)?;
+    Ok(())
+}
+
+
+fn is_fallback_scheme(s: &str) -> bool {
+    s.starts_with("tcp://")
+        || s.starts_with("tls://")
+        || s.starts_with("yamux://")
+        || s.starts_with("https://")
+        || s.starts_with("http://")
 }

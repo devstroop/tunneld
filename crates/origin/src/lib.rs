@@ -334,3 +334,8 @@ async fn write_frame(send: &mut quinn::SendStream, bytes: &[u8]) -> anyhow::Resu
 
 // expose helpers for bin
 pub use quinn::Connection as QuinnConnection;
+
+pub mod management;
+pub use management as mgmt;
+pub use management as management_server;
+pub use management::*;
