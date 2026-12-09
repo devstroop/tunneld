@@ -194,7 +194,6 @@ pub struct SendLocalConfiguration {
     pub routes: Vec<u8>,
 }
 
-
 // L3 / ICMP v2 wire helpers
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct L3Register {

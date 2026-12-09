@@ -28,7 +28,15 @@ pub struct OriginConfig {
     /// Runtime L3 activation is currently gated on `TUNNELD_L3_ENABLED=1`
     /// (see origin/client/relay `run` paths); this field is reserved for
     /// config-driven activation.
-    #[serde(default, alias = "icmp_l3", alias = "icmp-l3", alias = "l3", alias = "enable_l3", alias = "enable-l3", alias = "icmp_l3_enabled")]
+    #[serde(
+        default,
+        alias = "icmp_l3",
+        alias = "icmp-l3",
+        alias = "l3",
+        alias = "enable_l3",
+        alias = "enable-l3",
+        alias = "icmp_l3_enabled"
+    )]
     pub l3_enabled: bool,
     #[serde(default, alias = "l3_cidr", alias = "icmp_l3_cidr")]
     pub l3_cidr: Option<String>,
@@ -84,7 +92,15 @@ pub struct RelayConfig {
     /// Runtime L3 activation is currently gated on `TUNNELD_L3_ENABLED=1`
     /// (see origin/client/relay `run` paths); this field is reserved for
     /// config-driven activation.
-    #[serde(default, alias = "icmp_l3", alias = "icmp-l3", alias = "l3", alias = "enable_l3", alias = "enable-l3", alias = "icmp_l3_enabled")]
+    #[serde(
+        default,
+        alias = "icmp_l3",
+        alias = "icmp-l3",
+        alias = "l3",
+        alias = "enable_l3",
+        alias = "enable-l3",
+        alias = "icmp_l3_enabled"
+    )]
     pub l3_enabled: bool,
     #[serde(default, alias = "l3_cidr", alias = "icmp_l3_cidr")]
     pub l3_cidr: Option<String>,
@@ -114,7 +130,15 @@ pub struct ClientConfig {
     /// Runtime L3 activation is currently gated on `TUNNELD_L3_ENABLED=1`
     /// (see origin/client/relay `run` paths); this field is reserved for
     /// config-driven activation.
-    #[serde(default, alias = "icmp_l3", alias = "icmp-l3", alias = "l3", alias = "enable_l3", alias = "enable-l3", alias = "icmp_l3_enabled")]
+    #[serde(
+        default,
+        alias = "icmp_l3",
+        alias = "icmp-l3",
+        alias = "l3",
+        alias = "enable_l3",
+        alias = "enable-l3",
+        alias = "icmp_l3_enabled"
+    )]
     pub l3_enabled: bool,
     #[serde(default, alias = "l3_cidr", alias = "icmp_l3_cidr")]
     pub l3_cidr: Option<String>,

@@ -93,7 +93,7 @@ fn ttl_decrement_and_exceed() {
 
 #[test]
 fn l3_wire_roundtrip() {
-    use tunneld_proto::{L3Packet, L3Register, L3RegisterAck, decode, encode};
+    use tunneld_proto::{decode, encode, L3Packet, L3Register, L3RegisterAck};
     let reg = L3Register {
         client_ip: vec![10, 0, 0, 5],
         prefix_len: 24,
@@ -112,7 +112,9 @@ fn l3_wire_roundtrip() {
     let b2 = encode(&ack).unwrap();
     let dec2: L3RegisterAck = decode(&b2).unwrap();
     assert!(dec2.ok);
-    let pkt = L3Packet { bytes: vec![1, 2, 3] };
+    let pkt = L3Packet {
+        bytes: vec![1, 2, 3],
+    };
     let b3 = encode(&pkt).unwrap();
     let dec3: L3Packet = decode(&b3).unwrap();
     assert_eq!(dec3.bytes, vec![1, 2, 3]);

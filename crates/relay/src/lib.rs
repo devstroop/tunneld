@@ -349,7 +349,10 @@ async fn origin_recv_loop(conn: Connection, sessions: Arc<Mutex<SessionTable>>) 
                         let frame = encode_datagram(entry.client_sid, payload);
                         if frame.len() <= MAX_DATAGRAM {
                             if let Err(()) = entry.client.send_datagram(Bytes::from(frame)).await {
-                                warn!(client_sid = entry.client_sid, "failed to forward datagram to client");
+                                warn!(
+                                    client_sid = entry.client_sid,
+                                    "failed to forward datagram to client"
+                                );
                             }
                         } else {
                             drop_oversized();
