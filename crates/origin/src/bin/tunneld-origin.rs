@@ -58,7 +58,8 @@ async fn main() -> anyhow::Result<()> {
         enable_diagnostics: args.management_diagnostics,
         admin_token: args.management_token.clone().filter(|t| !t.is_empty()),
     };
-    let mut mgmt_task = tokio::spawn(async move { serve_management_with_shutdown(mgmt_cfg, shutdown.clone()).await });
+    let shutdown_for_mgmt = shutdown.clone();
+    let mut mgmt_task = tokio::spawn(async move { serve_management_with_shutdown(mgmt_cfg, shutdown_for_mgmt).await });
 
     // attempt origin QUIC connection in background (best effort, with retry)
     let relay_addr = args.relay.clone();
@@ -82,13 +83,13 @@ async fn main() -> anyhow::Result<()> {
                 Err(e) => { tracing::error!(%e, "endpoint client"); tokio::time::sleep(std::time::Duration::from_secs(5)).await; continue; }
             };
             endpoint.set_default_client_config(client_config);
-            let connect = match endpoint.connect(addr, "localhost") {
+            let connect: quinn::Connecting = match endpoint.connect(addr, "localhost") {
                 Ok(c) => c,
                 Err(e) => { tracing::error!(%e, "endpoint connect"); tokio::time::sleep(std::time::Duration::from_secs(5)).await; continue; }
             };
             let connect_result = tokio::select! {
                 _ = shutdown_quic.cancelled() => { break; }
-                res = connect.await => res,
+                res = connect => res,
             };
             match connect_result {
                 Ok(conn) => {
