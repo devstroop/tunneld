@@ -218,7 +218,11 @@ mod linux {
             // Non-critical: warn but continue if MTU cannot be set.
             let mtu_str = cfg.mtu.to_string();
             let mtu_args = ["link", "set", "dev", &name, "mtu", &mtu_str];
-            match tokio::process::Command::new("ip").args(mtu_args).status().await {
+            match tokio::process::Command::new("ip")
+                .args(mtu_args)
+                .status()
+                .await
+            {
                 Ok(status) if status.success() => {}
                 Ok(status) => {
                     tracing::warn!(

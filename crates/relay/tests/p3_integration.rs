@@ -21,9 +21,14 @@ async fn tcp_echo() {
         }
     });
 
-    let relay = spawn_relay(true, false, false, Some(("127.0.0.1".into(), echo_addr.port())))
-        .await
-        .unwrap();
+    let relay = spawn_relay(
+        true,
+        false,
+        false,
+        Some(("127.0.0.1".into(), echo_addr.port())),
+    )
+    .await
+    .unwrap();
     let origin = OriginAgent {
         relay_addr: relay.origin_addr,
         tunnel_id: [7u8; 16],

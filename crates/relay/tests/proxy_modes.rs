@@ -45,7 +45,14 @@ async fn socks_connect() {
     assert_eq!(greet, [0x05, 0x00]);
     // connect request
     let mut req = vec![0x05, 0x01, 0x00, 0x01];
-    req.extend_from_slice(&echo_addr.ip().to_string().parse::<std::net::Ipv4Addr>().unwrap().octets());
+    req.extend_from_slice(
+        &echo_addr
+            .ip()
+            .to_string()
+            .parse::<std::net::Ipv4Addr>()
+            .unwrap()
+            .octets(),
+    );
     req.extend_from_slice(&echo_addr.port().to_be_bytes());
     client.write_all(&req).await.unwrap();
     let mut reply = [0u8; 10];
@@ -139,9 +146,14 @@ async fn bastion_echo() {
         }
     });
 
-    let relay = spawn_relay(true, false, false, Some(("127.0.0.1".into(), echo_addr.port())))
-        .await
-        .unwrap();
+    let relay = spawn_relay(
+        true,
+        false,
+        false,
+        Some(("127.0.0.1".into(), echo_addr.port())),
+    )
+    .await
+    .unwrap();
     let origin = OriginAgent {
         relay_addr: relay.origin_addr,
         tunnel_id: [11u8; 16],

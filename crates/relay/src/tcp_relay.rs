@@ -337,34 +337,48 @@ async fn handle_socks_proxy(
         return Ok(());
     }
     if req[0] != 0x05 || req[1] != 0x01 {
-        let _ = client.write_all(&[0x05, 0x07, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+        let _ = client
+            .write_all(&[0x05, 0x07, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+            .await;
         return Ok(());
     }
     let atyp = req[3];
     let host = match atyp {
         0x01 => {
             let mut ip = [0u8; 4];
-            if client.read_exact(&mut ip).await.is_err() { return Ok(()); }
+            if client.read_exact(&mut ip).await.is_err() {
+                return Ok(());
+            }
             std::net::Ipv4Addr::from(ip).to_string()
         }
         0x04 => {
             let mut ip = [0u8; 16];
-            if client.read_exact(&mut ip).await.is_err() { return Ok(()); }
+            if client.read_exact(&mut ip).await.is_err() {
+                return Ok(());
+            }
             std::net::Ipv6Addr::from(ip).to_string()
         }
         0x03 => {
             let mut len = [0u8; 1];
-            if client.read_exact(&mut len).await.is_err() { return Ok(()); }
+            if client.read_exact(&mut len).await.is_err() {
+                return Ok(());
+            }
             if len[0] == 0 || len[0] > 255 {
-                let _ = client.write_all(&[0x05, 0x08, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+                let _ = client
+                    .write_all(&[0x05, 0x08, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                    .await;
                 return Ok(());
             }
             let mut domain = vec![0u8; len[0] as usize];
-            if client.read_exact(&mut domain).await.is_err() { return Ok(()); }
+            if client.read_exact(&mut domain).await.is_err() {
+                return Ok(());
+            }
             String::from_utf8_lossy(&domain).to_string()
         }
         _ => {
-            let _ = client.write_all(&[0x05, 0x08, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+            let _ = client
+                .write_all(&[0x05, 0x08, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                .await;
             return Ok(());
         }
     };
@@ -379,7 +393,9 @@ async fn handle_socks_proxy(
     let (_conn, mut send, mut recv) = match chosen {
         Some(x) => x,
         None => {
-            let _ = client.write_all(&[0x05, 0x05, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+            let _ = client
+                .write_all(&[0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                .await;
             return Ok(());
         }
     };
@@ -397,33 +413,45 @@ async fn handle_socks_proxy(
     .await
     .is_err()
     {
-        let _ = client.write_all(&[0x05, 0x01, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+        let _ = client
+            .write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+            .await;
         return Ok(());
     }
     let ack_env = match read_frame(&mut recv).await {
         Ok(e) => e,
         Err(_) => {
-            let _ = client.write_all(&[0x05, 0x01, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+            let _ = client
+                .write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                .await;
             return Ok(());
         }
     };
     if ack_env.kind != MessageKind::TcpAck {
-        let _ = client.write_all(&[0x05, 0x01, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+        let _ = client
+            .write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+            .await;
         return Ok(());
     }
     let ack: TcpAck = match decode(&ack_env.payload) {
         Ok(a) => a,
         Err(_) => {
-            let _ = client.write_all(&[0x05, 0x01, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+            let _ = client
+                .write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                .await;
             return Ok(());
         }
     };
     if !ack.ok {
-        let _ = client.write_all(&[0x05, 0x04, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+        let _ = client
+            .write_all(&[0x05, 0x04, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+            .await;
         return Ok(());
     }
     // success reply
-    let _ = client.write_all(&[0x05, 0x00, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+    let _ = client
+        .write_all(&[0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+        .await;
 
     let (mut cr, mut cw) = client.split();
     let c1 = tokio::io::copy(&mut recv, &mut cw);
@@ -511,16 +539,60 @@ async fn handle_http_proxy(
                 return Ok(());
             }
         };
-        let open = TcpOpen { target_host: host, target_port: port };
-        if write_frame(&mut send, &Envelope::new(MessageKind::TcpOpen, encode(&open).map_err(|e| anyhow::anyhow!(e))?)).await.is_err() {
-            let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+        let open = TcpOpen {
+            target_host: host,
+            target_port: port,
+        };
+        if write_frame(
+            &mut send,
+            &Envelope::new(
+                MessageKind::TcpOpen,
+                encode(&open).map_err(|e| anyhow::anyhow!(e))?,
+            ),
+        )
+        .await
+        .is_err()
+        {
+            let _ = client
+                .write_all(
+                    b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await;
             return Ok(());
         }
-        let ack_env = match read_frame(&mut recv).await { Ok(e)=>e, Err(_)=> { let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await; return Ok(());} };
-        if ack_env.kind != MessageKind::TcpAck { let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await; return Ok(()); }
-        let ack: TcpAck = match decode(&ack_env.payload) { Ok(a)=>a, Err(_)=> { let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await; return Ok(());} };
-        if !ack.ok { let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await; return Ok(()); }
-        let _ = client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await;
+        let ack_env = match read_frame(&mut recv).await {
+            Ok(e) => e,
+            Err(_) => {
+                let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                return Ok(());
+            }
+        };
+        if ack_env.kind != MessageKind::TcpAck {
+            let _ = client
+                .write_all(
+                    b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await;
+            return Ok(());
+        }
+        let ack: TcpAck = match decode(&ack_env.payload) {
+            Ok(a) => a,
+            Err(_) => {
+                let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                return Ok(());
+            }
+        };
+        if !ack.ok {
+            let _ = client
+                .write_all(
+                    b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await;
+            return Ok(());
+        }
+        let _ = client
+            .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+            .await;
         let (mut cr, mut cw) = client.split();
         let c1 = tokio::io::copy(&mut recv, &mut cw);
         let c2 = tokio::io::copy(&mut cr, &mut send);
@@ -785,7 +857,6 @@ async fn handle_http_proxy(
     }
     Ok(())
 }
-
 
 fn parse_host_port(s: &str) -> Option<(String, u16)> {
     let s = s.trim();

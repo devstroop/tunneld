@@ -161,9 +161,8 @@ impl Ipv6Header {
             return Err(PacketError::InvalidVersion(version));
         }
         let traffic_class = ((bytes[0] & 0x0f) << 4) | (bytes[1] >> 4);
-        let flow_label = (((bytes[1] & 0x0f) as u32) << 16)
-            | ((bytes[2] as u32) << 8)
-            | bytes[3] as u32;
+        let flow_label =
+            (((bytes[1] & 0x0f) as u32) << 16) | ((bytes[2] as u32) << 8) | bytes[3] as u32;
         let payload_len = u16::from_be_bytes([bytes[4], bytes[5]]);
         let next_header = bytes[6];
         let hop_limit = bytes[7];
@@ -425,11 +424,7 @@ pub fn make_echo_reply(req: &IcmpMessage, ipv4: bool) -> IcmpMessage {
 /// IPv6 variant of [`make_echo_reply`] that computes the ICMPv6 checksum
 /// using the supplied reply source/destination addresses (typically the
 /// request's destination and source, respectively).
-pub fn make_echo_reply_ipv6(
-    req: &IcmpMessage,
-    src: Ipv6Addr,
-    dst: Ipv6Addr,
-) -> IcmpMessage {
+pub fn make_echo_reply_ipv6(req: &IcmpMessage, src: Ipv6Addr, dst: Ipv6Addr) -> IcmpMessage {
     let mut reply = req.clone();
     reply.icmp_type = ICMP6_ECHO_REPLY;
     reply.code = 0;
@@ -643,11 +638,17 @@ mod tests {
     #[test]
     fn parse_rejects_bad_version() {
         let bytes = vec![0x70; 20];
-        assert!(matches!(IpPacket::parse(&bytes), Err(PacketError::InvalidVersion(7))));
+        assert!(matches!(
+            IpPacket::parse(&bytes),
+            Err(PacketError::InvalidVersion(7))
+        ));
     }
 
     #[test]
     fn parse_truncated() {
-        assert!(matches!(IpPacket::parse(&[0x40u8]), Err(PacketError::Truncated)));
+        assert!(matches!(
+            IpPacket::parse(&[0x40u8]),
+            Err(PacketError::Truncated)
+        ));
     }
 }
