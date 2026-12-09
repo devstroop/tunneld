@@ -55,6 +55,8 @@ async fn http_get_end_to_end() {
     let edge_cfg = EdgeConfig {
         quic_listen: quic_addr,
         eyeball_listen: eyeball_addr,
+        access_token: None,
+        access_token_hash: None,
     };
     tokio::spawn(run_edge(edge_cfg, state.clone()));
 

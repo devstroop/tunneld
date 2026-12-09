@@ -197,6 +197,22 @@ use tunneld_proto::framing::FrameCodec;
 pub struct EdgeConfig {
     pub quic_listen: SocketAddr,
     pub eyeball_listen: SocketAddr,
+    /// Explicit Zero Trust access token (will be hashed). Takes precedence over
+    /// `access_token_hash` when both are set.
+    pub access_token: Option<String>,
+    /// Pre-hashed Zero Trust access token (Argon2id PHC or legacy hex).
+    pub access_token_hash: Option<String>,
+}
+
+impl Default for EdgeConfig {
+    fn default() -> Self {
+        Self {
+            quic_listen: "127.0.0.1:0".parse().unwrap(),
+            eyeball_listen: "127.0.0.1:0".parse().unwrap(),
+            access_token: None,
+            access_token_hash: None,
+        }
+    }
 }
 
 pub async fn run_edge(config: EdgeConfig, state: Arc<EdgeState>) -> anyhow::Result<()> {
