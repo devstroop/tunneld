@@ -383,6 +383,7 @@ fn resolve_addr(rest: &str) -> anyhow::Result<std::net::SocketAddr> {
     }
     if let Ok(it) = rest.to_socket_addrs() {
         let mut addrs: Vec<std::net::SocketAddr> = it.collect();
+        addrs.sort_by_key(|a| a.is_ipv6());
         if let Some(a) = addrs.into_iter().next() {
             return Ok(a);
         }
@@ -390,6 +391,7 @@ fn resolve_addr(rest: &str) -> anyhow::Result<std::net::SocketAddr> {
     let with_port = format!("{}:4433", rest);
     if let Ok(it) = with_port.to_socket_addrs() {
         let mut addrs: Vec<std::net::SocketAddr> = it.collect();
+        addrs.sort_by_key(|a| a.is_ipv6());
         if let Some(a) = addrs.into_iter().next() {
             return Ok(a);
         }

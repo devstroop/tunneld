@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 /// Build a permissive client config for dev (no verification). NOT for production.
 pub fn dev_client_config() -> Arc<ClientConfig> {
-    // Installing may fail only if a provider is already installed, which is harmless.
-    if let Err(err) = rustls::crypto::ring::default_provider().install_default() {
-        tracing::trace!(?err, "rustls default crypto provider already installed");
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        if let Err(err) = rustls::crypto::ring::default_provider().install_default() {
+            tracing::trace!(?err, "rustls default crypto provider already installed");
+        }
     }
     let mut cfg = ClientConfig::builder()
         .dangerous()
@@ -53,8 +54,10 @@ impl rustls::client::danger::ServerCertVerifier for NoVerifier {
 }
 
 pub fn dev_server_config() -> Arc<ServerConfig> {
-    if let Err(err) = rustls::crypto::ring::default_provider().install_default() {
-        tracing::trace!(?err, "rustls default crypto provider already installed");
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        if let Err(err) = rustls::crypto::ring::default_provider().install_default() {
+            tracing::trace!(?err, "rustls default crypto provider already installed");
+        }
     }
     let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()])
         .expect("generate dev self-signed certificate");
