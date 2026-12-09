@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 /// Build a permissive client config for dev (no verification). NOT for production.
 pub fn dev_client_config() -> Arc<ClientConfig> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let mut cfg = ClientConfig::builder()
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(NoVerifier))
@@ -49,6 +50,7 @@ impl rustls::client::danger::ServerCertVerifier for NoVerifier {
 }
 
 pub fn dev_server_config() -> Arc<ServerConfig> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     let cert_der = cert.cert.der().clone();
     let key_der = rustls::pki_types::PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der());
