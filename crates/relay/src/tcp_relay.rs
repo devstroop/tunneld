@@ -25,6 +25,7 @@ pub struct RelayHandle {
     pub origin_addr: SocketAddr,
     pub tcp_proxy_addr: Option<SocketAddr>,
     pub http_proxy_addr: Option<SocketAddr>,
+    pub socks_proxy_addr: Option<SocketAddr>,
     pub shutdown: tokio_util::sync::CancellationToken,
     pub state: Arc<RelayState>,
 }
@@ -32,6 +33,7 @@ pub struct RelayHandle {
 pub async fn spawn_relay(
     tcp_proxy: bool,
     http_proxy: bool,
+    socks_proxy: bool,
     tcp_target: Option<(String, u16)>,
 ) -> anyhow::Result<RelayHandle> {
     // QUIC origin listener
@@ -126,10 +128,36 @@ pub async fn spawn_relay(
         });
     }
 
+    // SOCKS5 proxy listener
+    let mut socks_proxy_addr = None;
+    if socks_proxy {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        socks_proxy_addr = Some(listener.local_addr()?);
+        let st = state.clone();
+        let sh = shutdown.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = sh.cancelled() => break,
+                    acc = listener.accept() => {
+                        match acc {
+                            Ok((stream, _)) => {
+                                let st = st.clone();
+                                tokio::spawn(async move { let _ = handle_socks_proxy(stream, st).await; });
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     Ok(RelayHandle {
         origin_addr,
         tcp_proxy_addr,
         http_proxy_addr,
+        socks_proxy_addr,
         shutdown,
         state,
     })
@@ -265,6 +293,138 @@ async fn bridge_origin(
     if !ack.ok {
         return Ok(());
     }
+    let (mut cr, mut cw) = client.split();
+    let c1 = tokio::io::copy(&mut recv, &mut cw);
+    let c2 = tokio::io::copy(&mut cr, &mut send);
+    let _ = tokio::join!(c1, c2);
+    let _ = send.finish();
+    Ok(())
+}
+
+async fn handle_socks_proxy(
+    mut client: tokio::net::TcpStream,
+    state: Arc<RelayState>,
+) -> anyhow::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    // greeting
+    let mut buf = [0u8; 2];
+    if client.read_exact(&mut buf).await.is_err() {
+        return Ok(());
+    }
+    if buf[0] != 0x05 {
+        return Ok(());
+    }
+    let nmethods = buf[1] as usize;
+    if nmethods == 0 || nmethods > 255 {
+        let _ = client.write_all(&[0x05, 0xff]).await;
+        return Ok(());
+    }
+    let mut methods = vec![0u8; nmethods];
+    if client.read_exact(&mut methods).await.is_err() {
+        return Ok(());
+    }
+    // select no-auth only if offered
+    if methods.contains(&0x00) {
+        let _ = client.write_all(&[0x05, 0x00]).await;
+    } else {
+        let _ = client.write_all(&[0x05, 0xff]).await;
+        return Ok(());
+    }
+
+    // request
+    let mut req = [0u8; 4];
+    if client.read_exact(&mut req).await.is_err() {
+        return Ok(());
+    }
+    if req[0] != 0x05 || req[1] != 0x01 {
+        let _ = client.write_all(&[0x05, 0x07, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+        return Ok(());
+    }
+    let atyp = req[3];
+    let host = match atyp {
+        0x01 => {
+            let mut ip = [0u8; 4];
+            if client.read_exact(&mut ip).await.is_err() { return Ok(()); }
+            std::net::Ipv4Addr::from(ip).to_string()
+        }
+        0x04 => {
+            let mut ip = [0u8; 16];
+            if client.read_exact(&mut ip).await.is_err() { return Ok(()); }
+            std::net::Ipv6Addr::from(ip).to_string()
+        }
+        0x03 => {
+            let mut len = [0u8; 1];
+            if client.read_exact(&mut len).await.is_err() { return Ok(()); }
+            if len[0] == 0 || len[0] > 255 {
+                let _ = client.write_all(&[0x05, 0x08, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+                return Ok(());
+            }
+            let mut domain = vec![0u8; len[0] as usize];
+            if client.read_exact(&mut domain).await.is_err() { return Ok(()); }
+            String::from_utf8_lossy(&domain).to_string()
+        }
+        _ => {
+            let _ = client.write_all(&[0x05, 0x08, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+            return Ok(());
+        }
+    };
+    let mut portbuf = [0u8; 2];
+    if client.read_exact(&mut portbuf).await.is_err() {
+        return Ok(());
+    }
+    let port = u16::from_be_bytes(portbuf);
+
+    // open origin tunnel
+    let chosen = open_origin_tunnel(&state).await;
+    let (_conn, mut send, mut recv) = match chosen {
+        Some(x) => x,
+        None => {
+            let _ = client.write_all(&[0x05, 0x05, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+            return Ok(());
+        }
+    };
+    let open = TcpOpen {
+        target_host: host.clone(),
+        target_port: port,
+    };
+    if write_frame(
+        &mut send,
+        &Envelope::new(
+            MessageKind::TcpOpen,
+            encode(&open).map_err(|e| anyhow::anyhow!(e))?,
+        ),
+    )
+    .await
+    .is_err()
+    {
+        let _ = client.write_all(&[0x05, 0x01, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+        return Ok(());
+    }
+    let ack_env = match read_frame(&mut recv).await {
+        Ok(e) => e,
+        Err(_) => {
+            let _ = client.write_all(&[0x05, 0x01, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+            return Ok(());
+        }
+    };
+    if ack_env.kind != MessageKind::TcpAck {
+        let _ = client.write_all(&[0x05, 0x01, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+        return Ok(());
+    }
+    let ack: TcpAck = match decode(&ack_env.payload) {
+        Ok(a) => a,
+        Err(_) => {
+            let _ = client.write_all(&[0x05, 0x01, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+            return Ok(());
+        }
+    };
+    if !ack.ok {
+        let _ = client.write_all(&[0x05, 0x04, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+        return Ok(());
+    }
+    // success reply
+    let _ = client.write_all(&[0x05, 0x00, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+
     let (mut cr, mut cw) = client.split();
     let c1 = tokio::io::copy(&mut recv, &mut cw);
     let c2 = tokio::io::copy(&mut cr, &mut send);
