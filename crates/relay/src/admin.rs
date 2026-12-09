@@ -1,0 +1,337 @@
+//! Admin REST + WebSocket API + metrics for tunneld-relay.
+
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State};
+use axum::Extension;
+use axum::http::{HeaderMap, StatusCode};
+use subtle::ConstantTimeEq;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use axum::ServiceExt;
+use metrics_exporter_prometheus::PrometheusHandle;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tokio::net::TcpListener;
+use uuid::Uuid;
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ConnectionInfo {
+    pub conn_uuid: String,
+    pub tunnel_id: String,
+    pub account_tag: String,
+    pub remote: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct TunnelStatus {
+    pub tunnel_id: String,
+    pub connections: Vec<ConnectionInfo>,
+}
+
+#[derive(Clone, Default)]
+pub struct Registry {
+    // tunnel_id (hex) -> connections
+    inner: Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<ConnectionInfo>>>>,
+}
+
+impl Registry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn register(&self, tunnel_id: [u8; 16], conn: ConnectionInfo) {
+        let key = hex_encode(&tunnel_id);
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.entry(key.clone()).or_default().push(conn);
+    }
+    pub fn register_connection(&self, tunnel_id: [u8; 16], conn: ConnectionInfo) { self.register(tunnel_id, conn); }
+    pub fn add_connection(&self, tunnel_id: [u8; 16], conn: ConnectionInfo) { self.register(tunnel_id, conn); }
+    pub fn add(&self, tunnel_id: [u8; 16], conn: ConnectionInfo) { self.register(tunnel_id, conn); }
+    pub fn insert(&self, tunnel_id: [u8; 16], conn: ConnectionInfo) { self.register(tunnel_id, conn); }
+
+
+    pub fn unregister_tunnel(&self, tunnel_id: [u8; 16]) {
+        let key = hex_encode(&tunnel_id);
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.remove(&key);
+    }
+
+    pub fn unregister_connection(&self, tunnel_id: [u8; 16], conn_uuid: &str) {
+        let key = hex_encode(&tunnel_id);
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(vec) = g.get_mut(&key) {
+            vec.retain(|c| c.conn_uuid != conn_uuid);
+            if vec.is_empty() {
+                g.remove(&key);
+            }
+        }
+    }
+
+    pub fn snapshot(&self) -> Vec<TunnelStatus> {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.iter()
+            .map(|(k, v)| TunnelStatus {
+                tunnel_id: k.clone(),
+                connections: v.clone(),
+            })
+            .collect()
+    }
+
+    pub fn connection_count(&self) -> usize {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.values().map(|v| v.len()).sum()
+    }
+}
+
+#[derive(Clone)]
+pub struct AdminState {
+    pub admin_token: Option<String>,
+    pub registry: Registry,
+    pub metrics_handle: Option<PrometheusHandle>,
+    pub loopback: bool,
+}
+
+#[derive(Clone)]
+pub struct AdminConfig {
+    pub listen: SocketAddr,
+    pub admin_token: Option<String>,
+}
+
+pub async fn serve_admin(config: AdminConfig, registry: Registry) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, None).await
+}
+
+pub async fn serve_admin_with_shutdown(
+    config: AdminConfig,
+    registry: Registry,
+    shutdown: tokio_util::sync::CancellationToken,
+) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, Some(shutdown)).await
+}
+
+async fn serve_admin_inner(
+    config: AdminConfig,
+    registry: Registry,
+    shutdown: Option<tokio_util::sync::CancellationToken>,
+) -> anyhow::Result<()> {
+    let metrics_handle = if let Some(h) = tunneld_core::metrics::get_prometheus() {
+        Some(h)
+    } else {
+        tunneld_core::metrics::install_prometheus().await
+    };
+    let loopback = config.listen.ip().is_loopback();
+    let state = Arc::new(AdminState {
+        admin_token: config.admin_token.clone().filter(|t| !t.is_empty()),
+        registry,
+        metrics_handle,
+        loopback,
+    });
+
+    let router = Router::new()
+        .route("/ping", get(ping))
+        .route("/health", get(health))
+        .route("/healthz", get(health))
+        .route("/metrics", get(metrics_handler))
+        .route("/admin/tunnels", get(list_tunnels))
+        .route("/tunnels", get(list_tunnels))
+        .route("/api/tunnels", get(list_tunnels))
+        .route("/api/v1/tunnels", get(list_tunnels))
+        .route("/admin/connections", get(list_connections))
+        .route("/connections", get(list_connections))
+        .route("/admin/registry", get(registry_status))
+        .route("/registry", get(registry_status))
+        .route("/status", get(registry_status))
+        .route("/admin/ws", get(admin_ws))
+        .route("/ws", get(admin_ws))
+        .layer(Extension(state.clone()));
+
+    let listener = TcpListener::bind(config.listen).await?;
+    tracing::info!(addr = %config.listen, "relay admin server listening");
+    if let Some(shutdown) = shutdown {
+        axum::serve(listener, router)
+            .with_graceful_shutdown(async move { shutdown.cancelled().await })
+            .await?;
+    } else {
+        axum::serve(listener, router).await?;
+    }
+    Ok(())
+}
+
+// handlers
+
+async fn ping(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !admin_authorized(&state, &headers, &q) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    "OK".into_response()
+}
+
+async fn health(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !admin_authorized(&state, &headers, &q) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(json!({
+        "status": "ok",
+        "connections": state.registry.connection_count(),
+        "tunnels": state.registry.snapshot().len(),
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct AuthQuery {
+    #[serde(default)]
+    access_token: Option<String>,
+    #[serde(default)]
+    token: Option<String>,
+    #[serde(default)]
+    admin_token: Option<String>,
+}
+
+async fn metrics_handler(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !admin_authorized(&state, &headers, &q) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let h = state.metrics_handle.clone().or_else(tunneld_core::metrics::get_prometheus);
+    if let Some(h) = h {
+        (StatusCode::OK, h.render()).into_response()
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, "metrics unavailable").into_response()
+    }
+}
+
+async fn list_tunnels(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !admin_authorized(&state, &headers, &q) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(state.registry.snapshot()).into_response()
+}
+
+async fn list_connections(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !admin_authorized(&state, &headers, &q) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let conns: Vec<ConnectionInfo> = state
+        .registry
+        .snapshot()
+        .into_iter()
+        .flat_map(|t| t.connections)
+        .collect();
+    Json(conns).into_response()
+}
+
+async fn registry_status(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !admin_authorized(&state, &headers, &q) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(json!({
+        "tunnels": state.registry.snapshot(),
+        "connection_count": state.registry.connection_count(),
+    }))
+    .into_response()
+}
+
+async fn admin_ws(
+    ws: WebSocketUpgrade,
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !admin_authorized(&state, &headers, &q) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    ws.on_upgrade(handle_admin_socket)
+}
+
+async fn handle_admin_socket(mut socket: WebSocket) {
+    let _ = socket
+        .send(Message::Text(
+            json!({"type":"admin","message":"connected"}).to_string().into(),
+        ))
+        .await;
+    loop {
+        tokio::select! {
+            msg = socket.recv() => {
+                match msg {
+                    Some(Ok(Message::Close(_))) | None => break,
+                    Some(Err(_)) => break,
+                    Some(Ok(Message::Text(t))) => {
+                        let _ = socket.send(Message::Text(format!("echo: {}", t).into())).await;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+fn admin_authorized(state: &AdminState, headers: &HeaderMap, q: &AuthQuery) -> bool {
+    // allow unauthenticated if token empty and bind is loopback
+    let Some(expected) = &state.admin_token else {
+        return state.loopback;
+    };
+    if expected.is_empty() {
+        return state.loopback;
+    }
+    for cand in [&q.access_token, &q.token, &q.admin_token] {
+        if let Some(t) = cand {
+            if t.as_bytes().ct_eq(expected.as_bytes()).into() {
+                return true;
+            }
+        }
+    }
+    if let Some(v) = headers.get("authorization") {
+        if let Ok(s) = v.to_str() {
+            if let Some(tok) = s.strip_prefix("Bearer ") {
+                if tok.as_bytes().ct_eq(expected.as_bytes()).into() {
+                    return true;
+                }
+            }
+        }
+    }
+    if let Some(v) = headers.get("x-admin-token") {
+        if let Ok(s) = v.to_str() {
+            if s.as_bytes().ct_eq(expected.as_bytes()).into() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}

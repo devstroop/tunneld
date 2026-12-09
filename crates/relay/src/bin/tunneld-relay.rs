@@ -2,15 +2,20 @@ use clap::Parser;
 use dashmap::DashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 
 use tracing_subscriber::EnvFilter;
 use tunneld_core::tls::dev_server_config;
 use tunneld_core::transport::quic::QuinnBiStream;
+use tunneld_core::transport::yamux::YamuxTransport;
+use tunneld_core::TunnelTransport;
 use tunneld_core::config::RelayConfig;
 use quinn::crypto::rustls::QuicServerConfig;
 use tunneld_proto::{self, Envelope, MessageKind, RegisterConnection, RegisterConnectionResponse, ClientOpen, ClientOpenAck};
+use tunneld_relay::admin::{self as admin, AdminConfig, ConnectionInfo, Registry as AdminRegistry};
+use uuid::Uuid;
 
 #[derive(Parser, Debug)]
 struct Args {
@@ -25,6 +30,11 @@ struct Args {
     /// Allow running without a configured service token (development only).
     #[arg(long, alias = "dev", alias = "dev_mode", alias = "dev-mode")]
     dev_mode: bool,
+    // admin / management / observability
+    #[arg(long, default_value = "127.0.0.1:20242", aliases = ["admin-address", "admin-addr", "admin", "metrics"])]
+    admin_listen: String,
+    #[arg(long, default_value = "", aliases = ["admin-token", "token"])]
+    admin_token: String,
 }
 
 struct Registry {
@@ -81,7 +91,7 @@ impl Registry {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().with_env_filter(EnvFilter::from_default_env()).init();
+    tracing_subscriber::fmt().with_writer(std::io::stderr).with_env_filter(EnvFilter::from_default_env()).init();
     let args = Args::parse();
 
     let cfg: Option<RelayConfig> = match &args.config {
@@ -123,10 +133,41 @@ async fn main() -> anyhow::Result<()> {
     if expected.is_none() && !dev_mode {
         anyhow::bail!(
             "no service token configured; refusing to start without authentication. \
-             Pass --service-token/--service-token-hash, configure service_token in config, \
-             or run with --dev-mode for development."
+             Pass --service-token/--service-token-hash or run with --dev-mode for development."
         );
     }
+
+    // metrics
+    if tunneld_core::metrics::install_prometheus().await.is_some() {
+        tunneld_core::metrics::record_build_info();
+    }
+
+    let admin_addr: SocketAddr = args.admin_listen.parse()?;
+    if args.admin_token.is_empty() {
+        tracing::warn!("no admin token configured; admin endpoints on loopback are unauthenticated");
+    }
+    if args.admin_token.is_empty() && !admin_addr.ip().is_loopback() {
+        tracing::warn!("no admin token configured for non-loopback bind; endpoints will deny requests");
+    }
+    if admin_addr.ip().is_unspecified() {
+        tracing::warn!(%admin_addr, "admin server bound to all interfaces; consider 127.0.0.1");
+    }
+
+    let shutdown = tunneld_core::shutdown::signal_token();
+
+    let registry = Registry::new();
+    let admin_registry = AdminRegistry::new();
+
+    // admin server
+    let admin_cfg = AdminConfig {
+        listen: admin_addr,
+        admin_token: if args.admin_token.is_empty() { None } else { Some(args.admin_token.clone()) },
+    };
+    let admin_registry_for_admin = admin_registry.clone();
+    let shutdown_admin = shutdown.clone();
+    let mut admin_task = tokio::spawn(async move {
+        admin::serve_admin_with_shutdown(admin_cfg, admin_registry_for_admin, shutdown_admin).await
+    });
 
     let server_config = dev_server_config();
     let quic_server_config = QuicServerConfig::try_from(server_config.as_ref().clone())?;
@@ -134,25 +175,115 @@ async fn main() -> anyhow::Result<()> {
     let endpoint = quinn::Endpoint::server(server_config, addr)?;
     tracing::info!(%addr, "relay listening (QUIC)");
 
-    let registry = Registry::new();
+    let tcp_listener = TcpListener::bind(addr).await.map_err(|e| {
+        tracing::error!(%addr, %e, "failed to bind TCP listener");
+        e
+    })?;
+    let tls_server_config = dev_server_config();
 
-    while let Some(conn) = endpoint.accept().await {
-        let conn = conn.await?;
-        tracing::info!(remote = %conn.remote_address(), "connection accepted");
-        let registry = registry.clone();
-        let expected = expected;
-        tokio::spawn(handle_conn(conn, registry, expected, dev_mode));
+    // Spawn QUIC accept loop (rich path).
+    let quic_registry = registry.clone();
+    let quic_admin_registry = admin_registry.clone();
+    let quic_expected = expected;
+    let quic_dev_mode = dev_mode;
+    let shutdown_quic = shutdown.clone();
+    let quic_handle = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = shutdown_quic.cancelled() => break,
+                incoming = endpoint.accept() => {
+                    match incoming {
+                        Some(conn) => {
+                            let conn = match conn.await {
+                                Ok(c) => c,
+                                Err(e) => { tracing::error!(%e, "accept failed"); continue; }
+                            };
+                            tracing::info!(remote = %conn.remote_address(), "connection accepted");
+                            let registry = quic_registry.clone();
+                            let admin_registry = quic_admin_registry.clone();
+                            let expected = quic_expected;
+                            let dev_mode = quic_dev_mode;
+                            tokio::spawn(handle_conn(conn, registry, admin_registry, expected, dev_mode));
+                        }
+                        None => break,
+                    }
+                }
+            }
+        }
+        Ok::<(), anyhow::Error>(())
+    });
+
+    // Spawn TCP accept loop (yamux fallback path).
+    let tcp_tls_cfg = tls_server_config.clone();
+    let tcp_admin_registry = admin_registry.clone();
+    let tcp_expected = expected;
+    let tcp_dev_mode = dev_mode;
+    let shutdown_tcp = shutdown.clone();
+    let tcp_handle = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = shutdown_tcp.cancelled() => break,
+                res = tcp_listener.accept() => {
+                    match res {
+                        Ok((stream, peer)) => {
+                            let cfg = tcp_tls_cfg.clone();
+                            let admin_registry = tcp_admin_registry.clone();
+                            let expected = tcp_expected;
+                            let dev_mode = tcp_dev_mode;
+                            let peer_addr = peer;
+                            tokio::spawn(async move {
+                                match YamuxTransport::accept_tls(stream, cfg).await {
+                                    Ok(t) => handle_transport(Box::new(t), admin_registry, expected, dev_mode, peer_addr).await,
+                                    Err(e) => tracing::warn!(%peer, %e, "tls accept error"),
+                                }
+                            });
+                        }
+                        Err(e) => {
+                            tracing::warn!(%e, "tcp accept error");
+                        }
+                    }
+                }
+            }
+        }
+        Ok::<(), anyhow::Error>(())
+    });
+
+    // Observe admin + quic + tcp without coupling.
+    let mut quic_handle = Some(quic_handle);
+    let mut tcp_handle = Some(tcp_handle);
+    tokio::select! {
+        res = &mut admin_task => {
+            match res {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::error!(%e, "admin server failed"),
+                Err(e) => tracing::error!(%e, "admin task panicked"),
+            }
+        }
+        r = quic_handle.as_mut().unwrap(), if quic_handle.is_some() => {
+            tracing::error!(?r, "QUIC accept loop terminated");
+            quic_handle = None;
+        }
+        r = tcp_handle.as_mut().unwrap(), if tcp_handle.is_some() => {
+            tracing::error!(?r, "TCP accept loop terminated");
+            tcp_handle = None;
+        }
+        _ = shutdown.cancelled() => {}
     }
+    shutdown.cancel();
+    let _ = admin_task.await;
+    if let Some(h) = quic_handle { let _ = h.await; }
+    if let Some(h) = tcp_handle { let _ = h.await; }
     Ok(())
 }
 
-async fn handle_conn(conn: quinn::Connection, registry: Arc<Registry>, expected: Option<[u8; 32]>, dev_mode: bool) {
+async fn handle_conn(conn: quinn::Connection, registry: Arc<Registry>, admin_registry: AdminRegistry, expected: Option<[u8; 32]>, dev_mode: bool) {
     loop {
         match conn.accept_bi().await {
             Ok((send, recv)) => {
                 let conn = conn.clone();
                 let registry = registry.clone();
-                tokio::spawn(handle_stream(conn, send, recv, registry, expected, dev_mode));
+                let admin_registry = admin_registry.clone();
+                tokio::spawn(handle_stream(conn, send, recv, registry, admin_registry, expected, dev_mode));
             }
             Err(e) => {
                 tracing::debug!(%e, "accept_bi ended");
@@ -167,6 +298,7 @@ async fn handle_stream(
     mut send: quinn::SendStream,
     mut recv: quinn::RecvStream,
     registry: Arc<Registry>,
+    admin_registry: AdminRegistry,
     expected: Option<[u8; 32]>,
     dev_mode: bool,
 ) -> anyhow::Result<()> {
@@ -220,7 +352,24 @@ async fn handle_stream(
             if reg.tunnel_id != [0u8; 16] {
                 keys.push(tunneld_core::auth::hex_encode(&reg.tunnel_id));
             }
-            registry.register(keys, conn).await;
+            registry.register(keys, conn.clone()).await;
+
+            // management / observability: register into admin registry
+            let conn_uuid_str = Uuid::new_v4().to_string();
+            admin_registry.register(reg.tunnel_id, ConnectionInfo {
+                conn_uuid: conn_uuid_str.clone(),
+                tunnel_id: admin::hex_encode(&reg.tunnel_id),
+                account_tag: reg.auth.account_tag.clone(),
+                remote: conn.remote_address().to_string(),
+            });
+            let admin_reg = admin_registry.clone();
+            let tid = reg.tunnel_id;
+            let cuuid = conn_uuid_str.clone();
+            let conn_for_watch = conn.clone();
+            tokio::spawn(async move {
+                conn_for_watch.closed().await;
+                admin_reg.unregister_connection(tid, &cuuid);
+            });
 
             let resp = RegisterConnectionResponse {
                 conn_uuid: [0u8; 16],
@@ -330,4 +479,129 @@ async fn send_ack(send: &mut quinn::SendStream, ok: bool, err: Option<&str>) -> 
     send.write_all(&bytes).await?;
     send.flush().await?;
     Ok(())
+}
+
+
+/// Handles a yamux/TLS fallback origin connection.
+///
+/// Note: fallback connections are registered in the admin registry for
+/// observability only. They are not added to the routing `Registry` (which is
+/// keyed on `quinn::Connection`), so they cannot currently serve proxied
+/// eyeball traffic; full routing parity for fallback is a follow-up.
+/// RAII guard ensuring fallback registrations are cleaned up even if the
+/// transport task is aborted or panics.
+struct FallbackRegGuard {
+    admin_registry: AdminRegistry,
+    entries: std::sync::Arc<std::sync::Mutex<Vec<([u8; 16], String)>>>,
+}
+
+impl Drop for FallbackRegGuard {
+    fn drop(&mut self) {
+        let mut g = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let entries = std::mem::take(&mut *g);
+        for (tid, cuuid) in entries {
+            self.admin_registry.unregister_connection(tid, &cuuid);
+        }
+    }
+}
+
+async fn handle_transport(transport: Box<dyn TunnelTransport>, admin_registry: AdminRegistry, expected: Option<[u8; 32]>, dev_mode: bool, peer: std::net::SocketAddr) {
+    let entries = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let _guard = FallbackRegGuard {
+        admin_registry: admin_registry.clone(),
+        entries: entries.clone(),
+    };
+    loop {
+        match transport.accept_bi().await {
+            Ok((stream, _)) => {
+                let (mut recv, mut send) = tokio::io::split(stream);
+                // read one frame
+                let mut buf = vec![0u8; 4];
+                if recv.read_exact(&mut buf).await.is_err() {
+                    tracing::debug!("stream closed before length prefix");
+                    continue;
+                }
+                let len = u32::from_be_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
+                let mut payload = vec![0u8; len];
+                if recv.read_exact(&mut payload).await.is_err() {
+                    tracing::debug!("stream closed before full payload");
+                    continue;
+                }
+                let env: Envelope = match tunneld_proto::decode(&payload) {
+                    Ok(e) => e,
+                    Err(e) => {
+                        tracing::error!(%e, "decode envelope");
+                        continue;
+                    }
+                };
+                if env.kind != MessageKind::RegisterConnection {
+                    tracing::warn!(?env.kind, "unexpected first message");
+                    continue;
+                }
+                let reg: RegisterConnection = match tunneld_proto::decode(&env.payload) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        tracing::error!(%e, "decode register");
+                        continue;
+                    }
+                };
+                // Authenticate origin (consistent with QUIC path).
+                let origin_ok = match expected {
+                    Some(exp) => tunneld_core::auth::verify_secret(&reg.auth.tunnel_secret, &exp),
+                    None => dev_mode,
+                };
+                if !origin_ok {
+                    tracing::warn!(account = %reg.auth.account_tag, "invalid origin credentials");
+                    // Send an explicit failure response so the origin doesn't block on read_exact.
+                    let err_env = Envelope::new(MessageKind::Error, b"invalid origin credentials".to_vec());
+                    if let Ok(bytes) = tunneld_proto::encode(&err_env) {
+                        if send.write_all(&(bytes.len() as u32).to_be_bytes()).await.is_err()
+                            || send.write_all(&bytes).await.is_err()
+                            || send.flush().await.is_err()
+                        {
+                            let _ = send.shutdown().await;
+                        }
+                    }
+                    continue;
+                }
+                tracing::info!(conn_index = reg.conn_index, account = %reg.auth.account_tag, "registered origin");
+
+                // Admin registry registration (parity with QUIC path).
+                let conn_uuid_str = uuid::Uuid::new_v4().to_string();
+                admin_registry.register(reg.tunnel_id, admin::ConnectionInfo {
+                    conn_uuid: conn_uuid_str.clone(),
+                    tunnel_id: admin::hex_encode(&reg.tunnel_id),
+                    account_tag: reg.auth.account_tag.clone(),
+                    remote: peer.to_string(),
+                });
+                entries.lock().unwrap_or_else(|e| e.into_inner()).push((reg.tunnel_id, conn_uuid_str.clone()));
+                let resp = RegisterConnectionResponse {
+                    conn_uuid: [0u8; 16],
+                    location: "local".into(),
+                    remotely_managed: false,
+                    sync_config: true,
+                };
+                let resp_payload = match tunneld_proto::encode(&resp) { Ok(b) => b, Err(e) => { tracing::error!(%e, "encode register response"); return; } };
+                let resp_env = Envelope::new(MessageKind::RegisterConnectionResponse, resp_payload);
+                let bytes = match tunneld_proto::encode(&resp_env) { Ok(b) => b, Err(e) => { tracing::error!(%e, "encode envelope"); return; } };
+                if send.write_all(&(bytes.len() as u32).to_be_bytes()).await.is_err() {
+                    break;
+                }
+                if send.write_all(&bytes).await.is_err() {
+                    break;
+                }
+                if send.flush().await.is_err() {
+                    break;
+                }
+                // Return to accept_bi immediately to service subsequent streams.
+            }
+            Err(e) => {
+                tracing::info!(%e, "accept_bi ended");
+                break;
+            }
+        }
+    }
+    // Cleanup is handled by FallbackRegGuard on drop (including early
+    // returns / cancellation), so there is nothing to do here.
+    drop(_guard);
 }

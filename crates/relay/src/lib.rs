@@ -832,3 +832,8 @@ async fn write_frame(send: &mut quinn::SendStream, bytes: &[u8]) -> anyhow::Resu
 }
 
 // expose read/write? no
+
+pub mod admin;
+pub use admin as management;
+pub use admin as admin_api;
+pub use admin::*;

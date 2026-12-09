@@ -18,9 +18,11 @@ bytes.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
+subtle = "2"
 rustls.workspace = true
 futures-util = "0.3"
 metrics.workspace = true
+metrics-exporter-prometheus.workspace = true
 tokio-tungstenite = "0.24"
 quinn.workspace = true
 hyper.workspace = true
@@ -34,6 +36,9 @@ tokio-rustls = "0.26"
 tracing.workspace = true
 tracing-subscriber.workspace = true
 clap.workspace = true
+axum = { version = "0.8", features = ["ws"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 tokio-tungstenite.workspace = true
