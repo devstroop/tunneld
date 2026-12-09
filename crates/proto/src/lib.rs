@@ -254,7 +254,8 @@ pub mod framing {
 
 #[cfg(test)]
 mod tests {
-    use bytes::BytesMut;
+    use bytes::{BufMut, BytesMut};
+    use tokio_util::codec::Decoder;
     use super::*;
 
     #[test]
