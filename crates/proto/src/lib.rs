@@ -3,6 +3,7 @@
 //! All messages are serialized with `postcard` and framed with a
 //! length-delimited codec (see [`framing`]).
 
+pub mod error;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -220,6 +221,9 @@ pub struct L3Packet {
 pub mod packet;
 pub use packet::*;
 
+pub type Error = ProtoError;
+pub type ProtoResult<T> = Result<T, ProtoError>;
+
 #[derive(Debug, Error)]
 pub enum ProtoError {
     #[error("io error: {0}")]
@@ -340,3 +344,4 @@ mod tests {
         assert!(matches!(res, Err(ProtoError::FrameTooLarge(_, _))));
     }
 }
+pub use error as errors;
