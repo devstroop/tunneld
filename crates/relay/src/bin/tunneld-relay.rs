@@ -18,7 +18,8 @@ async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     let addr: SocketAddr = args.listen.parse()?;
     let server_config = dev_server_config();
-    let quic_server_config = QuicServerConfig::try_from(server_config.as_ref().clone()).unwrap();
+    let quic_server_config = QuicServerConfig::try_from(server_config.as_ref().clone())
+                    .expect("build QUIC server config from TLS config");
     let server_config = quinn::ServerConfig::with_crypto(std::sync::Arc::new(quic_server_config));
     let endpoint = quinn::Endpoint::server(server_config, addr)?;
     tracing::info!(%addr, "relay listening (QUIC)");
@@ -59,12 +60,28 @@ async fn handle_conn(conn: quinn::Connection) {
                     remotely_managed: false,
                     sync_config: true,
                 };
-                let resp_env = Envelope::new(MessageKind::RegisterConnectionResponse, tunneld_proto::encode(&resp).unwrap());
-                let bytes = tunneld_proto::encode(&resp_env).unwrap();
+                let resp_payload = match tunneld_proto::encode(&resp) {
+                    Ok(p) => p,
+                    Err(e) => { tracing::error!(%e, "encode register response"); break; }
+                };
+                let resp_env = Envelope::new(MessageKind::RegisterConnectionResponse, resp_payload);
+                let bytes = match tunneld_proto::encode(&resp_env) {
+                    Ok(b) => b,
+                    Err(e) => { tracing::error!(%e, "encode register response envelope"); break; }
+                };
                 // write length-prefixed
-                let _ = send.write_all(&(bytes.len() as u32).to_be_bytes()).await;
-                let _ = send.write_all(&bytes).await;
-                let _ = send.flush().await;
+                if let Err(e) = send.write_all(&(bytes.len() as u32).to_be_bytes()).await {
+                    tracing::error!(%e, "write register response length");
+                    break;
+                }
+                if let Err(e) = send.write_all(&bytes).await {
+                    tracing::error!(%e, "write register response body");
+                    break;
+                }
+                if let Err(e) = send.flush().await {
+                    tracing::error!(%e, "flush register response");
+                    break;
+                }
                 // keep connection alive
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }

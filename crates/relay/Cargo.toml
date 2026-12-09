@@ -13,8 +13,24 @@ path = "src/bin/tunneld-relay.rs"
 tunneld-proto = { path = "../proto" }
 tunneld-core = { path = "../core" }
 tokio.workspace = true
-clap.workspace = true
-tracing.workspace = true
-tracing-subscriber.workspace = true
+tokio-util.workspace = true
+bytes.workspace = true
+serde.workspace = true
+thiserror.workspace = true
 anyhow.workspace = true
 quinn.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+arc-swap.workspace = true
+dashmap.workspace = true
+futures = "0.3"
+tokio-rustls = "0.26"
+rustls.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+clap.workspace = true
+
+[dev-dependencies]
+tunneld-origin = { path = "../origin" }
