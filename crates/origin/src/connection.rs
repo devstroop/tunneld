@@ -1,7 +1,7 @@
 use quinn::Connection as QuinnConnection;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 use tunneld_core::config::{OriginConfig, SharedConfig};
 use tunneld_proto::{
@@ -48,7 +48,19 @@ impl OriginConnection {
     }
 
     async fn connect_once(&self) -> anyhow::Result<()> {
-        let client_config = tunneld_core::tls::dev_client_config();
+        let cfg = self.config.load();
+        let client_config = if cfg.dev_mode {
+            #[cfg(feature = "dev-tls")]
+            { tunneld_core::tls::dev_client_config() }
+            #[cfg(not(feature = "dev-tls"))]
+            { tunneld_core::tls::client_config_with_ca(cfg.ca_path.as_deref().map(std::path::Path::new), cfg.tls_min_version.as_deref())? }
+        } else {
+            tunneld_core::tls::client_config_with_ca_or_pinned(
+                cfg.ca_path.as_deref().map(std::path::Path::new),
+                cfg.pinned_cert.as_deref().map(std::path::Path::new),
+                cfg.tls_min_version.as_deref(),
+            )?
+        };
         let quic_client_config =
             quinn::crypto::rustls::QuicClientConfig::try_from(client_config.as_ref().clone())?;
         let client_config = quinn::ClientConfig::new(std::sync::Arc::new(quic_client_config));
