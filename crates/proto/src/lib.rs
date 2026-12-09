@@ -257,8 +257,8 @@ pub mod framing {
 mod tests {
     use bytes::BytesMut;
     use bytes::BufMut;
-    use tokio_util::codec::Decoder;
     use super::*;
+    use tokio_util::codec::Decoder;
 
     #[test]
     fn roundtrip_envelope() {

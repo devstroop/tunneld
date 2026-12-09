@@ -66,4 +66,3 @@ async fn main() -> anyhow::Result<()> {
     supervisor.run().await?;
     Ok(())
 }
-
