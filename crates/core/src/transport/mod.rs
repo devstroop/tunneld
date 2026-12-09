@@ -43,3 +43,5 @@ pub enum TransportError {
 }
 
 pub mod quic;
+
+pub mod yamux;

@@ -6,11 +6,13 @@ pub mod shutdown;
 pub mod tls;
 pub mod transport;
 pub mod tracing_init;
+pub mod metrics;
 
 pub use transport::TunnelTransport;
 pub use tokio_util::sync::CancellationToken;
 
 pub use transport::quic::QuinnTransport;
+pub use transport::yamux::YamuxTransport;
 
 /// Strip a port (if any) from a host string, preserving bracketed IPv6 literals.
 pub fn strip_port(host: &str) -> &str {
