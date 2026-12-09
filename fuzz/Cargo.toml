@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "tunneld-fuzz"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+libfuzzer-sys = "0.4"
+tunneld-proto = { path = "../crates/proto" }
+
+[[bin]]
+name = "envelope_decode"
+path = "fuzz_targets/envelope_decode.rs"
+harness = false
