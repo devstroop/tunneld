@@ -7,7 +7,6 @@ use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 
 use quinn::crypto::rustls::QuicServerConfig;
-use tracing_subscriber::EnvFilter;
 use tunneld_core::config::RelayConfig;
 use tunneld_core::tls::dev_server_config;
 use tunneld_core::transport::quic::QuinnBiStream;
@@ -38,6 +37,13 @@ struct Args {
     admin_listen: String,
     #[arg(long, default_value = "", aliases = ["admin-token", "token"])]
     admin_token: String,
+    // observability / logging
+    #[arg(long, default_value = "", aliases = ["log-format"])]
+    log_format: String,
+    #[arg(long, default_value_t = false, aliases = ["json-logs", "json-log"])]
+    log_json: bool,
+    #[arg(long)]
+    log_sample_rate: Option<f64>,
 }
 
 struct Registry {
@@ -100,11 +106,14 @@ impl Registry {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_env_filter(EnvFilter::from_default_env())
-        .init();
     let args = Args::parse();
+    let json_logs = args.log_json
+        || args.log_format.eq_ignore_ascii_case("json")
+        || tunneld_core::tracing_init::json_from_env();
+    let sample_rate = args
+        .log_sample_rate
+        .or_else(tunneld_core::tracing_init::sample_rate_from_env);
+    tunneld_core::tracing_init::init_with_options(json_logs, sample_rate, None);
 
     let cfg: Option<RelayConfig> = match &args.config {
         Some(p) => Some(tunneld_core::config::load_toml(std::path::Path::new(p))?),
