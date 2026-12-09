@@ -27,7 +27,6 @@ hyper-util.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 arc-swap.workspace = true
-dashmap.workspace = true
 futures = "0.3"
 getrandom = "0.2"
 notify.workspace = true
@@ -40,3 +39,6 @@ axum = { version = "0.8", features = ["ws"] }
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
 uuid = { version = "1", features = ["v4"] }
+
+[lints]
+workspace = true

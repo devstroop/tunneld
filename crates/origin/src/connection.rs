@@ -1,5 +1,4 @@
 use quinn::Connection as QuinnConnection;
-use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
@@ -26,7 +25,7 @@ impl OriginConnection {
             std::time::Duration::from_secs(30),
         )
         .with_jitter(0.3);
-        let mut circuit = tunneld_core::circuit_breaker::CircuitBreaker::new(
+        let circuit = tunneld_core::circuit_breaker::CircuitBreaker::new(
             5,
             std::time::Duration::from_secs(30),
         );
@@ -53,7 +52,7 @@ impl OriginConnection {
                 Err(e) => {
                     circuit.record_failure();
                     tracing::warn!(error = %e, conn_index = self.conn_index, "connection failed");
-                    let sleep = backoff.next();
+                    let sleep = backoff.next_backoff();
                     tokio::select! {
                         _ = self.token.cancelled() => return,
                         _ = tokio::time::sleep(sleep) => {}

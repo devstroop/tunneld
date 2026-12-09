@@ -156,9 +156,7 @@ pub fn client_config_with_ca_or_pinned(
     if let Some(p) = pinned_path {
         let data = std::fs::read(p)?;
         // accept PEM or DER: try PEM first
-        if let Ok(mut reader) =
-            (|| Ok::<_, std::io::Error>(std::io::BufReader::new(data.as_slice())))()
-        {
+        if let Ok(mut reader) = Ok::<_, std::io::Error>(std::io::BufReader::new(data.as_slice())) {
             let certs = rustls_pemfile::certs(&mut reader).collect::<Result<Vec<_>, _>>();
             if let Ok(certs) = certs {
                 if let Some(c) = certs.into_iter().next() {
@@ -292,7 +290,7 @@ impl SniCertResolver {
             }
         }
         // ensure default
-        let mut g = self.inner.write().unwrap();
+        let g = self.inner.read().unwrap();
         if g.default.is_none() {
             // generate self-signed? leave None; resolver returns None -> handshake fails. Better generate dev default if dev-tls.
             #[cfg(feature = "dev-tls")]
@@ -361,8 +359,7 @@ impl ResolvesServerCert for SniCertResolver {
         }
         // try any wildcard entry
         for (kname, k) in &g.hosts {
-            if kname.starts_with("*.") {
-                let suffix = &kname[2..];
+            if let Some(suffix) = kname.strip_prefix("*.") {
                 if host.ends_with(suffix)
                     && host.len() > suffix.len() + 1
                     && host.as_bytes()[host.len() - suffix.len() - 1] == b'.'

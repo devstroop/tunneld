@@ -19,6 +19,7 @@ use tunneld_proto::{
 };
 
 #[cfg(feature = "dev-tls")]
+#[allow(unreachable_code)]
 pub async fn run_eyeball_listener(
     listen: SocketAddr,
     state: Arc<RelayState>,

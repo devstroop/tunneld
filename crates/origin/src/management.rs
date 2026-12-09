@@ -1,12 +1,11 @@
 //! Localhost-only HTTP + WebSocket management server for tunneld-origin.
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State};
+use axum::extract::Query;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Extension;
-use axum::ServiceExt;
 use axum::{Json, Router};
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde::Deserialize;
@@ -313,11 +312,10 @@ async fn handle_logs_socket(mut socket: WebSocket, initial: LogFilters) {
                 match res {
                     Ok(line) => {
                         let f = filters.lock().await.clone();
-                        if f.matches(&line) {
-                            if socket.send(Message::Text(line.into())).await.is_err() {
+                        if f.matches(&line)
+                            && socket.send(Message::Text(line.into())).await.is_err() {
                                 break;
                             }
-                        }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(_) => break,
@@ -403,11 +401,9 @@ fn authorized(
         return state.loopback;
     }
     // query
-    for q in [q1, q2] {
-        if let Some(t) = q {
-            if t.as_bytes().ct_eq(expected.as_bytes()).into() {
-                return true;
-            }
+    for t in [q1, q2].into_iter().flatten() {
+        if t.as_bytes().ct_eq(expected.as_bytes()).into() {
+            return true;
         }
     }
     // headers

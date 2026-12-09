@@ -49,14 +49,11 @@ jobs:
       - name: install cargo-fuzz
         run: cargo install cargo-fuzz --locked || cargo install cargo-fuzz
       - name: run fuzz target (envelope)
-        working-directory: fuzz
-        run: cargo +nightly fuzz run envelope_decode -- -max_total_time=30
+        run: cargo +nightly fuzz run envelope_decode --fuzz-dir fuzz -- -max_total_time=30
       - name: run fuzz target (packet parse)
-        working-directory: fuzz
-        run: cargo +nightly fuzz run packet_parse -- -max_total_time=30
+        run: cargo +nightly fuzz run packet_parse --fuzz-dir fuzz -- -max_total_time=30
       - name: run fuzz target (frame decode)
-        working-directory: fuzz
-        run: cargo +nightly fuzz run frame_decode -- -max_total_time=30
+        run: cargo +nightly fuzz run frame_decode --fuzz-dir fuzz -- -max_total_time=30
 
   audit:
     name: cargo audit

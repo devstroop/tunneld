@@ -29,7 +29,7 @@ impl Backoff {
         self.factor = factor.max(1.0);
         self
     }
-    pub fn next(&mut self) -> Duration {
+    pub fn next_backoff(&mut self) -> Duration {
         let delay = self.current;
         self.attempts += 1;
         let jittered = apply_jitter(delay, self.jitter);
@@ -40,7 +40,7 @@ impl Backoff {
         jittered.min(self.max)
     }
     pub fn next_delay(&mut self) -> Duration {
-        self.next()
+        self.next_backoff()
     }
     pub fn reset(&mut self) {
         self.current = self.base;

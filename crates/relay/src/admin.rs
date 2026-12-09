@@ -4,7 +4,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, FromRequestParts, Query};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::get;
 use axum::Extension;
 use axum::{Json, Router};
 use http::request::Parts;
@@ -15,7 +15,6 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
-use uuid::Uuid;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct ConnectionInfo {
@@ -425,11 +424,12 @@ fn admin_authorized(state: &AdminState, headers: &HeaderMap, q: &AuthQuery) -> b
     if expected.is_empty() {
         return state.loopback;
     }
-    for cand in [&q.access_token, &q.token, &q.admin_token] {
-        if let Some(t) = cand {
-            if t.as_bytes().ct_eq(expected.as_bytes()).into() {
-                return true;
-            }
+    for t in [&q.access_token, &q.token, &q.admin_token]
+        .into_iter()
+        .flatten()
+    {
+        if t.as_bytes().ct_eq(expected.as_bytes()).into() {
+            return true;
         }
     }
     if let Some(v) = headers.get("authorization") {

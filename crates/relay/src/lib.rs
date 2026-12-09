@@ -77,18 +77,10 @@ struct SessionEntry {
     client_sid: u64,
 }
 
+#[derive(Default)]
 struct SessionTable {
     sessions: std::collections::HashMap<u64, SessionEntry>,
     client_sessions: std::collections::HashMap<(u64, u64), Option<u64>>,
-}
-
-impl Default for SessionTable {
-    fn default() -> Self {
-        Self {
-            sessions: std::collections::HashMap::new(),
-            client_sessions: std::collections::HashMap::new(),
-        }
-    }
 }
 
 fn _install_crypto() {
@@ -448,21 +440,18 @@ async fn client_recv_loop_quic(
                             });
                             if let Some(bytes) = env_bytes {
                                 if write_frame(&mut s, &bytes).await.is_ok() {
-                                    match read_frame(&mut r).await {
-                                        Ok(frame) => {
-                                            if let Ok(resp_env) =
-                                                tunneld_proto::decode::<Envelope>(&frame)
-                                            {
-                                                if let Ok(resp) = tunneld_proto::decode::<
-                                                    RegisterDatagramSessionResponse,
-                                                >(
-                                                    &resp_env.payload
-                                                ) {
-                                                    registered = resp.ok;
-                                                }
+                                    if let Ok(frame) = read_frame(&mut r).await {
+                                        if let Ok(resp_env) =
+                                            tunneld_proto::decode::<Envelope>(&frame)
+                                        {
+                                            if let Ok(resp) = tunneld_proto::decode::<
+                                                RegisterDatagramSessionResponse,
+                                            >(
+                                                &resp_env.payload
+                                            ) {
+                                                registered = resp.ok;
                                             }
                                         }
-                                        Err(_) => {}
                                     }
                                 }
                             }
@@ -596,7 +585,7 @@ async fn handle_ws_conn(
                     if let Ok(payload) = encode(&ack) {
                         let ack_env = Envelope::new(MessageKind::ClientOpenAck, payload);
                         if let Ok(bytes) = encode(&ack_env) {
-                            let _ = write.send(Message::Binary(bytes.into())).await;
+                            let _ = write.send(Message::Binary(bytes)).await;
                         }
                     }
                     handshake_ok = true;
@@ -614,7 +603,7 @@ async fn handle_ws_conn(
     let mut write = write;
     let writer_handle = tokio::spawn(async move {
         while let Some(data) = rx.recv().await {
-            let _ = write.send(Message::Binary(data.to_vec().into())).await;
+            let _ = write.send(Message::Binary(data.to_vec())).await;
         }
     });
 
@@ -673,21 +662,18 @@ async fn handle_ws_conn(
                             });
                             if let Some(bytes) = env_bytes {
                                 if write_frame(&mut s, &bytes).await.is_ok() {
-                                    match read_frame(&mut r).await {
-                                        Ok(frame) => {
-                                            if let Ok(resp_env) =
-                                                tunneld_proto::decode::<Envelope>(&frame)
-                                            {
-                                                if let Ok(resp) = tunneld_proto::decode::<
-                                                    RegisterDatagramSessionResponse,
-                                                >(
-                                                    &resp_env.payload
-                                                ) {
-                                                    registered = resp.ok;
-                                                }
+                                    if let Ok(frame) = read_frame(&mut r).await {
+                                        if let Ok(resp_env) =
+                                            tunneld_proto::decode::<Envelope>(&frame)
+                                        {
+                                            if let Ok(resp) = tunneld_proto::decode::<
+                                                RegisterDatagramSessionResponse,
+                                            >(
+                                                &resp_env.payload
+                                            ) {
+                                                registered = resp.ok;
                                             }
                                         }
-                                        Err(_) => {}
                                     }
                                 }
                             }

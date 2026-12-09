@@ -61,6 +61,7 @@ pub fn strip_port(host: &str) -> &str {
         host
     }
 }
+pub use error as errors;
 
 #[cfg(test)]
 mod tests {
@@ -79,4 +80,3 @@ mod tests {
         assert_eq!(strip_port("::1"), "::1");
     }
 }
-pub use error as errors;

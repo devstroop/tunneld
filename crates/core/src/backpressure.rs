@@ -94,7 +94,7 @@ impl<T: Send + 'static> BoundedQueue<T> {
                         let dropped = self.rx.try_recv().is_ok();
                         if dropped {
                             self.len
-                                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                                     Some(n.saturating_sub(1))
                                 })
                                 .ok();
@@ -127,7 +127,7 @@ impl<T: Send + 'static> BoundedQueue<T> {
         let v = self.rx.recv().await;
         if v.is_some() {
             self.len
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                     Some(n.saturating_sub(1))
                 })
                 .ok();
@@ -138,7 +138,7 @@ impl<T: Send + 'static> BoundedQueue<T> {
         let v = self.rx.try_recv().ok();
         if v.is_some() {
             self.len
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                     Some(n.saturating_sub(1))
                 })
                 .ok();
@@ -205,7 +205,7 @@ impl FlowController {
     pub fn release(&self, n: usize) {
         self.sem.add_permits(n);
         self.window
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |w| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |w| {
                 Some(w.saturating_sub(n))
             })
             .ok();
@@ -249,7 +249,7 @@ impl StreamLimiter {
     }
     pub fn release(&self) {
         self.current
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                 Some(n.saturating_sub(1))
             })
             .ok();

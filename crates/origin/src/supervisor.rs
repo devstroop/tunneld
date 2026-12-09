@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use tunneld_core::config::{OriginConfig, SharedConfig};
 

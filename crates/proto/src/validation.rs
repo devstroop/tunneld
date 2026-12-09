@@ -361,13 +361,14 @@ impl Validate for crate::UnregisterDatagramSessionResponse {
 
 impl Validate for crate::L3RegisterAck {
     fn validate(&self) -> Result<(), ProtoError> {
-        if self.assigned_ip.len() != 0
+        if !self.assigned_ip.is_empty()
             && self.assigned_ip.len() != 4
             && self.assigned_ip.len() != 16
         {
             return Err(ProtoError::InvalidPath("invalid assigned_ip length".into()));
         }
-        if self.gateway_ip.len() != 0 && self.gateway_ip.len() != 4 && self.gateway_ip.len() != 16 {
+        if !self.gateway_ip.is_empty() && self.gateway_ip.len() != 4 && self.gateway_ip.len() != 16
+        {
             return Err(ProtoError::InvalidPath("invalid gateway_ip length".into()));
         }
         if let Some(e) = &self.error {

@@ -325,6 +325,7 @@ pub fn decode_datagram(data: &[u8]) -> Option<(u64, &[u8])> {
     sid.copy_from_slice(&data[..8]);
     Some((u64::from_be_bytes(sid), &data[8..]))
 }
+pub use error as errors;
 
 #[cfg(test)]
 mod tests {
@@ -351,4 +352,3 @@ mod tests {
         assert!(matches!(res, Err(ProtoError::FrameTooLarge(_, _))));
     }
 }
-pub use error as errors;

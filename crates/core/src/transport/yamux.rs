@@ -263,7 +263,7 @@ impl YamuxTransport {
             accept_queue,
             open_tx,
             close_tx,
-            driver: driver,
+            driver,
         }
     }
 }

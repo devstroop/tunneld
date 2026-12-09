@@ -23,3 +23,6 @@ futures-util = "0.3"
 bytes.workspace = true
 tokio-tungstenite = "0.24"
 quinn.workspace = true
+
+[lints]
+workspace = true

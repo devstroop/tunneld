@@ -53,39 +53,6 @@ impl IngressTable {
 
 pub type SharedIngress = Arc<ArcSwap<IngressTable>>;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn wildcard_host_matching_is_case_insensitive() {
-        let table = IngressTable {
-            rules: vec![IngressRule {
-                hostname: "*.Example.com".into(),
-                path: "*".into(),
-                service_url: "http://127.0.0.1:1".into(),
-            }],
-        };
-        assert!(table.match_rule("foo.example.com", "/").is_some());
-        assert!(table.match_rule("FOO.EXAMPLE.COM", "/").is_some());
-        assert!(table.match_rule("example.com", "/").is_none());
-        assert!(table.match_rule("a.b.example.com", "/").is_none());
-        assert!(table.match_rule("other.com", "/").is_none());
-    }
-
-    #[test]
-    fn exact_host_matching_is_case_insensitive() {
-        let table = IngressTable {
-            rules: vec![IngressRule {
-                hostname: "Example.com".into(),
-                path: "*".into(),
-                service_url: "http://127.0.0.1:1".into(),
-            }],
-        };
-        assert!(table.match_rule("example.com", "/").is_some());
-    }
-}
-
 fn host_matches(pattern: &str, host: &str) -> bool {
     if pattern.eq_ignore_ascii_case("*") {
         return true;
@@ -116,8 +83,7 @@ fn path_matches(pattern: &str, path: &str) -> bool {
         // An empty pattern is not a catch-all; treat it as an exact "/" match.
         return path == "/" || path.is_empty();
     }
-    if pattern.ends_with('*') {
-        let prefix = &pattern[..pattern.len() - 1];
+    if let Some(prefix) = pattern.strip_suffix('*') {
         return path.starts_with(prefix);
     }
     // prefix match with a path boundary so `/api` does not match `/apiv2`.
@@ -128,5 +94,38 @@ fn path_matches(pattern: &str, path: &str) -> bool {
         path.starts_with(pattern)
     } else {
         path.starts_with(&format!("{}/", pattern))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wildcard_host_matching_is_case_insensitive() {
+        let table = IngressTable {
+            rules: vec![IngressRule {
+                hostname: "*.Example.com".into(),
+                path: "*".into(),
+                service_url: "http://127.0.0.1:1".into(),
+            }],
+        };
+        assert!(table.match_rule("foo.example.com", "/").is_some());
+        assert!(table.match_rule("FOO.EXAMPLE.COM", "/").is_some());
+        assert!(table.match_rule("example.com", "/").is_none());
+        assert!(table.match_rule("a.b.example.com", "/").is_none());
+        assert!(table.match_rule("other.com", "/").is_none());
+    }
+
+    #[test]
+    fn exact_host_matching_is_case_insensitive() {
+        let table = IngressTable {
+            rules: vec![IngressRule {
+                hostname: "Example.com".into(),
+                path: "*".into(),
+                service_url: "http://127.0.0.1:1".into(),
+            }],
+        };
+        assert!(table.match_rule("example.com", "/").is_some());
     }
 }

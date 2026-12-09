@@ -1,6 +1,6 @@
 //! Simple in-memory IP route table with longest-prefix lookup.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::IpAddr;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Route {

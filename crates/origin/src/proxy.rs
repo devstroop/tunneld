@@ -319,8 +319,8 @@ pub async fn handle_data_stream(
             if send_head(&mut framed, resp_head).await.is_err() {
                 return;
             }
-            if has_body {
-                if send_chunk(
+            if has_body
+                && send_chunk(
                     &mut framed,
                     BodyChunk {
                         bytes: collected.to_vec(),
@@ -328,9 +328,8 @@ pub async fn handle_data_stream(
                 )
                 .await
                 .is_err()
-                {
-                    return;
-                }
+            {
+                return;
             }
             let _ = send_end(&mut framed).await;
         }

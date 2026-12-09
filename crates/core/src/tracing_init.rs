@@ -40,7 +40,7 @@ where
             .counter
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let period = (1.0 / self.sample).round().max(1.0) as u64;
-        n % period == 0
+        n.is_multiple_of(period)
     }
 }
 
@@ -102,13 +102,7 @@ impl Visit for FieldVisitor {
     }
 }
 
-impl FieldVisitor {
-    /// Convenience for f32 fields (tracing itself records these via
-    /// `record_f64`, but expose a typed helper for direct callers/tests).
-    pub fn record_f32(&mut self, field: &Field, value: f32) {
-        <Self as Visit>::record_f64(self, field, value as f64);
-    }
-}
+impl FieldVisitor {}
 
 impl<S> Layer<S> for BroadcastLayer
 where
@@ -123,7 +117,7 @@ where
                 .counter
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let period = (1.0 / self.sample).round().max(1.0) as u64;
-            if n % period != 0 {
+            if !n.is_multiple_of(period) {
                 return;
             }
         }

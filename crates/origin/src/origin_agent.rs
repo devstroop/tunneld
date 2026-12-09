@@ -2,10 +2,8 @@
 
 use quinn::crypto::rustls::QuicClientConfig;
 use std::net::SocketAddr;
-use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
-use tokio_util::codec::{Decoder, Encoder, Framed};
 use tunneld_core::tls::dev_client_config;
 use tunneld_proto::{
     decode, encode, BodyChunk, BodyEnd, Envelope, HttpRequestHead, HttpResponseHead, MessageKind,
@@ -146,7 +144,7 @@ impl OriginAgent {
     async fn handle_http(
         &self,
         mut send: quinn::SendStream,
-        mut recv: quinn::RecvStream,
+        recv: quinn::RecvStream,
         head: HttpRequestHead,
     ) -> anyhow::Result<()> {
         let upstream = match self.http_upstream {
@@ -350,10 +348,7 @@ impl OriginAgent {
                     let mut line = Vec::new();
                     let mut tmp = [0u8; 1];
                     loop {
-                        let n = match tr.read(&mut tmp).await {
-                            Ok(n) => n,
-                            Err(_) => 0,
-                        };
+                        let n = tr.read(&mut tmp).await.unwrap_or(0);
                         if n == 0 {
                             break;
                         }
@@ -386,10 +381,7 @@ impl OriginAgent {
                             let mut tline = Vec::new();
                             let mut tmp = [0u8; 1];
                             loop {
-                                let n = match tr.read(&mut tmp).await {
-                                    Ok(n) => n,
-                                    Err(_) => 0,
-                                };
+                                let n = tr.read(&mut tmp).await.unwrap_or(0);
                                 if n == 0 {
                                     break;
                                 }
@@ -420,10 +412,7 @@ impl OriginAgent {
                     let mut remaining = size;
                     while remaining > 0 {
                         let to_read = remaining.min(buf.len());
-                        let n = match tr.read(&mut buf[..to_read]).await {
-                            Ok(n) => n,
-                            Err(_) => 0,
-                        };
+                        let n = tr.read(&mut buf[..to_read]).await.unwrap_or(0);
                         if n == 0 {
                             break;
                         }

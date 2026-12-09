@@ -631,9 +631,11 @@ async fn send_ack(send: &mut quinn::SendStream, ok: bool, err: Option<&str>) -> 
 /// eyeball traffic; full routing parity for fallback is a follow-up.
 /// RAII guard ensuring fallback registrations are cleaned up even if the
 /// transport task is aborted or panics.
+type FallbackEntries = std::sync::Arc<std::sync::Mutex<Vec<([u8; 16], String)>>>;
+
 struct FallbackRegGuard {
     admin_registry: AdminRegistry,
-    entries: std::sync::Arc<std::sync::Mutex<Vec<([u8; 16], String)>>>,
+    entries: FallbackEntries,
 }
 
 impl Drop for FallbackRegGuard {

@@ -30,7 +30,7 @@ impl DrainController {
         // 1 -> 0 transition should wake drain() waiters.
         if let Ok(prev) = self
             .in_flight
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                 Some(n.saturating_sub(1))
             })
         {
@@ -69,6 +69,12 @@ impl DrainController {
     }
     pub async fn wait_for_drain(&self, timeout: Duration) -> bool {
         self.drain_with_timeout(timeout).await
+    }
+}
+
+impl Default for DrainController {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

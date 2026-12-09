@@ -83,14 +83,6 @@ impl ActiveConn {
         *self.status.lock().unwrap_or_else(|e| e.into_inner()) = ConnStatus::Active;
     }
 
-    fn set_all(&self, n: usize) {
-        self.in_flight.store(n, Ordering::Relaxed);
-        self.streams.store(n, Ordering::Relaxed);
-        self.in_flight_streams.store(n, Ordering::Relaxed);
-        self.active_streams.store(n, Ordering::Relaxed);
-        self.stream_count.store(n, Ordering::Relaxed);
-    }
-
     pub fn in_flight_count(&self) -> usize {
         let _g = self.counter_lock.lock().unwrap_or_else(|e| e.into_inner());
         self.in_flight.load(Ordering::Relaxed)
@@ -483,7 +475,7 @@ mod tests {
 
 use dashmap::DashMap;
 use quinn::Connection;
-use tunneld_core::{QuinnTransport, TunnelTransport};
+use tunneld_core::TunnelTransport;
 
 #[derive(Clone)]
 pub struct RelayState {
@@ -500,6 +492,12 @@ impl RelayState {
             hostname_to_tunnel: Arc::new(DashMap::new()),
             tunnel_secret_hash_str: Arc::new(std::sync::Mutex::new(None)),
         }
+    }
+}
+
+impl Default for RelayState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

@@ -225,9 +225,7 @@ async fn run_ws(relay: SocketAddr, listen: SocketAddr, target: String) -> Result
     let env = Envelope::new(MessageKind::ClientOpen, payload);
     let bytes = encode(&env)?;
     write
-        .send(tokio_tungstenite::tungstenite::Message::Binary(
-            bytes.into(),
-        ))
+        .send(tokio_tungstenite::tungstenite::Message::Binary(bytes))
         .await?;
 
     // read ack
@@ -307,7 +305,7 @@ async fn run_ws(relay: SocketAddr, listen: SocketAddr, target: String) -> Result
                     continue;
                 }
                 write
-                    .send(tokio_tungstenite::tungstenite::Message::Binary(frame.into()))
+                    .send(tokio_tungstenite::tungstenite::Message::Binary(frame))
                     .await?;
             }
             _ = &mut loss_rx => {
