@@ -1,6 +1,6 @@
 use clap::Parser;
 use std::net::SocketAddr;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tracing_subscriber::EnvFilter;
 use tunneld_core::tls::dev_client_config;
 use quinn::crypto::rustls::QuicClientConfig;
@@ -18,7 +18,8 @@ async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     let addr: SocketAddr = args.relay.parse()?;
     let client_config = dev_client_config();
-    let quic_client_config = QuicClientConfig::try_from(client_config.as_ref().clone()).unwrap();
+    let quic_client_config = QuicClientConfig::try_from(client_config.as_ref().clone())
+        .expect("build QUIC client config from TLS config");
     let client_config = quinn::ClientConfig::new(std::sync::Arc::new(quic_client_config));
     let mut endpoint = quinn::Endpoint::client("0.0.0.0:0".parse()?)?;
     endpoint.set_default_client_config(client_config);
@@ -38,8 +39,15 @@ async fn main() -> anyhow::Result<()> {
             num_previous_attempts: 0,
         },
     };
-    let env = Envelope::new(MessageKind::RegisterConnection, tunneld_proto::encode(&reg).unwrap());
-    let bytes = tunneld_proto::encode(&env).unwrap();
+    let reg_payload = match tunneld_proto::encode(&reg) {
+        Ok(p) => p,
+        Err(e) => { tracing::error!(%e, "encode register"); return Err(e.into()); }
+    };
+    let env = Envelope::new(MessageKind::RegisterConnection, reg_payload);
+    let bytes = match tunneld_proto::encode(&env) {
+        Ok(b) => b,
+        Err(e) => { tracing::error!(%e, "encode envelope"); return Err(e.into()); }
+    };
     send.write_all(&(bytes.len() as u32).to_be_bytes()).await?;
     send.write_all(&bytes).await?;
     send.flush().await?;
