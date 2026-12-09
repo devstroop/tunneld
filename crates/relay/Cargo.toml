@@ -17,4 +17,14 @@ clap.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 anyhow.workspace = true
+rustls.workspace = true
+futures-util = "0.3"
+metrics.workspace = true
+bytes.workspace = true
+tokio-tungstenite = "0.24"
 quinn.workspace = true
+
+[dev-dependencies]
+tunneld-origin = { path = "../origin" }
+tunneld-client = { path = "../client" }
+tokio = { workspace = true, features = ["full", "test-util", "macros"] }
