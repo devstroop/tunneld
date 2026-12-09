@@ -1,12 +1,12 @@
 //! Admin REST + WebSocket API + metrics for tunneld-relay.
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State};
+use axum::extract::{ConnectInfo, FromRequestParts, Query};
 use axum::http::{HeaderMap, StatusCode};
+use http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Extension;
-use axum::ServiceExt;
 use axum::{Json, Router};
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde::{Deserialize, Serialize};
@@ -99,6 +99,7 @@ pub struct AdminState {
     pub registry: Registry,
     pub metrics_handle: Option<PrometheusHandle>,
     pub loopback: bool,
+    pub rate_limiter: Arc<tunneld_core::auth::RateLimiter>,
 }
 
 #[derive(Clone)]
@@ -135,6 +136,7 @@ async fn serve_admin_inner(
         registry,
         metrics_handle,
         loopback,
+        rate_limiter: Arc::new(tunneld_core::auth::RateLimiter::new(1000, std::time::Duration::from_secs(60))),
     });
 
     let router = Router::new()
@@ -158,11 +160,11 @@ async fn serve_admin_inner(
     let listener = TcpListener::bind(config.listen).await?;
     tracing::info!(addr = %config.listen, "relay admin server listening");
     if let Some(shutdown) = shutdown {
-        axum::serve(listener, router)
+        axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
             .with_graceful_shutdown(async move { shutdown.cancelled().await })
             .await?;
     } else {
-        axum::serve(listener, router).await?;
+        axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await?;
     }
     Ok(())
 }
@@ -173,7 +175,12 @@ async fn ping(
     Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
 ) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
     if !admin_authorized(&state, &headers, &q) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
@@ -184,7 +191,12 @@ async fn health(
     Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
 ) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
     if !admin_authorized(&state, &headers, &q) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
@@ -210,7 +222,12 @@ async fn metrics_handler(
     Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
 ) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
     if !admin_authorized(&state, &headers, &q) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
@@ -229,7 +246,12 @@ async fn list_tunnels(
     Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
 ) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
     if !admin_authorized(&state, &headers, &q) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
@@ -240,7 +262,12 @@ async fn list_connections(
     Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
 ) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
     if !admin_authorized(&state, &headers, &q) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
@@ -257,7 +284,12 @@ async fn registry_status(
     Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
 ) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
     if !admin_authorized(&state, &headers, &q) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
@@ -273,7 +305,12 @@ async fn admin_ws(
     Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
 ) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
     if !admin_authorized(&state, &headers, &q) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
@@ -302,6 +339,31 @@ async fn handle_admin_socket(mut socket: WebSocket) {
             }
         }
     }
+}
+
+#[derive(Clone, Copy)]
+struct ClientAddr(Option<SocketAddr>);
+
+impl<S: Send + Sync> FromRequestParts<S> for ClientAddr {
+    type Rejection = std::convert::Infallible;
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        Ok(ClientAddr(
+            parts
+                .extensions
+                .get::<ConnectInfo<SocketAddr>>()
+                .map(|c| c.0),
+        ))
+    }
+}
+
+fn admin_rate_key(_headers: &HeaderMap, client_addr: ClientAddr) -> String {
+    // Prefer the actual peer address. Do not trust spoofable forwarding
+    // headers unless a known proxy is in front (not modeled here), to
+    // prevent clients from evading per-IP limits by forging X-Forwarded-For.
+    if let Some(addr) = client_addr.0 {
+        return format!("admin:{}", addr.ip());
+    }
+    "admin:unknown".to_string()
 }
 
 fn admin_authorized(state: &AdminState, headers: &HeaderMap, q: &AuthQuery) -> bool {
