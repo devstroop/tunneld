@@ -13,8 +13,16 @@ path = "src/bin/tunneld-relay.rs"
 tunneld-proto = { path = "../proto" }
 tunneld-core = { path = "../core" }
 tokio.workspace = true
+tokio-util.workspace = true
 clap.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 anyhow.workspace = true
 quinn.workspace = true
+axum = { version = "0.8", features = ["ws"] }
+metrics.workspace = true
+metrics-exporter-prometheus.workspace = true
+serde.workspace = true
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+dashmap.workspace = true
