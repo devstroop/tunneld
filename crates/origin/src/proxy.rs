@@ -161,7 +161,7 @@ pub async fn handle_data_stream(
     };
 
     let table = ingress.load();
-    let rule = match table.match_rule(&host, &full_path) {
+    let rule = match table.match_rule_with_method(&host, &full_path, Some(head.method.as_str())) {
         Some(r) => r,
         None => {
             // send 404
