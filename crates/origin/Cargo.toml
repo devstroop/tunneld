@@ -16,6 +16,7 @@ tokio.workspace = true
 tokio-util.workspace = true
 bytes.workspace = true
 serde.workspace = true
+serde_json = "1"
 thiserror.workspace = true
 anyhow.workspace = true
 subtle = "2"
@@ -38,5 +39,4 @@ rand = "0.8"
 axum = { version = "0.8", features = ["ws"] }
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
-serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
