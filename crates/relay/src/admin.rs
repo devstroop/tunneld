@@ -2,10 +2,12 @@
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
+use axum::Extension;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use axum::ServiceExt;
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -143,7 +145,7 @@ async fn serve_admin_inner(
         .route("/status", get(registry_status))
         .route("/admin/ws", get(admin_ws))
         .route("/ws", get(admin_ws))
-        .with_state(state);
+        .layer(Extension(state.clone()));
 
     let listener = TcpListener::bind(config.listen).await?;
     tracing::info!(addr = %config.listen, "relay admin server listening");
@@ -160,7 +162,7 @@ async fn serve_admin_inner(
 // handlers
 
 async fn ping(
-    State(state): State<Arc<AdminState>>,
+    Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
 ) -> Response {
@@ -171,7 +173,7 @@ async fn ping(
 }
 
 async fn health(
-    State(state): State<Arc<AdminState>>,
+    Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
 ) -> Response {
@@ -197,7 +199,7 @@ struct AuthQuery {
 }
 
 async fn metrics_handler(
-    State(state): State<Arc<AdminState>>,
+    Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
 ) -> Response {
@@ -213,7 +215,7 @@ async fn metrics_handler(
 }
 
 async fn list_tunnels(
-    State(state): State<Arc<AdminState>>,
+    Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
 ) -> Response {
@@ -224,7 +226,7 @@ async fn list_tunnels(
 }
 
 async fn list_connections(
-    State(state): State<Arc<AdminState>>,
+    Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
 ) -> Response {
@@ -241,7 +243,7 @@ async fn list_connections(
 }
 
 async fn registry_status(
-    State(state): State<Arc<AdminState>>,
+    Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
 ) -> Response {
@@ -257,7 +259,7 @@ async fn registry_status(
 
 async fn admin_ws(
     ws: WebSocketUpgrade,
-    State(state): State<Arc<AdminState>>,
+    Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
 ) -> Response {
