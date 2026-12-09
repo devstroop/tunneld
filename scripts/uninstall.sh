@@ -10,9 +10,9 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 
-systemctl disable --now tunneld-relay tunneld-origin tunneld-client 2>/dev/null || true
-rm -f "${SYSTEMD_DIR}/tunneld-relay.service" "${SYSTEMD_DIR}/tunneld-origin.service" "${SYSTEMD_DIR}/tunneld-client.service"
+systemctl disable --now tunneld-edge tunneld-origin tunneld-client 2>/dev/null || true
+rm -f "${SYSTEMD_DIR}/tunneld-edge.service" "${SYSTEMD_DIR}/tunneld-origin.service" "${SYSTEMD_DIR}/tunneld-client.service"
 systemctl daemon-reload
 
-rm -f "${PREFIX}/bin/tunneld-relay" "${PREFIX}/bin/tunneld-origin" "${PREFIX}/bin/tunneld-client"
+rm -f "${PREFIX}/bin/tunneld-edge" "${PREFIX}/bin/tunneld-origin" "${PREFIX}/bin/tunneld-client"
 echo "Binaries and units removed. Config left in ${CONFIG_DIR}."

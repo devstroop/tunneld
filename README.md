@@ -1,6 +1,6 @@
 # tunneld
 
-A Rust tunnel: QUIC (with TCP/TLS fallback) between an origin daemon, a relay
+A Rust tunnel: QUIC (with TCP/TLS fallback) between an origin daemon, a edge
 edge, and an access client. Includes HTTP/SOCKS5 proxy modes, UDP datagrams,
 WebSocket access, ICMP/L3 routing, and management/observability endpoints.
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=tunneld relay
+Description=tunneld edge
 After=network-online.target
 Wants=network-online.target
 
@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 User=tunneld
 Group=tunneld
-ExecStart=/usr/local/bin/tunneld-relay --config /etc/tunneld/relay.toml
+ExecStart=/usr/local/bin/tunneld-edge --config /etc/tunneld/edge.toml
 Restart=on-failure
 RestartSec=5
 LimitNOFILE=65535

@@ -2,15 +2,15 @@
 FROM rust:slim AS builder
 WORKDIR /src
 COPY . .
-RUN cargo build --release -p tunneld-relay
+RUN cargo build --release -p tunneld-edge
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --home /var/lib/tunneld --create-home --shell /usr/sbin/nologin tunneld
-COPY --from=builder /src/target/release/tunneld-relay /usr/local/bin/tunneld-relay
+COPY --from=builder /src/target/release/tunneld-edge /usr/local/bin/tunneld-edge
 USER tunneld
 EXPOSE 4433/tcp 4433/udp
-ENTRYPOINT ["/usr/local/bin/tunneld-relay"]
+ENTRYPOINT ["/usr/local/bin/tunneld-edge"]
 CMD ["--listen", "0.0.0.0:4433"]

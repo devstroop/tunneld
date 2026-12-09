@@ -19,14 +19,14 @@ if ! id -u tunneld >/dev/null 2>&1; then
 fi
 
 echo "Installing binaries..."
-install -m 0755 target/release/tunneld-relay  "${PREFIX}/bin/tunneld-relay"
+install -m 0755 target/release/tunneld-edge  "${PREFIX}/bin/tunneld-edge"
 install -m 0755 target/release/tunneld-origin "${PREFIX}/bin/tunneld-origin"
 install -m 0755 target/release/tunneld-client "${PREFIX}/bin/tunneld-client"
 
 echo "Installing config directory..."
 mkdir -p "${CONFIG_DIR}"
-if [ ! -f "${CONFIG_DIR}/relay.toml" ]; then
-  install -m 0640 examples/relay.toml "${CONFIG_DIR}/relay.toml"
+if [ ! -f "${CONFIG_DIR}/edge.toml" ]; then
+  install -m 0640 examples/edge.toml "${CONFIG_DIR}/edge.toml"
 fi
 if [ ! -f "${CONFIG_DIR}/origin.toml" ]; then
   install -m 0640 examples/origin.toml "${CONFIG_DIR}/origin.toml"
@@ -37,12 +37,12 @@ fi
 chown -R tunneld:tunneld "${CONFIG_DIR}"
 
 echo "Installing systemd units..."
-install -m 0644 deploy/systemd/tunneld-relay.service  "${SYSTEMD_DIR}/tunneld-relay.service"
+install -m 0644 deploy/systemd/tunneld-edge.service  "${SYSTEMD_DIR}/tunneld-edge.service"
 install -m 0644 deploy/systemd/tunneld-origin.service "${SYSTEMD_DIR}/tunneld-origin.service"
 install -m 0644 deploy/systemd/tunneld-client.service "${SYSTEMD_DIR}/tunneld-client.service"
 systemctl daemon-reload
 
 echo "Done. Enable services with:"
-echo "  systemctl enable --now tunneld-relay"
+echo "  systemctl enable --now tunneld-edge"
 echo "  systemctl enable --now tunneld-origin"
 echo "  systemctl enable --now tunneld-client"
