@@ -19,17 +19,17 @@ fn origin_connects_via_tcp_fallback() {
     let listen = format!("127.0.0.1:{}", port);
     let addr: SocketAddr = listen.parse().unwrap();
 
-    let mut relay = Command::new(bin("tunneld-relay"))
+    let mut edge = Command::new(bin("tunneld-edge"))
         .args(["--listen", &listen, "--dev-mode"])
         .env("RUST_LOG", "info")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn relay");
+        .expect("spawn edge");
 
-    let mut relay_stderr = relay.stderr.take();
+    let mut edge_stderr = edge.stderr.take();
 
-    // Wait for the relay to start listening instead of a fixed sleep.
+    // Wait for the edge to start listening instead of a fixed sleep.
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
         if TcpStream::connect_timeout(&addr, Duration::from_millis(100)).is_ok() {
@@ -39,7 +39,7 @@ fn origin_connects_via_tcp_fallback() {
     }
 
     let mut origin = Command::new(bin("tunneld-origin"))
-        .args(["--relay", &format!("tcp://{}", listen), "--dev-mode"])
+        .args(["--edge", &format!("tcp://{}", listen), "--dev-mode"])
         .env("RUST_LOG", "info")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -61,18 +61,18 @@ fn origin_connects_via_tcp_fallback() {
         let _ = s.read_to_string(&mut buf);
     }
 
-    let _ = relay.kill();
-    let _ = relay.wait();
+    let _ = edge.kill();
+    let _ = edge.wait();
 
-    let mut relay_stderr_buf = String::new();
-    if let Some(mut s) = relay_stderr.take() {
-        let _ = s.read_to_string(&mut relay_stderr_buf);
+    let mut edge_stderr_buf = String::new();
+    if let Some(mut s) = edge_stderr.take() {
+        let _ = s.read_to_string(&mut edge_stderr_buf);
     }
 
     assert!(
         buf.contains("registered"),
-        "origin did not register; origin stderr:\n{}\nrelay stderr:\n{}",
+        "origin did not register; origin stderr:\n{}\nedge stderr:\n{}",
         buf,
-        relay_stderr_buf
+        edge_stderr_buf
     );
 }

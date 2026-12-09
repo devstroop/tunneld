@@ -4,10 +4,10 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tunneld_core::tls::dev_client_config;
+use tunneld_edge::registry::EdgeState;
+use tunneld_edge::server::{run_edge, EdgeConfig};
 use tunneld_origin::ingress::{IngressRule, IngressTable};
 use tunneld_origin::{run_origin, SharedIngress};
-use tunneld_relay::registry::RelayState;
-use tunneld_relay::server::{run_relay, RelayConfig};
 
 #[tokio::test]
 async fn http_get_end_to_end() {
@@ -38,7 +38,7 @@ async fn http_get_end_to_end() {
         }
     });
 
-    // relay ports
+    // edge ports
     let quic_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let quic_addr = quic_listener.local_addr().unwrap();
     drop(quic_listener);
@@ -47,16 +47,16 @@ async fn http_get_end_to_end() {
     drop(eyeball_listener);
 
     let tunnel_id = [1u8; 16];
-    let state = Arc::new(RelayState::new());
+    let state = Arc::new(EdgeState::new());
     state
         .hostname_to_tunnel
         .insert("example.com".to_string(), tunnel_id);
 
-    let relay_cfg = RelayConfig {
+    let edge_cfg = EdgeConfig {
         quic_listen: quic_addr,
         eyeball_listen: eyeball_addr,
     };
-    tokio::spawn(run_relay(relay_cfg, state.clone()));
+    tokio::spawn(run_edge(edge_cfg, state.clone()));
 
     // origin
     let ingress_table = IngressTable {

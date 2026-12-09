@@ -2,8 +2,8 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
+use tunneld_edge::spawn_edge;
 use tunneld_origin::OriginAgent;
-use tunneld_relay::spawn_relay;
 
 #[tokio::test]
 async fn tcp_echo() {
@@ -21,7 +21,7 @@ async fn tcp_echo() {
         }
     });
 
-    let relay = spawn_relay(
+    let edge = spawn_edge(
         true,
         false,
         false,
@@ -30,7 +30,7 @@ async fn tcp_echo() {
     .await
     .unwrap();
     let origin = OriginAgent {
-        relay_addr: relay.origin_addr,
+        edge_addr: edge.origin_addr,
         tunnel_id: [7u8; 16],
         account_tag: "dev".into(),
         tunnel_secret: vec![1, 2, 3],
@@ -43,7 +43,7 @@ async fn tcp_echo() {
     // wait for registration
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    let mut client = tokio::net::TcpStream::connect(relay.tcp_proxy_addr.unwrap())
+    let mut client = tokio::net::TcpStream::connect(edge.tcp_proxy_addr.unwrap())
         .await
         .unwrap();
     client.write_all(b"hello tcp").await.unwrap();
@@ -78,9 +78,9 @@ async fn ws_echo() {
         }
     });
 
-    let relay = spawn_relay(false, true, false, None).await.unwrap();
+    let edge = spawn_edge(false, true, false, None).await.unwrap();
     let origin = OriginAgent {
-        relay_addr: relay.origin_addr,
+        edge_addr: edge.origin_addr,
         tunnel_id: [8u8; 16],
         account_tag: "dev".into(),
         tunnel_secret: vec![1, 2, 3],
@@ -92,7 +92,7 @@ async fn ws_echo() {
     });
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    let url = format!("ws://127.0.0.1:{}/", relay.http_proxy_addr.unwrap().port());
+    let url = format!("ws://127.0.0.1:{}/", edge.http_proxy_addr.unwrap().port());
     let (mut ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
     ws.send(tokio_tungstenite::tungstenite::Message::Text(
         "hello ws".into(),
