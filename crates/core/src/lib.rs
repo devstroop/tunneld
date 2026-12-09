@@ -8,5 +8,6 @@ pub mod transport;
 pub mod tracing_init;
 
 pub use transport::TunnelTransport;
+pub use tokio_util::sync::CancellationToken;
 
 pub use transport::quic::QuinnTransport;

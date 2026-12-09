@@ -1644,9 +1644,13 @@ name = "tunneld-origin"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arc-swap",
  "clap",
+ "notify",
  "quinn",
  "tokio",
+ "tokio-util",
+ "toml",
  "tracing",
  "tracing-subscriber",
  "tunneld-core",
