@@ -25,6 +25,7 @@ pub struct RelayHandle {
     pub origin_addr: SocketAddr,
     pub tcp_proxy_addr: Option<SocketAddr>,
     pub http_proxy_addr: Option<SocketAddr>,
+    pub socks_proxy_addr: Option<SocketAddr>,
     pub shutdown: tokio_util::sync::CancellationToken,
     pub state: Arc<RelayState>,
 }
@@ -32,6 +33,7 @@ pub struct RelayHandle {
 pub async fn spawn_relay(
     tcp_proxy: bool,
     http_proxy: bool,
+    socks_proxy: bool,
     tcp_target: Option<(String, u16)>,
 ) -> anyhow::Result<RelayHandle> {
     // QUIC origin listener
@@ -126,10 +128,36 @@ pub async fn spawn_relay(
         });
     }
 
+    // SOCKS5 proxy listener
+    let mut socks_proxy_addr = None;
+    if socks_proxy {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        socks_proxy_addr = Some(listener.local_addr()?);
+        let st = state.clone();
+        let sh = shutdown.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = sh.cancelled() => break,
+                    acc = listener.accept() => {
+                        match acc {
+                            Ok((stream, _)) => {
+                                let st = st.clone();
+                                tokio::spawn(async move { let _ = handle_socks_proxy(stream, st).await; });
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     Ok(RelayHandle {
         origin_addr,
         tcp_proxy_addr,
         http_proxy_addr,
+        socks_proxy_addr,
         shutdown,
         state,
     })
@@ -192,11 +220,9 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<RelayState>) -> 
     Ok(())
 }
 
-async fn handle_tcp_proxy(
-    mut client: tokio::net::TcpStream,
-    state: Arc<RelayState>,
-) -> anyhow::Result<()> {
-    let mut chosen: Option<(quinn::Connection, quinn::SendStream, quinn::RecvStream)> = None;
+async fn open_origin_tunnel(
+    state: &Arc<RelayState>,
+) -> Option<(quinn::Connection, quinn::SendStream, quinn::RecvStream)> {
     let keys: Vec<[u8; 16]> = state.conns.iter().map(|e| *e.key()).collect();
     for key in keys {
         let conn = match state.conns.get(&key) {
@@ -208,8 +234,7 @@ async fn handle_tcp_proxy(
         }
         match conn.open_bi().await {
             Ok((send, recv)) => {
-                chosen = Some((conn, send, recv));
-                break;
+                return Some((conn, send, recv));
             }
             Err(_) => {
                 let sid = conn.stable_id();
@@ -217,14 +242,30 @@ async fn handle_tcp_proxy(
             }
         }
     }
-    let (_conn, mut send, mut recv) = match chosen {
+    None
+}
+
+async fn handle_tcp_proxy(
+    mut client: tokio::net::TcpStream,
+    state: Arc<RelayState>,
+) -> anyhow::Result<()> {
+    let target = state.tcp_target.clone().unwrap_or(("127.0.0.1".into(), 80));
+    bridge_origin(client, state, target.0, target.1).await
+}
+
+async fn bridge_origin(
+    mut client: tokio::net::TcpStream,
+    state: Arc<RelayState>,
+    host: String,
+    port: u16,
+) -> anyhow::Result<()> {
+    let (_conn, mut send, mut recv) = match open_origin_tunnel(&state).await {
         Some(x) => x,
         None => return Ok(()),
     };
-    let target = state.tcp_target.clone().unwrap_or(("127.0.0.1".into(), 80));
     let open = TcpOpen {
-        target_host: target.0,
-        target_port: target.1,
+        target_host: host,
+        target_port: port,
     };
     if write_frame(
         &mut send,
@@ -252,6 +293,138 @@ async fn handle_tcp_proxy(
     if !ack.ok {
         return Ok(());
     }
+    let (mut cr, mut cw) = client.split();
+    let c1 = tokio::io::copy(&mut recv, &mut cw);
+    let c2 = tokio::io::copy(&mut cr, &mut send);
+    let _ = tokio::join!(c1, c2);
+    let _ = send.finish();
+    Ok(())
+}
+
+async fn handle_socks_proxy(
+    mut client: tokio::net::TcpStream,
+    state: Arc<RelayState>,
+) -> anyhow::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    // greeting
+    let mut buf = [0u8; 2];
+    if client.read_exact(&mut buf).await.is_err() {
+        return Ok(());
+    }
+    if buf[0] != 0x05 {
+        return Ok(());
+    }
+    let nmethods = buf[1] as usize;
+    if nmethods == 0 || nmethods > 255 {
+        let _ = client.write_all(&[0x05, 0xff]).await;
+        return Ok(());
+    }
+    let mut methods = vec![0u8; nmethods];
+    if client.read_exact(&mut methods).await.is_err() {
+        return Ok(());
+    }
+    // select no-auth only if offered
+    if methods.contains(&0x00) {
+        let _ = client.write_all(&[0x05, 0x00]).await;
+    } else {
+        let _ = client.write_all(&[0x05, 0xff]).await;
+        return Ok(());
+    }
+
+    // request
+    let mut req = [0u8; 4];
+    if client.read_exact(&mut req).await.is_err() {
+        return Ok(());
+    }
+    if req[0] != 0x05 || req[1] != 0x01 {
+        let _ = client.write_all(&[0x05, 0x07, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+        return Ok(());
+    }
+    let atyp = req[3];
+    let host = match atyp {
+        0x01 => {
+            let mut ip = [0u8; 4];
+            if client.read_exact(&mut ip).await.is_err() { return Ok(()); }
+            std::net::Ipv4Addr::from(ip).to_string()
+        }
+        0x04 => {
+            let mut ip = [0u8; 16];
+            if client.read_exact(&mut ip).await.is_err() { return Ok(()); }
+            std::net::Ipv6Addr::from(ip).to_string()
+        }
+        0x03 => {
+            let mut len = [0u8; 1];
+            if client.read_exact(&mut len).await.is_err() { return Ok(()); }
+            if len[0] == 0 || len[0] > 255 {
+                let _ = client.write_all(&[0x05, 0x08, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+                return Ok(());
+            }
+            let mut domain = vec![0u8; len[0] as usize];
+            if client.read_exact(&mut domain).await.is_err() { return Ok(()); }
+            String::from_utf8_lossy(&domain).to_string()
+        }
+        _ => {
+            let _ = client.write_all(&[0x05, 0x08, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+            return Ok(());
+        }
+    };
+    let mut portbuf = [0u8; 2];
+    if client.read_exact(&mut portbuf).await.is_err() {
+        return Ok(());
+    }
+    let port = u16::from_be_bytes(portbuf);
+
+    // open origin tunnel
+    let chosen = open_origin_tunnel(&state).await;
+    let (_conn, mut send, mut recv) = match chosen {
+        Some(x) => x,
+        None => {
+            let _ = client.write_all(&[0x05, 0x05, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+            return Ok(());
+        }
+    };
+    let open = TcpOpen {
+        target_host: host.clone(),
+        target_port: port,
+    };
+    if write_frame(
+        &mut send,
+        &Envelope::new(
+            MessageKind::TcpOpen,
+            encode(&open).map_err(|e| anyhow::anyhow!(e))?,
+        ),
+    )
+    .await
+    .is_err()
+    {
+        let _ = client.write_all(&[0x05, 0x01, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+        return Ok(());
+    }
+    let ack_env = match read_frame(&mut recv).await {
+        Ok(e) => e,
+        Err(_) => {
+            let _ = client.write_all(&[0x05, 0x01, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+            return Ok(());
+        }
+    };
+    if ack_env.kind != MessageKind::TcpAck {
+        let _ = client.write_all(&[0x05, 0x01, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+        return Ok(());
+    }
+    let ack: TcpAck = match decode(&ack_env.payload) {
+        Ok(a) => a,
+        Err(_) => {
+            let _ = client.write_all(&[0x05, 0x01, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+            return Ok(());
+        }
+    };
+    if !ack.ok {
+        let _ = client.write_all(&[0x05, 0x04, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+        return Ok(());
+    }
+    // success reply
+    let _ = client.write_all(&[0x05, 0x00, 0x00, 0x01, 0,0,0,0, 0,0]).await;
+
     let (mut cr, mut cw) = client.split();
     let c1 = tokio::io::copy(&mut recv, &mut cw);
     let c2 = tokio::io::copy(&mut cr, &mut send);
@@ -321,28 +494,42 @@ async fn handle_http_proxy(
         }
     }
 
-    let mut chosen: Option<(quinn::Connection, quinn::SendStream, quinn::RecvStream)> = None;
-    let keys: Vec<[u8; 16]> = state.conns.iter().map(|e| *e.key()).collect();
-    for key in keys {
-        let conn = match state.conns.get(&key) {
-            Some(e) => e.value().clone(),
-            None => continue,
+    // HTTP CONNECT tunnel mode
+    if method.eq_ignore_ascii_case("CONNECT") {
+        let (host, port) = match parse_host_port(&uri) {
+            Some(x) => x,
+            None => {
+                let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                return Ok(());
+            }
         };
-        if conn.close_reason().is_some() {
-            continue;
-        }
-        match conn.open_bi().await {
-            Ok((send, recv)) => {
-                chosen = Some((conn, send, recv));
-                break;
+        let chosen = open_origin_tunnel(&state).await;
+        let (_conn, mut send, mut recv) = match chosen {
+            Some(x) => x,
+            None => {
+                let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                return Ok(());
             }
-            Err(_) => {
-                let sid = conn.stable_id();
-                state.conns.remove_if(&key, |_, c| c.stable_id() == sid);
-            }
+        };
+        let open = TcpOpen { target_host: host, target_port: port };
+        if write_frame(&mut send, &Envelope::new(MessageKind::TcpOpen, encode(&open).map_err(|e| anyhow::anyhow!(e))?)).await.is_err() {
+            let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+            return Ok(());
         }
+        let ack_env = match read_frame(&mut recv).await { Ok(e)=>e, Err(_)=> { let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await; return Ok(());} };
+        if ack_env.kind != MessageKind::TcpAck { let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await; return Ok(()); }
+        let ack: TcpAck = match decode(&ack_env.payload) { Ok(a)=>a, Err(_)=> { let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await; return Ok(());} };
+        if !ack.ok { let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await; return Ok(()); }
+        let _ = client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await;
+        let (mut cr, mut cw) = client.split();
+        let c1 = tokio::io::copy(&mut recv, &mut cw);
+        let c2 = tokio::io::copy(&mut cr, &mut send);
+        let _ = tokio::join!(c1, c2);
+        let _ = send.finish();
+        return Ok(());
     }
-    let (_conn, mut send, mut recv) = match chosen {
+
+    let (_conn, mut send, mut recv) = match open_origin_tunnel(&state).await {
         Some(x) => x,
         None => {
             tracing::warn!("no origin connection available for http proxy");
@@ -597,6 +784,34 @@ async fn handle_http_proxy(
         let _ = send.finish();
     }
     Ok(())
+}
+
+
+fn parse_host_port(s: &str) -> Option<(String, u16)> {
+    let s = s.trim();
+    if s.starts_with('[') {
+        // bracketed IPv6 literal, optionally with port
+        let close = s.find(']')?;
+        let host = s[1..close].to_string();
+        let rest = &s[close + 1..];
+        if rest.is_empty() {
+            return None;
+        }
+        if let Some(port_str) = rest.strip_prefix(':') {
+            let port: u16 = port_str.parse().ok()?;
+            return Some((host, port));
+        }
+        None
+    } else if let Some((h, p)) = s.rsplit_once(':') {
+        // avoid splitting an unbracketed IPv6 literal lacking a port
+        if h.contains(':') {
+            return None;
+        }
+        let port: u16 = p.parse().ok()?;
+        Some((h.to_string(), port))
+    } else {
+        None
+    }
 }
 
 async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> anyhow::Result<Envelope> {
