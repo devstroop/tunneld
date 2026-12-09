@@ -39,3 +39,4 @@ argon2 = { version = "0.6", features = ["default"] }
 webpki-roots = { version = "1", optional = true }
 libc = "0.2"
 subtle = "2"
+rand = "0.8"

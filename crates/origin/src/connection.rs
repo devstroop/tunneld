@@ -21,24 +21,36 @@ pub struct OriginConnection {
 
 impl OriginConnection {
     pub async fn run(&self) {
-        let mut backoff_secs = 1u64;
+        let mut backoff = tunneld_core::reconnect::Backoff::new(
+            std::time::Duration::from_secs(1),
+            std::time::Duration::from_secs(30),
+        ).with_jitter(0.3);
+        let mut circuit = tunneld_core::circuit_breaker::CircuitBreaker::new(5, std::time::Duration::from_secs(30));
         loop {
             if self.token.is_cancelled() {
                 return;
             }
+            if !circuit.allow_request() {
+                tracing::warn!(conn_index = self.conn_index, "circuit breaker open; waiting");
+                tokio::select! {
+                    _ = self.token.cancelled() => return,
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
+                }
+                continue;
+            }
             match self.connect_once().await {
                 Ok(()) => {
-                    backoff_secs = 1;
+                    circuit.record_success();
+                    backoff.reset();
                 }
                 Err(e) => {
+                    circuit.record_failure();
                     tracing::warn!(error = %e, conn_index = self.conn_index, "connection failed");
-                    // backoff
-                    let sleep = std::time::Duration::from_secs(backoff_secs.min(30));
+                    let sleep = backoff.next();
                     tokio::select! {
                         _ = self.token.cancelled() => return,
                         _ = tokio::time::sleep(sleep) => {}
                     }
-                    backoff_secs = (backoff_secs * 2).min(30);
                 }
             }
             if self.token.is_cancelled() {

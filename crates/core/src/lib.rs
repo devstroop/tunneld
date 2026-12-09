@@ -11,12 +11,26 @@ pub mod transport;
 pub mod route;
 pub mod tun;
 pub mod l3;
+pub mod error;
+pub mod backpressure;
+pub mod circuit_breaker;
+pub mod reconnect;
+pub mod drain;
 
 pub use tokio_util::sync::CancellationToken;
 pub use transport::TunnelTransport;
 
 pub use transport::quic::QuinnTransport;
 pub use transport::yamux::YamuxTransport;
+
+pub use error::{CoreError, Error, Context};
+pub use error::Context as ErrorContext;
+
+// Re-export modules' primary types at crate root for convenience.
+pub use backpressure::*;
+pub use circuit_breaker::*;
+pub use reconnect::*;
+pub use drain::*;
 
 /// Strip a port (if any) from a host string, preserving bracketed IPv6 literals.
 pub fn strip_port(host: &str) -> &str {
@@ -64,3 +78,4 @@ mod tests {
         assert_eq!(strip_port("::1"), "::1");
     }
 }
+pub use error as errors;

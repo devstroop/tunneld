@@ -1,4 +1,5 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 use std::sync::{Arc, Mutex, RwLock};
 
 /// Connection status used by the relay registry.
@@ -341,6 +342,41 @@ impl RelayRegistry {
     pub fn release_in_flight(&self, uuid: [u8; 16]) {
         self.decrement_in_flight(uuid);
     }
+
+    // --- drain helpers ---
+
+    pub fn in_flight_total(&self) -> usize {
+        self.connections.read().unwrap_or_else(|e| e.into_inner()).iter().map(|c| c.in_flight_count()).sum()
+    }
+
+    pub fn total_in_flight(&self) -> usize { self.in_flight_total() }
+    pub fn in_flight_streams_total(&self) -> usize { self.in_flight_total() }
+
+    pub fn track_stream(&self, uuid: [u8; 16]) {
+        self.increment_in_flight(uuid);
+    }
+    pub fn release_stream(&self, uuid: [u8; 16]) {
+        self.decrement_in_flight(uuid);
+    }
+
+    pub async fn drain(&self, timeout: Duration) -> bool {
+        self.drain_with_timeout(timeout).await
+    }
+    pub async fn drain_with_timeout(&self, timeout: Duration) -> bool {
+        let start = std::time::Instant::now();
+        while start.elapsed() < timeout {
+            // remove drained
+            self.remove_drained();
+            let remaining: usize = self.in_flight_total();
+            if remaining == 0 { return true; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        self.remove_drained();
+        self.in_flight_total() == 0
+    }
+    pub async fn wait_for_drain(&self, timeout: Duration) -> bool { self.drain_with_timeout(timeout).await }
+    pub async fn drain_all(&self, timeout: Duration) -> bool { self.drain_with_timeout(timeout).await }
+    pub async fn drain_timeout(&self, timeout: Duration) -> bool { self.drain_with_timeout(timeout).await }
 
     // --- least-loaded selection ---
 

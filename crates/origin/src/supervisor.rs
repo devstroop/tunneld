@@ -85,9 +85,12 @@ impl OriginSupervisor {
         // wait for shutdown
         self.token.cancelled().await;
 
-        // drain: wait for connection tasks to finish (they observe token)
-        for h in handles {
-            let _ = h.await;
+        // drain: wait for connection tasks to finish (they observe token), with timeout
+        let drain = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            for h in handles { let _ = h.await; }
+        }).await;
+        if drain.is_err() {
+            tracing::warn!("origin supervisor drain timed out");
         }
         tracing::info!("origin supervisor drained");
         Ok(())
