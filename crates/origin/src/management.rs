@@ -90,6 +90,8 @@ async fn serve_management_inner(
 
     let mut router = Router::new()
         .route("/ping", get(ping).head(ping_head))
+        .route("/health", get(origin_health))
+        .route("/healthz", get(origin_health))
         .route("/host_details", get(host_details))
         .route("/host-details", get(host_details))
         .route("/hostdetails", get(host_details))
@@ -119,6 +121,25 @@ async fn serve_management_inner(
 }
 
 // ---- handlers ----
+
+
+async fn origin_health(
+    Extension(state): Extension<Arc<ManagementState>>,
+    headers: HeaderMap,
+    Query(q): Query<HostDetailsQuery>,
+) -> Response {
+    if !authorized(&state, &headers, &q.access_token, &q.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    tunneld_core::metrics::admin_status();
+    Json(json!({
+        "status": "ok",
+        "version": env!("CARGO_PKG_VERSION"),
+        "connector_id": state.connector_id.to_string(),
+    }))
+    .into_response()
+}
+
 
 async fn ping(
     Extension(state): Extension<Arc<ManagementState>>,
@@ -186,19 +207,100 @@ async fn metrics_handler(
     }
 }
 
+#[derive(Deserialize, Clone, Default)]
+struct LogsQuery {
+    #[serde(default)]
+    access_token: Option<String>,
+    #[serde(default)]
+    token: Option<String>,
+    #[serde(default)]
+    level: Option<String>,
+    #[serde(default)]
+    target: Option<String>,
+    #[serde(default)]
+    search: Option<String>,
+}
+
+#[derive(Clone, Default)]
+struct LogFilters {
+    level: Option<String>,
+    target: Option<String>,
+    search: Option<String>,
+}
+
+impl LogFilters {
+    fn matches(&self, line: &str) -> bool {
+        // parse JSON if possible
+        let v: serde_json::Value = serde_json::from_str(line).unwrap_or_default();
+        // level filter (threshold)
+        if let Some(lvl) = &self.level {
+            let ev_level = v.get("level").and_then(|x| x.as_str()).unwrap_or("");
+            if !level_at_least(ev_level, lvl) {
+                return false;
+            }
+        }
+        if let Some(t) = &self.target {
+            let ev_target = v.get("target").and_then(|x| x.as_str()).unwrap_or("");
+            if !ev_target.contains(t) {
+                return false;
+            }
+        }
+        if let Some(q) = &self.search {
+            if !line.contains(q) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+fn level_at_least(event: &str, threshold: &str) -> bool {
+    fn rank(l: &str) -> i32 {
+        match l.to_ascii_lowercase().as_str() {
+            "trace" => 0,
+            "debug" => 1,
+            "info" => 2,
+            "warn" | "warning" => 3,
+            "error" => 4,
+            _ => 2,
+        }
+    }
+    rank(event) >= rank(threshold)
+}
+
 async fn logs_ws(
     ws: WebSocketUpgrade,
     Extension(state): Extension<Arc<ManagementState>>,
     headers: HeaderMap,
-    Query(q): Query<HostDetailsQuery>,
+    Query(q): Query<LogsQuery>,
 ) -> Response {
     if !authorized(&state, &headers, &q.access_token, &q.token) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    ws.on_upgrade(handle_logs_socket)
+    let filters = LogFilters {
+        level: q.level.clone(),
+        target: q.target.clone(),
+        search: q.search.clone(),
+    };
+    ws.on_upgrade(move |socket| handle_logs_socket(socket, filters))
 }
 
-async fn handle_logs_socket(mut socket: WebSocket) {
+async fn handle_logs_socket(mut socket: WebSocket, initial: LogFilters) {
+    let filters = Arc::new(tokio::sync::Mutex::new(initial));
+    let rx_opt = tunneld_core::tracing_init::log_sender();
+    let mut rx = match rx_opt {
+        Some(tx) => tx.subscribe(),
+        None => {
+            let _ = socket
+                .send(Message::Text(
+                    json!({"type":"logs","error":"log stream unavailable"})
+                        .to_string()
+                        .into(),
+                ))
+                .await;
+            return;
+        }
+    };
     let _ = socket
         .send(Message::Text(
             json!({"type":"logs","message":"management log stream started"})
@@ -209,16 +311,39 @@ async fn handle_logs_socket(mut socket: WebSocket) {
     let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
     loop {
         tokio::select! {
-            _ = interval.tick() => {
-                if socket.send(Message::Ping(axum::body::Bytes::new())).await.is_err() {
-                    break;
+            res = rx.recv() => {
+                match res {
+                    Ok(line) => {
+                        let f = filters.lock().await.clone();
+                        if f.matches(&line) {
+                            if socket.send(Message::Text(line.into())).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => break,
                 }
             }
             msg = socket.recv() => {
                 match msg {
+                    Some(Ok(Message::Text(t))) => {
+                        // allow filter updates via JSON
+                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) {
+                            let mut f = filters.lock().await;
+                            if let Some(l) = v.get("level").and_then(|x| x.as_str()) { f.level = Some(l.to_string()); }
+                            if let Some(tg) = v.get("target").and_then(|x| x.as_str()) { f.target = Some(tg.to_string()); }
+                            if let Some(q) = v.get("search").and_then(|x| x.as_str()) { f.search = Some(q.to_string()); }
+                        }
+                    }
                     Some(Ok(Message::Close(_))) | None => break,
                     Some(Err(_)) => break,
                     _ => {}
+                }
+            }
+            _ = interval.tick() => {
+                if socket.send(Message::Ping(axum::body::Bytes::new())).await.is_err() {
+                    break;
                 }
             }
         }

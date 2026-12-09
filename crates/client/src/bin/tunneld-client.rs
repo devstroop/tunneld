@@ -3,7 +3,6 @@ use quinn::crypto::rustls::QuicClientConfig;
 use std::net::SocketAddr;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tracing_subscriber::EnvFilter;
 use tunneld_core::config::ClientConfig;
 use tunneld_core::tls::dev_client_config;
 use tunneld_core::transport::quic::QuinnBiStream;
@@ -24,15 +23,25 @@ struct Args {
     target: Option<String>,
     #[arg(long, alias = "dev", alias = "dev_mode", alias = "dev-mode")]
     dev_mode: bool,
+    // observability / logging
+    #[arg(long, default_value = "", aliases = ["log-format"])]
+    log_format: String,
+    #[arg(long, default_value_t = false, aliases = ["json-logs", "json-log"])]
+    log_json: bool,
+    #[arg(long)]
+    log_sample_rate: Option<f64>,
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_env_filter(EnvFilter::from_default_env())
-        .init();
     let args = Args::parse();
+    let json_logs = args.log_json
+        || args.log_format.eq_ignore_ascii_case("json")
+        || tunneld_core::tracing_init::json_from_env();
+    let sample_rate = args
+        .log_sample_rate
+        .or_else(tunneld_core::tracing_init::sample_rate_from_env);
+    tunneld_core::tracing_init::init_with_options(json_logs, sample_rate, None);
 
     let cfg: ClientConfig =
         match tunneld_core::config::load_toml(std::path::Path::new(&args.config)) {

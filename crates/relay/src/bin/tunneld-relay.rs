@@ -7,7 +7,6 @@ use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 
 use quinn::crypto::rustls::QuicServerConfig;
-use tracing_subscriber::EnvFilter;
 use tunneld_core::config::RelayConfig;
 #[cfg(feature = "dev-tls")]
 use tunneld_core::tls::dev_server_config;
@@ -39,6 +38,7 @@ struct Args {
     admin_listen: String,
     #[arg(long, default_value = "", aliases = ["admin-token", "token"])]
     admin_token: String,
+    // TLS (production)
     #[arg(long, aliases = ["cert", "tls_cert", "certificate"])]
     cert_path: Option<String>,
     #[arg(long, aliases = ["key", "tls_key", "private_key"])]
@@ -49,6 +49,13 @@ struct Args {
     ca_path: Option<String>,
     #[arg(long, aliases = ["tls_min", "min_tls_version"])]
     tls_min_version: Option<String>,
+    // observability / logging
+    #[arg(long, default_value = "", aliases = ["log-format"])]
+    log_format: String,
+    #[arg(long, default_value_t = false, aliases = ["json-logs", "json-log"])]
+    log_json: bool,
+    #[arg(long)]
+    log_sample_rate: Option<f64>,
 }
 
 struct Registry {
@@ -111,11 +118,14 @@ impl Registry {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_env_filter(EnvFilter::from_default_env())
-        .init();
     let args = Args::parse();
+    let json_logs = args.log_json
+        || args.log_format.eq_ignore_ascii_case("json")
+        || tunneld_core::tracing_init::json_from_env();
+    let sample_rate = args
+        .log_sample_rate
+        .or_else(tunneld_core::tracing_init::sample_rate_from_env);
+    tunneld_core::tracing_init::init_with_options(json_logs, sample_rate, None);
 
     let cfg: Option<RelayConfig> = match &args.config {
         Some(p) => Some(tunneld_core::config::load_toml(std::path::Path::new(p))?),
@@ -406,6 +416,8 @@ async fn handle_stream(
     expected: Option<String>,
     dev_mode: bool,
 ) -> anyhow::Result<()> {
+    let request_id = uuid::Uuid::new_v4().to_string();
+    tracing::debug!(request_id = %request_id, "handling stream");
     // read first frame
     let mut buf4 = [0u8; 4];
     if let Err(e) = recv.read_exact(&mut buf4).await {
@@ -446,6 +458,7 @@ async fn handle_stream(
             };
             if !origin_ok {
                 tracing::warn!(account = %reg.auth.account_tag, "invalid origin credentials");
+                tunneld_core::metrics::errors_inc("auth");
                 let _ = send.finish();
                 return Ok(());
             }
@@ -493,6 +506,8 @@ async fn handle_stream(
         }
         MessageKind::ClientOpen => {
             tracing::info!("client open received");
+            tunneld_core::metrics::streams_inc();
+            let _stream_start = std::time::Instant::now();
             let co: ClientOpen = match tunneld_proto::decode(&env.payload) {
                 Ok(c) => c,
                 Err(e) => {
@@ -509,6 +524,7 @@ async fn handle_stream(
             };
             if !token_ok {
                 tracing::warn!("invalid service token");
+                tunneld_core::metrics::errors_inc("auth");
                 send_ack(&mut send, false, Some("invalid service token")).await?;
                 return Ok(());
             }
@@ -567,6 +583,8 @@ async fn handle_stream(
 
             let mut client_qs = QuinnBiStream { send, recv };
             let r = tokio::io::copy_bidirectional(&mut client_qs, &mut origin_qs).await;
+            tunneld_core::metrics::stream_duration_seconds(_stream_start.elapsed().as_secs_f64());
+            if r.is_err() { tunneld_core::metrics::errors_inc("proxy"); }
             match &r {
                 Ok(_) => tracing::info!(?r, "relay proxy ended"),
                 Err(e) => tracing::warn!(%e, "relay proxy failed"),
@@ -669,6 +687,7 @@ async fn handle_transport(
                 };
                 if !origin_ok {
                     tracing::warn!(account = %reg.auth.account_tag, "invalid origin credentials");
+                tunneld_core::metrics::errors_inc("auth");
                     // Send an explicit failure response so the origin doesn't block on read_exact.
                     let err_env =
                         Envelope::new(MessageKind::Error, b"invalid origin credentials".to_vec());
