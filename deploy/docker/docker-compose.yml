@@ -1,0 +1,31 @@
+version: "3.9"
+services:
+  relay:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.relay
+    ports:
+      - "4433:4433/tcp"
+      - "4433:4433/udp"
+    volumes:
+      - ./relay.toml:/etc/tunneld/relay.toml:ro
+    command: ["--config", "/etc/tunneld/relay.toml"]
+
+  origin:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.origin
+    depends_on: [relay]
+    volumes:
+      - ./origin.toml:/etc/tunneld/origin.toml:ro
+    command: ["--config", "/etc/tunneld/origin.toml"]
+
+  client:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.client
+    depends_on: [relay]
+    ports:
+      - "8080:8080/udp"
+    volumes:
+      - ./client.toml:/etc/tunneld/client.toml:ro

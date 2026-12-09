@@ -178,7 +178,7 @@ pub async fn spawn_relay(
     ))
 }
 
-
+#[allow(clippy::never_loop)]
 async fn handle_origin_conn(conn: quinn::Connection, state: Arc<RelayState>) -> anyhow::Result<()> {
     loop {
         match conn.accept_bi().await {
@@ -262,7 +262,7 @@ async fn open_origin_tunnel(
 }
 
 async fn handle_tcp_proxy(
-    mut client: tokio::net::TcpStream,
+    client: tokio::net::TcpStream,
     state: Arc<RelayState>,
 ) -> anyhow::Result<()> {
     let target = state.tcp_target.clone().unwrap_or(("127.0.0.1".into(), 80));
