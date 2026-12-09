@@ -494,28 +494,42 @@ async fn handle_http_proxy(
         }
     }
 
-    let mut chosen: Option<(quinn::Connection, quinn::SendStream, quinn::RecvStream)> = None;
-    let keys: Vec<[u8; 16]> = state.conns.iter().map(|e| *e.key()).collect();
-    for key in keys {
-        let conn = match state.conns.get(&key) {
-            Some(e) => e.value().clone(),
-            None => continue,
+    // HTTP CONNECT tunnel mode
+    if method.eq_ignore_ascii_case("CONNECT") {
+        let (host, port) = match parse_host_port(&uri) {
+            Some(x) => x,
+            None => {
+                let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                return Ok(());
+            }
         };
-        if conn.close_reason().is_some() {
-            continue;
-        }
-        match conn.open_bi().await {
-            Ok((send, recv)) => {
-                chosen = Some((conn, send, recv));
-                break;
+        let chosen = open_origin_tunnel(&state).await;
+        let (_conn, mut send, mut recv) = match chosen {
+            Some(x) => x,
+            None => {
+                let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                return Ok(());
             }
-            Err(_) => {
-                let sid = conn.stable_id();
-                state.conns.remove_if(&key, |_, c| c.stable_id() == sid);
-            }
+        };
+        let open = TcpOpen { target_host: host, target_port: port };
+        if write_frame(&mut send, &Envelope::new(MessageKind::TcpOpen, encode(&open).map_err(|e| anyhow::anyhow!(e))?)).await.is_err() {
+            let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+            return Ok(());
         }
+        let ack_env = match read_frame(&mut recv).await { Ok(e)=>e, Err(_)=> { let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await; return Ok(());} };
+        if ack_env.kind != MessageKind::TcpAck { let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await; return Ok(()); }
+        let ack: TcpAck = match decode(&ack_env.payload) { Ok(a)=>a, Err(_)=> { let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await; return Ok(());} };
+        if !ack.ok { let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await; return Ok(()); }
+        let _ = client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await;
+        let (mut cr, mut cw) = client.split();
+        let c1 = tokio::io::copy(&mut recv, &mut cw);
+        let c2 = tokio::io::copy(&mut cr, &mut send);
+        let _ = tokio::join!(c1, c2);
+        let _ = send.finish();
+        return Ok(());
     }
-    let (_conn, mut send, mut recv) = match chosen {
+
+    let (_conn, mut send, mut recv) = match open_origin_tunnel(&state).await {
         Some(x) => x,
         None => {
             tracing::warn!("no origin connection available for http proxy");
@@ -770,6 +784,34 @@ async fn handle_http_proxy(
         let _ = send.finish();
     }
     Ok(())
+}
+
+
+fn parse_host_port(s: &str) -> Option<(String, u16)> {
+    let s = s.trim();
+    if s.starts_with('[') {
+        // bracketed IPv6 literal, optionally with port
+        let close = s.find(']')?;
+        let host = s[1..close].to_string();
+        let rest = &s[close + 1..];
+        if rest.is_empty() {
+            return None;
+        }
+        if let Some(port_str) = rest.strip_prefix(':') {
+            let port: u16 = port_str.parse().ok()?;
+            return Some((host, port));
+        }
+        None
+    } else if let Some((h, p)) = s.rsplit_once(':') {
+        // avoid splitting an unbracketed IPv6 literal lacking a port
+        if h.contains(':') {
+            return None;
+        }
+        let port: u16 = p.parse().ok()?;
+        Some((h.to_string(), port))
+    } else {
+        None
+    }
 }
 
 async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> anyhow::Result<Envelope> {
