@@ -6,6 +6,7 @@ pub mod shutdown;
 pub mod tls;
 pub mod transport;
 pub mod tracing_init;
+pub mod metrics;
 
 pub use transport::TunnelTransport;
 

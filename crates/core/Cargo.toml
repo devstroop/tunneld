@@ -25,6 +25,7 @@ arc-swap.workspace = true
 dashmap.workspace = true
 directories.workspace = true
 metrics.workspace = true
+metrics-exporter-prometheus.workspace = true
 quinn.workspace = true
 sha2 = "0.10"
 subtle = "2"
