@@ -18,3 +18,4 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 anyhow.workspace = true
 quinn.workspace = true
+dashmap.workspace = true
