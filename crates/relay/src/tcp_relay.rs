@@ -379,7 +379,7 @@ async fn handle_socks_proxy(
             if client.read_exact(&mut len).await.is_err() {
                 return Ok(());
             }
-            if len[0] == 0 || len[0] > 255 {
+            if len[0] == 0 {
                 let _ = client
                     .write_all(&[0x05, 0x08, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
                     .await;

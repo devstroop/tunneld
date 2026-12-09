@@ -24,14 +24,21 @@ impl OriginConnection {
         let mut backoff = tunneld_core::reconnect::Backoff::new(
             std::time::Duration::from_secs(1),
             std::time::Duration::from_secs(30),
-        ).with_jitter(0.3);
-        let mut circuit = tunneld_core::circuit_breaker::CircuitBreaker::new(5, std::time::Duration::from_secs(30));
+        )
+        .with_jitter(0.3);
+        let mut circuit = tunneld_core::circuit_breaker::CircuitBreaker::new(
+            5,
+            std::time::Duration::from_secs(30),
+        );
         loop {
             if self.token.is_cancelled() {
                 return;
             }
             if !circuit.allow_request() {
-                tracing::warn!(conn_index = self.conn_index, "circuit breaker open; waiting");
+                tracing::warn!(
+                    conn_index = self.conn_index,
+                    "circuit breaker open; waiting"
+                );
                 tokio::select! {
                     _ = self.token.cancelled() => return,
                     _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
@@ -63,9 +70,16 @@ impl OriginConnection {
         let cfg = self.config.load();
         let client_config = if cfg.dev_mode {
             #[cfg(feature = "dev-tls")]
-            { tunneld_core::tls::dev_client_config() }
+            {
+                tunneld_core::tls::dev_client_config()
+            }
             #[cfg(not(feature = "dev-tls"))]
-            { tunneld_core::tls::client_config_with_ca(cfg.ca_path.as_deref().map(std::path::Path::new), cfg.tls_min_version.as_deref())? }
+            {
+                tunneld_core::tls::client_config_with_ca(
+                    cfg.ca_path.as_deref().map(std::path::Path::new),
+                    cfg.tls_min_version.as_deref(),
+                )?
+            }
         } else {
             tunneld_core::tls::client_config_with_ca_or_pinned(
                 cfg.ca_path.as_deref().map(std::path::Path::new),

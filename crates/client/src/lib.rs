@@ -352,5 +352,5 @@ pub use error as errors;
 // Re-export core hardening primitives for convenience.
 pub use tunneld_core::backpressure;
 pub use tunneld_core::circuit_breaker;
-pub use tunneld_core::reconnect;
 pub use tunneld_core::drain;
+pub use tunneld_core::reconnect;

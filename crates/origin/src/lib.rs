@@ -417,13 +417,13 @@ async fn write_frame(send: &mut quinn::SendStream, bytes: &[u8]) -> anyhow::Resu
 pub use quinn::Connection as QuinnConnection;
 
 pub mod management;
+pub use error as errors;
 pub use management as mgmt;
 pub use management as management_server;
 pub use management::*;
-pub use error as errors;
 
 // Re-export core hardening primitives for convenience.
 pub use tunneld_core::backpressure;
 pub use tunneld_core::circuit_breaker;
-pub use tunneld_core::reconnect;
 pub use tunneld_core::drain;
+pub use tunneld_core::reconnect;

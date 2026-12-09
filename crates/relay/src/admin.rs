@@ -3,11 +3,11 @@
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, FromRequestParts, Query};
 use axum::http::{HeaderMap, StatusCode};
-use http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Extension;
 use axum::{Json, Router};
+use http::request::Parts;
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -147,7 +147,10 @@ async fn serve_admin_inner(
         registry,
         metrics_handle,
         loopback,
-        rate_limiter: Arc::new(tunneld_core::auth::RateLimiter::new(1000, std::time::Duration::from_secs(60))),
+        rate_limiter: Arc::new(tunneld_core::auth::RateLimiter::new(
+            1000,
+            std::time::Duration::from_secs(60),
+        )),
     });
 
     let router = Router::new()
@@ -173,11 +176,18 @@ async fn serve_admin_inner(
     let listener = TcpListener::bind(config.listen).await?;
     tracing::info!(addr = %config.listen, "relay admin server listening");
     if let Some(shutdown) = shutdown {
-        axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
-            .with_graceful_shutdown(async move { shutdown.cancelled().await })
-            .await?;
+        axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async move { shutdown.cancelled().await })
+        .await?;
     } else {
-        axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await?;
+        axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await?;
     }
     Ok(())
 }

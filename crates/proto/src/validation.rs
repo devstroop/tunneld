@@ -168,7 +168,9 @@ impl Validate for crate::RegisterDatagramSession {
             return Err(ProtoError::InvalidPath("invalid dst_ip length".into()));
         }
         if self.close_after_idle_ms < 0 {
-            return Err(ProtoError::InvalidPath("invalid close_after_idle_ms".into()));
+            return Err(ProtoError::InvalidPath(
+                "invalid close_after_idle_ms".into(),
+            ));
         }
         Ok(())
     }

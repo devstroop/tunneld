@@ -210,13 +210,21 @@ async fn main() -> anyhow::Result<()> {
         admin::serve_admin_with_shutdown(admin_cfg, admin_registry_for_admin, shutdown_admin).await
     });
 
-    let tls_min_version = args.tls_min_version.clone()
+    let tls_min_version = args
+        .tls_min_version
+        .clone()
         .or_else(|| cfg.as_ref().and_then(|c| c.tls_min_version.clone()));
-    let cert_path = args.cert_path.clone()
+    let cert_path = args
+        .cert_path
+        .clone()
         .or_else(|| cfg.as_ref().and_then(|c| c.cert_path.clone()));
-    let key_path = args.key_path.clone()
+    let key_path = args
+        .key_path
+        .clone()
         .or_else(|| cfg.as_ref().and_then(|c| c.key_path.clone()));
-    let certs_dir = args.certs_dir.clone()
+    let certs_dir = args
+        .certs_dir
+        .clone()
         .or_else(|| cfg.as_ref().and_then(|c| c.certs_dir.clone()));
 
     let resolver = std::sync::Arc::new(tunneld_core::tls::SniCertResolver::new());
@@ -519,7 +527,9 @@ async fn handle_stream(
 
             // validate token
             let token_ok = match &expected {
-                Some(exp) => tunneld_core::auth::verify_secret_auto(co.service_token.as_bytes(), exp),
+                Some(exp) => {
+                    tunneld_core::auth::verify_secret_auto(co.service_token.as_bytes(), exp)
+                }
                 None => dev_mode,
             };
             if !token_ok {
@@ -584,7 +594,9 @@ async fn handle_stream(
             let mut client_qs = QuinnBiStream { send, recv };
             let r = tokio::io::copy_bidirectional(&mut client_qs, &mut origin_qs).await;
             tunneld_core::metrics::stream_duration_seconds(_stream_start.elapsed().as_secs_f64());
-            if r.is_err() { tunneld_core::metrics::errors_inc("proxy"); }
+            if r.is_err() {
+                tunneld_core::metrics::errors_inc("proxy");
+            }
             match &r {
                 Ok(_) => tracing::info!(?r, "relay proxy ended"),
                 Err(e) => tracing::warn!(%e, "relay proxy failed"),
@@ -682,12 +694,14 @@ async fn handle_transport(
                 };
                 // Authenticate origin (consistent with QUIC path).
                 let origin_ok = match &expected {
-                    Some(exp) => tunneld_core::auth::verify_secret_auto(&reg.auth.tunnel_secret, exp),
+                    Some(exp) => {
+                        tunneld_core::auth::verify_secret_auto(&reg.auth.tunnel_secret, exp)
+                    }
                     None => dev_mode,
                 };
                 if !origin_ok {
                     tracing::warn!(account = %reg.auth.account_tag, "invalid origin credentials");
-                tunneld_core::metrics::errors_inc("auth");
+                    tunneld_core::metrics::errors_inc("auth");
                     // Send an explicit failure response so the origin doesn't block on read_exact.
                     let err_env =
                         Envelope::new(MessageKind::Error, b"invalid origin credentials".to_vec());

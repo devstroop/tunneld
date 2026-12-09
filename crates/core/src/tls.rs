@@ -156,7 +156,9 @@ pub fn client_config_with_ca_or_pinned(
     if let Some(p) = pinned_path {
         let data = std::fs::read(p)?;
         // accept PEM or DER: try PEM first
-        if let Ok(mut reader) = (|| Ok::<_, std::io::Error>(std::io::BufReader::new(data.as_slice())))() {
+        if let Ok(mut reader) =
+            (|| Ok::<_, std::io::Error>(std::io::BufReader::new(data.as_slice())))()
+        {
             let certs = rustls_pemfile::certs(&mut reader).collect::<Result<Vec<_>, _>>();
             if let Ok(certs) = certs {
                 if let Some(c) = certs.into_iter().next() {
@@ -250,13 +252,21 @@ impl SniCertResolver {
                 .filter(|p| {
                     p.extension()
                         .and_then(|e| e.to_str())
-                        .map(|e| e.eq_ignore_ascii_case("crt") || e.eq_ignore_ascii_case("pem") || e.eq_ignore_ascii_case("cer"))
+                        .map(|e| {
+                            e.eq_ignore_ascii_case("crt")
+                                || e.eq_ignore_ascii_case("pem")
+                                || e.eq_ignore_ascii_case("cer")
+                        })
                         .unwrap_or(false)
                 })
                 .collect();
             cert_files.sort();
             for cf in cert_files {
-                let stem = cf.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+                let stem = cf
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_string();
                 // find key file
                 let key_candidates = [
                     dir.join(format!("{}.key", stem)),
@@ -372,12 +382,14 @@ pub fn load_certified_key(
     install_crypto();
     let cert_file = std::fs::File::open(cert_path)?;
     let mut reader = std::io::BufReader::new(cert_file);
-    let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut reader)
-        .collect::<Result<Vec<_>, _>>()?;
+    let certs: Vec<CertificateDer<'static>> =
+        rustls_pemfile::certs(&mut reader).collect::<Result<Vec<_>, _>>()?;
     let key_file = std::fs::File::open(key_path)?;
     let mut reader = std::io::BufReader::new(key_file);
     let mut keys = rustls_pemfile::pkcs8_private_keys(&mut reader);
-    let key = keys.next().ok_or_else(|| anyhow::anyhow!("no pkcs8 key found"))??;
+    let key = keys
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("no pkcs8 key found"))??;
     let key_der = key;
     let provider = rustls::crypto::ring::default_provider();
     let certified = rustls::sign::CertifiedKey::from_der(certs, key_der.into(), &provider)?;
@@ -432,10 +444,15 @@ pub type TlsCertResolver = SniCertResolver;
 pub type SniResolver = SniCertResolver;
 pub type SniCertStore = SniCertResolver;
 
-
-pub fn build_client_config(ca_path: Option<&std::path::Path>, min_version: Option<&str>) -> anyhow::Result<Arc<ClientConfig>> {
+pub fn build_client_config(
+    ca_path: Option<&std::path::Path>,
+    min_version: Option<&str>,
+) -> anyhow::Result<Arc<ClientConfig>> {
     client_config_with_ca(ca_path, min_version)
 }
-pub fn make_client_config(ca_path: Option<&std::path::Path>, min_version: Option<&str>) -> anyhow::Result<Arc<ClientConfig>> {
+pub fn make_client_config(
+    ca_path: Option<&std::path::Path>,
+    min_version: Option<&str>,
+) -> anyhow::Result<Arc<ClientConfig>> {
     client_config_with_ca(ca_path, min_version)
 }

@@ -4,9 +4,9 @@
 use serde_json::json;
 use std::sync::OnceLock;
 use tokio::sync::broadcast;
-use tracing_subscriber::prelude::*;
 use tracing::field::{Field, Visit};
 use tracing_subscriber::layer::Context;
+use tracing_subscriber::prelude::*;
 use tracing_subscriber::Layer;
 
 static LOG_TX: OnceLock<broadcast::Sender<String>> = OnceLock::new();
@@ -25,14 +25,20 @@ impl<S> tracing_subscriber::layer::Filter<S> for SamplingFilter
 where
     S: tracing::Subscriber + for<'span> tracing_subscriber::registry::LookupSpan<'span> + 'static,
 {
-    fn enabled(&self, _meta: &tracing::Metadata<'_>, _cx: &tracing_subscriber::layer::Context<'_, S>) -> bool {
+    fn enabled(
+        &self,
+        _meta: &tracing::Metadata<'_>,
+        _cx: &tracing_subscriber::layer::Context<'_, S>,
+    ) -> bool {
         if self.sample >= 1.0 {
             return true;
         }
         if self.sample <= 0.0 {
             return false;
         }
-        let n = self.counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let n = self
+            .counter
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let period = (1.0 / self.sample).round().max(1.0) as u64;
         n % period == 0
     }
@@ -52,8 +58,10 @@ struct FieldVisitor {
 
 impl Visit for FieldVisitor {
     fn record_str(&mut self, field: &Field, value: &str) {
-        self.fields
-            .insert(field.name().to_string(), serde_json::Value::String(value.to_string()));
+        self.fields.insert(
+            field.name().to_string(),
+            serde_json::Value::String(value.to_string()),
+        );
     }
     fn record_bool(&mut self, field: &Field, value: bool) {
         self.fields
@@ -89,10 +97,8 @@ impl Visit for FieldVisitor {
         } else {
             formatted
         };
-        self.fields.insert(
-            field.name().to_string(),
-            serde_json::Value::String(stored),
-        );
+        self.fields
+            .insert(field.name().to_string(), serde_json::Value::String(stored));
     }
 }
 
@@ -110,10 +116,16 @@ where
 {
     fn on_event(&self, event: &tracing::Event<'_>, _ctx: Context<'_, S>) {
         if self.sample < 1.0 {
-            if self.sample <= 0.0 { return; }
-            let n = self.counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if self.sample <= 0.0 {
+                return;
+            }
+            let n = self
+                .counter
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let period = (1.0 / self.sample).round().max(1.0) as u64;
-            if n % period != 0 { return; }
+            if n % period != 0 {
+                return;
+            }
         }
         let meta = event.metadata();
         let mut visitor = FieldVisitor::default();
@@ -150,7 +162,9 @@ pub fn chrono_like_now() -> String {
         .unwrap_or_else(|_| {
             // Fallback to epoch seconds if formatting fails.
             use std::time::{SystemTime, UNIX_EPOCH};
-            let dur = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+            let dur = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default();
             format!("{}", dur.as_secs())
         })
 }

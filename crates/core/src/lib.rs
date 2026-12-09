@@ -4,19 +4,19 @@ pub mod auth;
 pub mod config;
 pub mod validation;
 pub use tunneld_proto::packet;
+pub mod backpressure;
+pub mod circuit_breaker;
+pub mod drain;
+pub mod error;
 pub mod l3;
 pub mod metrics;
+pub mod reconnect;
 pub mod route;
 pub mod shutdown;
 pub mod tls;
 pub mod tracing_init;
 pub mod transport;
 pub mod tun;
-pub mod error;
-pub mod backpressure;
-pub mod circuit_breaker;
-pub mod reconnect;
-pub mod drain;
 
 pub use tokio_util::sync::CancellationToken;
 pub use transport::TunnelTransport;
@@ -24,14 +24,14 @@ pub use transport::TunnelTransport;
 pub use transport::quic::QuinnTransport;
 pub use transport::yamux::YamuxTransport;
 
-pub use error::{CoreError, Error, Context};
 pub use error::Context as ErrorContext;
+pub use error::{Context, CoreError, Error};
 
 // Re-export modules' primary types at crate root for convenience.
 pub use backpressure::*;
 pub use circuit_breaker::*;
-pub use reconnect::*;
 pub use drain::*;
+pub use reconnect::*;
 
 /// Strip a port (if any) from a host string, preserving bracketed IPv6 literals.
 pub fn strip_port(host: &str) -> &str {

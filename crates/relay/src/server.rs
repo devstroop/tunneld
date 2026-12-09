@@ -252,7 +252,8 @@ async fn run_quic_listener(listen: SocketAddr, state: Arc<RelayState>) -> anyhow
         let server_config = tunneld_core::tls::dev_server_config();
         let quic_server_config = QuicServerConfig::try_from(server_config.as_ref().clone())
             .map_err(|e| anyhow::anyhow!("build quic server config: {e}"))?;
-        let server_config = quinn::ServerConfig::with_crypto(std::sync::Arc::new(quic_server_config));
+        let server_config =
+            quinn::ServerConfig::with_crypto(std::sync::Arc::new(quic_server_config));
         let endpoint = quinn::Endpoint::server(server_config, listen)
             .map_err(|e| anyhow::anyhow!("bind quic endpoint: {e}"))?;
         loop {
@@ -313,7 +314,11 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<RelayState
     }
 
     // Validate the tunnel secret when one is configured.
-    let expected_str = state.tunnel_secret_hash_str.lock().ok().and_then(|g| g.clone());
+    let expected_str = state
+        .tunnel_secret_hash_str
+        .lock()
+        .ok()
+        .and_then(|g| g.clone());
     if let Some(expected) = expected_str {
         if !tunneld_core::auth::verify_secret_auto(&reg.auth.tunnel_secret, &expected) {
             tracing::warn!(tunnel_id = ?reg.tunnel_id, "origin registration rejected: bad secret");

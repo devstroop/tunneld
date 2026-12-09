@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 
 /// Connection status used by the relay registry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -346,11 +346,20 @@ impl RelayRegistry {
     // --- drain helpers ---
 
     pub fn in_flight_total(&self) -> usize {
-        self.connections.read().unwrap_or_else(|e| e.into_inner()).iter().map(|c| c.in_flight_count()).sum()
+        self.connections
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|c| c.in_flight_count())
+            .sum()
     }
 
-    pub fn total_in_flight(&self) -> usize { self.in_flight_total() }
-    pub fn in_flight_streams_total(&self) -> usize { self.in_flight_total() }
+    pub fn total_in_flight(&self) -> usize {
+        self.in_flight_total()
+    }
+    pub fn in_flight_streams_total(&self) -> usize {
+        self.in_flight_total()
+    }
 
     pub fn track_stream(&self, uuid: [u8; 16]) {
         self.increment_in_flight(uuid);
@@ -368,15 +377,23 @@ impl RelayRegistry {
             // remove drained
             self.remove_drained();
             let remaining: usize = self.in_flight_total();
-            if remaining == 0 { return true; }
+            if remaining == 0 {
+                return true;
+            }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         self.remove_drained();
         self.in_flight_total() == 0
     }
-    pub async fn wait_for_drain(&self, timeout: Duration) -> bool { self.drain_with_timeout(timeout).await }
-    pub async fn drain_all(&self, timeout: Duration) -> bool { self.drain_with_timeout(timeout).await }
-    pub async fn drain_timeout(&self, timeout: Duration) -> bool { self.drain_with_timeout(timeout).await }
+    pub async fn wait_for_drain(&self, timeout: Duration) -> bool {
+        self.drain_with_timeout(timeout).await
+    }
+    pub async fn drain_all(&self, timeout: Duration) -> bool {
+        self.drain_with_timeout(timeout).await
+    }
+    pub async fn drain_timeout(&self, timeout: Duration) -> bool {
+        self.drain_with_timeout(timeout).await
+    }
 
     // --- least-loaded selection ---
 

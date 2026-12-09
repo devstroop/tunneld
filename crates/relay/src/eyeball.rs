@@ -67,7 +67,6 @@ pub async fn run_eyeball_listener(
     ))
 }
 
-
 async fn handle_request(
     state: Arc<RelayState>,
     req: Request<hyper::body::Incoming>,

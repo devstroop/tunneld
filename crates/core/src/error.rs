@@ -34,13 +34,27 @@ pub type Error = CoreError;
 pub type CoreResult<T> = std::result::Result<T, CoreError>;
 
 impl CoreError {
-    pub fn config(msg: impl Into<String>) -> Self { Self::Config(msg.into()) }
-    pub fn tls(msg: impl Into<String>) -> Self { Self::Tls(msg.into()) }
-    pub fn auth(msg: impl Into<String>) -> Self { Self::Auth(msg.into()) }
-    pub fn timeout(msg: impl Into<String>) -> Self { Self::Timeout(msg.into()) }
-    pub fn backpressure(msg: impl Into<String>) -> Self { Self::Backpressure(msg.into()) }
-    pub fn drain(msg: impl Into<String>) -> Self { Self::Drain(msg.into()) }
-    pub fn other(msg: impl Into<String>) -> Self { Self::Other(msg.into()) }
+    pub fn config(msg: impl Into<String>) -> Self {
+        Self::Config(msg.into())
+    }
+    pub fn tls(msg: impl Into<String>) -> Self {
+        Self::Tls(msg.into())
+    }
+    pub fn auth(msg: impl Into<String>) -> Self {
+        Self::Auth(msg.into())
+    }
+    pub fn timeout(msg: impl Into<String>) -> Self {
+        Self::Timeout(msg.into())
+    }
+    pub fn backpressure(msg: impl Into<String>) -> Self {
+        Self::Backpressure(msg.into())
+    }
+    pub fn drain(msg: impl Into<String>) -> Self {
+        Self::Drain(msg.into())
+    }
+    pub fn other(msg: impl Into<String>) -> Self {
+        Self::Other(msg.into())
+    }
 }
 
 pub trait Context<T> {

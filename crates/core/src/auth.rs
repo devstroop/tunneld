@@ -77,8 +77,8 @@ pub fn argon2_hash(secret: &[u8]) -> Result<String, argon2::password_hash::Error
 
 /// Verify a secret against an Argon2id PHC hash string.
 pub fn verify_secret_argon2(secret: &[u8], hash: &str) -> bool {
-    use argon2::{Argon2, PasswordVerifier};
     use argon2::password_hash::phc::PasswordHash;
+    use argon2::{Argon2, PasswordVerifier};
     match PasswordHash::new(hash) {
         Ok(parsed) => Argon2::default().verify_password(secret, &parsed).is_ok(),
         Err(_) => false,
@@ -123,7 +123,11 @@ pub fn verify_auto(secret: &[u8], expected: &str) -> bool {
 }
 
 /// Rotation support: verify against current hash, falling back to previous hash.
-pub fn verify_secret_rotation(secret: &[u8], current: Option<&str>, previous: Option<&str>) -> bool {
+pub fn verify_secret_rotation(
+    secret: &[u8],
+    current: Option<&str>,
+    previous: Option<&str>,
+) -> bool {
     if let Some(c) = current {
         if verify_secret_auto(secret, c) {
             return true;
@@ -324,11 +328,25 @@ pub type HashError = argon2::password_hash::Error;
 pub type Argon2Error = argon2::password_hash::Error;
 pub type PasswordHashError = argon2::password_hash::Error;
 
-pub fn hash_argon2id(secret: &[u8]) -> Result<String, argon2::password_hash::Error> { hash_secret_argon2(secret) }
-pub fn hash_argon2(secret: &[u8]) -> Result<String, argon2::password_hash::Error> { hash_secret_argon2(secret) }
-pub fn argon2id_hash(secret: &[u8]) -> Result<String, argon2::password_hash::Error> { hash_secret_argon2(secret) }
-pub fn create_argon2_hash(secret: &[u8]) -> Result<String, argon2::password_hash::Error> { hash_secret_argon2(secret) }
+pub fn hash_argon2id(secret: &[u8]) -> Result<String, argon2::password_hash::Error> {
+    hash_secret_argon2(secret)
+}
+pub fn hash_argon2(secret: &[u8]) -> Result<String, argon2::password_hash::Error> {
+    hash_secret_argon2(secret)
+}
+pub fn argon2id_hash(secret: &[u8]) -> Result<String, argon2::password_hash::Error> {
+    hash_secret_argon2(secret)
+}
+pub fn create_argon2_hash(secret: &[u8]) -> Result<String, argon2::password_hash::Error> {
+    hash_secret_argon2(secret)
+}
 
-pub fn verify_argon2id(secret: &[u8], hash: &str) -> bool { verify_secret_argon2(secret, hash) }
-pub fn verify_argon2(secret: &[u8], hash: &str) -> bool { verify_secret_argon2(secret, hash) }
-pub fn verify_hash(secret: &[u8], hash: &str) -> bool { verify_secret_auto(secret, hash) }
+pub fn verify_argon2id(secret: &[u8], hash: &str) -> bool {
+    verify_secret_argon2(secret, hash)
+}
+pub fn verify_argon2(secret: &[u8], hash: &str) -> bool {
+    verify_secret_argon2(secret, hash)
+}
+pub fn verify_hash(secret: &[u8], hash: &str) -> bool {
+    verify_secret_auto(secret, hash)
+}

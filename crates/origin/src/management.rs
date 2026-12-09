@@ -122,7 +122,6 @@ async fn serve_management_inner(
 
 // ---- handlers ----
 
-
 async fn origin_health(
     Extension(state): Extension<Arc<ManagementState>>,
     headers: HeaderMap,
@@ -139,7 +138,6 @@ async fn origin_health(
     }))
     .into_response()
 }
-
 
 async fn ping(
     Extension(state): Extension<Arc<ManagementState>>,
