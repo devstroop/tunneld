@@ -25,6 +25,15 @@ pub struct OriginConfig {
     pub local_target: Option<String>,
     #[serde(default)]
     pub route: Option<String>,
+    /// Runtime L3 activation is currently gated on `TUNNELD_L3_ENABLED=1`
+    /// (see origin/client/relay `run` paths); this field is reserved for
+    /// config-driven activation.
+    #[serde(default, alias = "icmp_l3", alias = "icmp-l3", alias = "l3", alias = "enable_l3", alias = "enable-l3", alias = "icmp_l3_enabled")]
+    pub l3_enabled: bool,
+    #[serde(default, alias = "l3_cidr", alias = "icmp_l3_cidr")]
+    pub l3_cidr: Option<String>,
+    #[serde(default, alias = "l3_mtu", alias = "icmp_l3_mtu")]
+    pub l3_mtu: Option<u16>,
     #[serde(
         default,
         alias = "dev-mode",
@@ -54,6 +63,9 @@ impl Default for OriginConfig {
             remotely_managed: false,
             local_target: None,
             route: None,
+            l3_enabled: false,
+            l3_cidr: None,
+            l3_mtu: None,
             dev_mode: false,
         }
     }
@@ -69,6 +81,15 @@ pub struct RelayConfig {
     pub service_token: Option<String>,
     #[serde(default)]
     pub service_token_hash: Option<String>,
+    /// Runtime L3 activation is currently gated on `TUNNELD_L3_ENABLED=1`
+    /// (see origin/client/relay `run` paths); this field is reserved for
+    /// config-driven activation.
+    #[serde(default, alias = "icmp_l3", alias = "icmp-l3", alias = "l3", alias = "enable_l3", alias = "enable-l3", alias = "icmp_l3_enabled")]
+    pub l3_enabled: bool,
+    #[serde(default, alias = "l3_cidr", alias = "icmp_l3_cidr")]
+    pub l3_cidr: Option<String>,
+    #[serde(default, alias = "l3_mtu", alias = "icmp_l3_mtu")]
+    pub l3_mtu: Option<u16>,
     #[serde(
         default,
         alias = "dev-mode",
@@ -90,6 +111,15 @@ pub struct ClientConfig {
     pub local_listen: String,
     #[serde(default)]
     pub target: String,
+    /// Runtime L3 activation is currently gated on `TUNNELD_L3_ENABLED=1`
+    /// (see origin/client/relay `run` paths); this field is reserved for
+    /// config-driven activation.
+    #[serde(default, alias = "icmp_l3", alias = "icmp-l3", alias = "l3", alias = "enable_l3", alias = "enable-l3", alias = "icmp_l3_enabled")]
+    pub l3_enabled: bool,
+    #[serde(default, alias = "l3_cidr", alias = "icmp_l3_cidr")]
+    pub l3_cidr: Option<String>,
+    #[serde(default, alias = "l3_mtu", alias = "icmp_l3_mtu")]
+    pub l3_mtu: Option<u16>,
     #[serde(
         default,
         alias = "dev-mode",
