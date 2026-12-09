@@ -2,14 +2,14 @@
 
 pub mod auth;
 pub mod config;
+pub mod metrics;
 pub mod shutdown;
 pub mod tls;
-pub mod transport;
 pub mod tracing_init;
-pub mod metrics;
+pub mod transport;
 
-pub use transport::TunnelTransport;
 pub use tokio_util::sync::CancellationToken;
+pub use transport::TunnelTransport;
 
 pub use transport::quic::QuinnTransport;
 pub use transport::yamux::YamuxTransport;

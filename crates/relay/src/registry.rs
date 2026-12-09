@@ -181,7 +181,10 @@ impl RelayRegistry {
     }
 
     pub fn all(&self) -> Vec<Arc<ActiveConn>> {
-        self.connections.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.connections
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn connections_vec(&self) -> Vec<Arc<ActiveConn>> {
@@ -213,7 +216,10 @@ impl RelayRegistry {
     }
 
     pub fn len(&self) -> usize {
-        self.connections.read().unwrap_or_else(|e| e.into_inner()).len()
+        self.connections
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -387,19 +393,19 @@ mod tests {
     #[test]
     fn least_loaded_picks_min_inflight() {
         let r = RelayRegistry::new();
-        let c1 = r.register(ActiveConn::new([1u8;16], 0));
-        let c2 = r.register(ActiveConn::new([2u8;16], 1));
+        let c1 = r.register(ActiveConn::new([1u8; 16], 0));
+        let c2 = r.register(ActiveConn::new([2u8; 16], 1));
         c1.increment_in_flight();
         c1.increment_in_flight();
         c2.increment_in_flight();
         let picked = r.least_loaded().unwrap();
-        assert_eq!(picked.conn_uuid, [2u8;16]);
+        assert_eq!(picked.conn_uuid, [2u8; 16]);
     }
 
     #[test]
     fn draining_excluded_and_removed_when_drained() {
         let r = RelayRegistry::new();
-        let c = r.register(ActiveConn::new([3u8;16], 2));
+        let c = r.register(ActiveConn::new([3u8; 16], 2));
         c.increment_in_flight();
         r.unregister_connection(c.conn_uuid, "bye");
         assert!(c.is_draining());
@@ -413,7 +419,7 @@ mod tests {
 
     #[test]
     fn status_aliases() {
-        let c = ActiveConn::new([4u8;16], 3);
+        let c = ActiveConn::new([4u8; 16], 3);
         assert_eq!(c.status_value(), ConnStatus::Active);
         c.mark_draining();
         assert!(c.is_draining());
@@ -423,8 +429,8 @@ mod tests {
 // --- http-proxy relay state (tunnel transport map) ---
 
 use dashmap::DashMap;
-use tunneld_core::{TunnelTransport, QuinnTransport};
 use quinn::Connection;
+use tunneld_core::{QuinnTransport, TunnelTransport};
 
 #[derive(Clone)]
 pub struct RelayState {

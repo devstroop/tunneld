@@ -1,14 +1,17 @@
 //! TCP/WebSocket relay helpers (spawn_relay) preserving the v1 API.
 
+use dashmap::DashMap;
+use quinn::crypto::rustls::QuicServerConfig;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use dashmap::DashMap;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tracing;
 use tunneld_core::tls::dev_server_config;
-use tunneld_proto::{decode, encode, Envelope, MessageKind, TcpOpen, TcpAck, HttpRequestHead, HttpResponseHead, BodyChunk, BodyEnd};
-use quinn::crypto::rustls::QuicServerConfig;
+use tunneld_proto::{
+    decode, encode, BodyChunk, BodyEnd, Envelope, HttpRequestHead, HttpResponseHead, MessageKind,
+    TcpAck, TcpOpen,
+};
 
 #[derive(Clone)]
 pub struct RelayState {
@@ -33,7 +36,8 @@ pub async fn spawn_relay(
 ) -> anyhow::Result<RelayHandle> {
     // QUIC origin listener
     let server_config = dev_server_config();
-    let quic_server_config = QuicServerConfig::try_from(server_config.as_ref().clone()).map_err(|e| anyhow::anyhow!(e))?;
+    let quic_server_config = QuicServerConfig::try_from(server_config.as_ref().clone())
+        .map_err(|e| anyhow::anyhow!(e))?;
     let server_config = quinn::ServerConfig::with_crypto(std::sync::Arc::new(quic_server_config));
     let endpoint = quinn::Endpoint::server(server_config, "127.0.0.1:0".parse()?)?;
     let origin_addr = endpoint.local_addr()?;
@@ -148,10 +152,14 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<RelayState>) -> 
                     Err(_) => break,
                 };
                 if let Some(expected) = &state.expected_account_tag {
-                    if reg.auth.account_tag != *expected { break; }
+                    if reg.auth.account_tag != *expected {
+                        break;
+                    }
                 }
                 if let Some(expected) = &state.expected_tunnel_secret {
-                    if reg.auth.tunnel_secret != *expected { break; }
+                    if reg.auth.tunnel_secret != *expected {
+                        break;
+                    }
                 }
                 state.conns.insert(reg.tunnel_id, conn.clone());
                 let tunnel_id = reg.tunnel_id;
@@ -163,14 +171,19 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<RelayState>) -> 
                     remotely_managed: false,
                     sync_config: true,
                 };
-                let resp_env = Envelope::new(MessageKind::RegisterConnectionResponse, encode(&resp).map_err(|e| anyhow::anyhow!(e))?);
+                let resp_env = Envelope::new(
+                    MessageKind::RegisterConnectionResponse,
+                    encode(&resp).map_err(|e| anyhow::anyhow!(e))?,
+                );
                 let _ = write_frame(&mut send, &resp_env).await;
                 tokio::spawn(async move {
                     tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
                     let _ = (send, recv);
                 });
                 conn.closed().await;
-                state.conns.remove_if(&tunnel_id, |_, c| c.stable_id() == sid);
+                state
+                    .conns
+                    .remove_if(&tunnel_id, |_, c| c.stable_id() == sid);
                 return Ok(());
             }
             Err(_) => break,
@@ -179,7 +192,10 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<RelayState>) -> 
     Ok(())
 }
 
-async fn handle_tcp_proxy(mut client: tokio::net::TcpStream, state: Arc<RelayState>) -> anyhow::Result<()> {
+async fn handle_tcp_proxy(
+    mut client: tokio::net::TcpStream,
+    state: Arc<RelayState>,
+) -> anyhow::Result<()> {
     let mut chosen: Option<(quinn::Connection, quinn::SendStream, quinn::RecvStream)> = None;
     let keys: Vec<[u8; 16]> = state.conns.iter().map(|e| *e.key()).collect();
     for key in keys {
@@ -187,9 +203,14 @@ async fn handle_tcp_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySta
             Some(e) => e.value().clone(),
             None => continue,
         };
-        if conn.close_reason().is_some() { continue; }
+        if conn.close_reason().is_some() {
+            continue;
+        }
         match conn.open_bi().await {
-            Ok((send, recv)) => { chosen = Some((conn, send, recv)); break; }
+            Ok((send, recv)) => {
+                chosen = Some((conn, send, recv));
+                break;
+            }
             Err(_) => {
                 let sid = conn.stable_id();
                 state.conns.remove_if(&key, |_, c| c.stable_id() == sid);
@@ -201,20 +222,36 @@ async fn handle_tcp_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySta
         None => return Ok(()),
     };
     let target = state.tcp_target.clone().unwrap_or(("127.0.0.1".into(), 80));
-    let open = TcpOpen { target_host: target.0, target_port: target.1 };
-    if write_frame(&mut send, &Envelope::new(MessageKind::TcpOpen, encode(&open).map_err(|e| anyhow::anyhow!(e))?)).await.is_err() {
+    let open = TcpOpen {
+        target_host: target.0,
+        target_port: target.1,
+    };
+    if write_frame(
+        &mut send,
+        &Envelope::new(
+            MessageKind::TcpOpen,
+            encode(&open).map_err(|e| anyhow::anyhow!(e))?,
+        ),
+    )
+    .await
+    .is_err()
+    {
         return Ok(());
     }
     let ack_env = match read_frame(&mut recv).await {
         Ok(e) => e,
         Err(_) => return Ok(()),
     };
-    if ack_env.kind != MessageKind::TcpAck { return Ok(()); }
+    if ack_env.kind != MessageKind::TcpAck {
+        return Ok(());
+    }
     let ack: TcpAck = match decode(&ack_env.payload) {
         Ok(a) => a,
         Err(_) => return Ok(()),
     };
-    if !ack.ok { return Ok(()); }
+    if !ack.ok {
+        return Ok(());
+    }
     let (mut cr, mut cw) = client.split();
     let c1 = tokio::io::copy(&mut recv, &mut cw);
     let c2 = tokio::io::copy(&mut cr, &mut send);
@@ -223,7 +260,10 @@ async fn handle_tcp_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySta
     Ok(())
 }
 
-async fn handle_http_proxy(mut client: tokio::net::TcpStream, state: Arc<RelayState>) -> anyhow::Result<()> {
+async fn handle_http_proxy(
+    mut client: tokio::net::TcpStream,
+    state: Arc<RelayState>,
+) -> anyhow::Result<()> {
     // read request headers
     let mut header_bytes = Vec::new();
     let mut tmp = [0u8; 1];
@@ -232,8 +272,12 @@ async fn handle_http_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySt
             Ok(0) => break,
             Ok(_) => {
                 header_bytes.push(tmp[0]);
-                if header_bytes.ends_with(b"\r\n\r\n") { break; }
-                if header_bytes.len() > 65536 { break; }
+                if header_bytes.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+                if header_bytes.len() > 65536 {
+                    break;
+                }
             }
             Err(_) => return Ok(()),
         }
@@ -242,12 +286,16 @@ async fn handle_http_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySt
     let mut lines = header_str.split("\r\n");
     let request_line = lines.next().unwrap_or("");
     let rl_parts: Vec<&str> = request_line.split_whitespace().collect();
-    if rl_parts.len() < 2 { return Ok(()); }
+    if rl_parts.len() < 2 {
+        return Ok(());
+    }
     let method = rl_parts[0].to_string();
     let uri = rl_parts[1].to_string();
     let mut headers: Vec<(String, Vec<u8>)> = Vec::new();
     for line in lines {
-        if line.is_empty() { break; }
+        if line.is_empty() {
+            break;
+        }
         if let Some((k, v)) = line.split_once(':') {
             headers.push((k.trim().to_string(), v.trim().as_bytes().to_vec()));
         }
@@ -258,10 +306,15 @@ async fn handle_http_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySt
     for (k, v) in &headers {
         if k.eq_ignore_ascii_case("content-length") {
             let cl: usize = String::from_utf8_lossy(v).trim().parse().unwrap_or(0);
-            if cl > 0 { has_body = true; content_length = cl; }
+            if cl > 0 {
+                has_body = true;
+                content_length = cl;
+            }
         }
         if k.eq_ignore_ascii_case("transfer-encoding")
-            && String::from_utf8_lossy(v).to_ascii_lowercase().contains("chunked")
+            && String::from_utf8_lossy(v)
+                .to_ascii_lowercase()
+                .contains("chunked")
         {
             has_body = true;
             chunked = true;
@@ -275,9 +328,14 @@ async fn handle_http_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySt
             Some(e) => e.value().clone(),
             None => continue,
         };
-        if conn.close_reason().is_some() { continue; }
+        if conn.close_reason().is_some() {
+            continue;
+        }
         match conn.open_bi().await {
-            Ok((send, recv)) => { chosen = Some((conn, send, recv)); break; }
+            Ok((send, recv)) => {
+                chosen = Some((conn, send, recv));
+                break;
+            }
             Err(_) => {
                 let sid = conn.stable_id();
                 state.conns.remove_if(&key, |_, c| c.stable_id() == sid);
@@ -288,13 +346,31 @@ async fn handle_http_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySt
         Some(x) => x,
         None => {
             tracing::warn!("no origin connection available for http proxy");
-            let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+            let _ = client
+                .write_all(
+                    b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await;
             return Ok(());
         }
     };
 
-    let head = HttpRequestHead { method: method.clone(), uri: uri.clone(), headers: headers.clone(), has_body };
-    if write_frame(&mut send, &Envelope::new(MessageKind::HttpRequestHead, encode(&head).map_err(|e| anyhow::anyhow!(e))?)).await.is_err() {
+    let head = HttpRequestHead {
+        method: method.clone(),
+        uri: uri.clone(),
+        headers: headers.clone(),
+        has_body,
+    };
+    if write_frame(
+        &mut send,
+        &Envelope::new(
+            MessageKind::HttpRequestHead,
+            encode(&head).map_err(|e| anyhow::anyhow!(e))?,
+        ),
+    )
+    .await
+    .is_err()
+    {
         return Ok(());
     }
 
@@ -304,10 +380,17 @@ async fn handle_http_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySt
                 let mut line = Vec::new();
                 let mut tmp = [0u8; 1];
                 loop {
-                    let n = match client.read(&mut tmp).await { Ok(n) => n, Err(_) => return Ok(()) };
-                    if n == 0 { return Ok(()); }
+                    let n = match client.read(&mut tmp).await {
+                        Ok(n) => n,
+                        Err(_) => return Ok(()),
+                    };
+                    if n == 0 {
+                        return Ok(());
+                    }
                     line.push(tmp[0]);
-                    if line.ends_with(b"\r\n") { break; }
+                    if line.ends_with(b"\r\n") {
+                        break;
+                    }
                 }
                 let line_str = String::from_utf8_lossy(&line);
                 let size_hex = line_str.split(';').next().unwrap_or("").trim();
@@ -315,8 +398,19 @@ async fn handle_http_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySt
                     Ok(s) => s,
                     Err(_) => return Ok(()),
                 };
-                let c = BodyChunk { bytes: line.clone() };
-                if write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, encode(&c).map_err(|e| anyhow::anyhow!(e))?)).await.is_err() {
+                let c = BodyChunk {
+                    bytes: line.clone(),
+                };
+                if write_frame(
+                    &mut send,
+                    &Envelope::new(
+                        MessageKind::BodyChunk,
+                        encode(&c).map_err(|e| anyhow::anyhow!(e))?,
+                    ),
+                )
+                .await
+                .is_err()
+                {
                     return Ok(());
                 }
                 if size == 0 {
@@ -324,16 +418,36 @@ async fn handle_http_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySt
                         let mut tline = Vec::new();
                         let mut tmp = [0u8; 1];
                         loop {
-                            let n = match client.read(&mut tmp).await { Ok(n) => n, Err(_) => return Ok(()) };
-                            if n == 0 { return Ok(()); }
+                            let n = match client.read(&mut tmp).await {
+                                Ok(n) => n,
+                                Err(_) => return Ok(()),
+                            };
+                            if n == 0 {
+                                return Ok(());
+                            }
                             tline.push(tmp[0]);
-                            if tline.ends_with(b"\r\n") { break; }
+                            if tline.ends_with(b"\r\n") {
+                                break;
+                            }
                         }
-                        let c = BodyChunk { bytes: tline.clone() };
-                        if write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, encode(&c).map_err(|e| anyhow::anyhow!(e))?)).await.is_err() {
+                        let c = BodyChunk {
+                            bytes: tline.clone(),
+                        };
+                        if write_frame(
+                            &mut send,
+                            &Envelope::new(
+                                MessageKind::BodyChunk,
+                                encode(&c).map_err(|e| anyhow::anyhow!(e))?,
+                            ),
+                        )
+                        .await
+                        .is_err()
+                        {
                             return Ok(());
                         }
-                        if tline == b"\r\n" { break; }
+                        if tline == b"\r\n" {
+                            break;
+                        }
                     }
                     break;
                 }
@@ -341,18 +455,47 @@ async fn handle_http_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySt
                 let mut buf = vec![0u8; 8192];
                 while remaining > 0 {
                     let to_read = remaining.min(buf.len());
-                    let n = match client.read(&mut buf[..to_read]).await { Ok(n) => n, Err(_) => return Ok(()) };
-                    if n == 0 { return Ok(()); }
-                    let c = BodyChunk { bytes: buf[..n].to_vec() };
-                    if write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, encode(&c).map_err(|e| anyhow::anyhow!(e))?)).await.is_err() {
+                    let n = match client.read(&mut buf[..to_read]).await {
+                        Ok(n) => n,
+                        Err(_) => return Ok(()),
+                    };
+                    if n == 0 {
+                        return Ok(());
+                    }
+                    let c = BodyChunk {
+                        bytes: buf[..n].to_vec(),
+                    };
+                    if write_frame(
+                        &mut send,
+                        &Envelope::new(
+                            MessageKind::BodyChunk,
+                            encode(&c).map_err(|e| anyhow::anyhow!(e))?,
+                        ),
+                    )
+                    .await
+                    .is_err()
+                    {
                         return Ok(());
                     }
                     remaining -= n;
                 }
                 let mut crlf = [0u8; 2];
-                if client.read_exact(&mut crlf).await.is_err() { return Ok(()); }
-                let c = BodyChunk { bytes: crlf.to_vec() };
-                if write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, encode(&c).map_err(|e| anyhow::anyhow!(e))?)).await.is_err() {
+                if client.read_exact(&mut crlf).await.is_err() {
+                    return Ok(());
+                }
+                let c = BodyChunk {
+                    bytes: crlf.to_vec(),
+                };
+                if write_frame(
+                    &mut send,
+                    &Envelope::new(
+                        MessageKind::BodyChunk,
+                        encode(&c).map_err(|e| anyhow::anyhow!(e))?,
+                    ),
+                )
+                .await
+                .is_err()
+                {
                     return Ok(());
                 }
             }
@@ -361,24 +504,49 @@ async fn handle_http_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySt
             let mut buf = vec![0u8; 8192];
             while remaining > 0 {
                 let to_read = remaining.min(buf.len());
-                let n = match client.read(&mut buf[..to_read]).await { Ok(n) => n, Err(_) => return Ok(()) };
-                if n == 0 { return Ok(()); }
-                let c = BodyChunk { bytes: buf[..n].to_vec() };
-                if write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, encode(&c).map_err(|e| anyhow::anyhow!(e))?)).await.is_err() {
+                let n = match client.read(&mut buf[..to_read]).await {
+                    Ok(n) => n,
+                    Err(_) => return Ok(()),
+                };
+                if n == 0 {
+                    return Ok(());
+                }
+                let c = BodyChunk {
+                    bytes: buf[..n].to_vec(),
+                };
+                if write_frame(
+                    &mut send,
+                    &Envelope::new(
+                        MessageKind::BodyChunk,
+                        encode(&c).map_err(|e| anyhow::anyhow!(e))?,
+                    ),
+                )
+                .await
+                .is_err()
+                {
                     return Ok(());
                 }
                 remaining -= n;
             }
         }
         let end = BodyEnd { trailers: vec![] };
-        let _ = write_frame(&mut send, &Envelope::new(MessageKind::BodyEnd, encode(&end).map_err(|e| anyhow::anyhow!(e))?)).await;
+        let _ = write_frame(
+            &mut send,
+            &Envelope::new(
+                MessageKind::BodyEnd,
+                encode(&end).map_err(|e| anyhow::anyhow!(e))?,
+            ),
+        )
+        .await;
     }
 
     let resp_env = match read_frame(&mut recv).await {
         Ok(e) => e,
         Err(_) => return Ok(()),
     };
-    if resp_env.kind != MessageKind::HttpResponseHead { return Ok(()); }
+    if resp_env.kind != MessageKind::HttpResponseHead {
+        return Ok(());
+    }
     let resp: HttpResponseHead = match decode(&resp_env.payload) {
         Ok(r) => r,
         Err(_) => return Ok(()),
@@ -396,7 +564,9 @@ async fn handle_http_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySt
         out.push_str("\r\n");
     }
     out.push_str("\r\n");
-    if client.write_all(out.as_bytes()).await.is_err() { return Ok(()); }
+    if client.write_all(out.as_bytes()).await.is_err() {
+        return Ok(());
+    }
 
     if resp.status == 101 {
         let (mut cr, mut cw) = client.split();
@@ -412,8 +582,13 @@ async fn handle_http_proxy(mut client: tokio::net::TcpStream, state: Arc<RelaySt
             };
             match env.kind {
                 MessageKind::BodyChunk => {
-                    let c: BodyChunk = match decode(&env.payload) { Ok(x) => x, Err(_) => break };
-                    if client.write_all(&c.bytes).await.is_err() { break; }
+                    let c: BodyChunk = match decode(&env.payload) {
+                        Ok(x) => x,
+                        Err(_) => break,
+                    };
+                    if client.write_all(&c.bytes).await.is_err() {
+                        break;
+                    }
                 }
                 MessageKind::BodyEnd => break,
                 _ => break,
@@ -429,7 +604,10 @@ async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> anyhow::Result<Envelope>
     r.read_exact(&mut len_buf).await?;
     let len = u32::from_be_bytes(len_buf) as usize;
     if len > tunneld_proto::MAX_FRAME_SIZE {
-        return Err(anyhow::anyhow!(tunneld_proto::ProtoError::FrameTooLarge(len, tunneld_proto::MAX_FRAME_SIZE)));
+        return Err(anyhow::anyhow!(tunneld_proto::ProtoError::FrameTooLarge(
+            len,
+            tunneld_proto::MAX_FRAME_SIZE
+        )));
     }
     let mut buf = vec![0u8; len];
     r.read_exact(&mut buf).await?;

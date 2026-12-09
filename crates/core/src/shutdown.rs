@@ -10,4 +10,3 @@ pub fn signal_token() -> CancellationToken {
     });
     token
 }
-

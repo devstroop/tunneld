@@ -1,6 +1,6 @@
+use arc_swap::ArcSwap;
 use serde::Deserialize;
 use std::path::Path;
-use arc_swap::ArcSwap;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -25,7 +25,15 @@ pub struct OriginConfig {
     pub local_target: Option<String>,
     #[serde(default)]
     pub route: Option<String>,
-    #[serde(default, alias = "dev-mode", alias = "dev_mode", alias = "dev", alias = "insecure", alias = "allow_unauthenticated", alias = "allow-unauthenticated")]
+    #[serde(
+        default,
+        alias = "dev-mode",
+        alias = "dev_mode",
+        alias = "dev",
+        alias = "insecure",
+        alias = "allow_unauthenticated",
+        alias = "allow-unauthenticated"
+    )]
     pub dev_mode: bool,
 }
 
@@ -51,7 +59,6 @@ impl Default for OriginConfig {
     }
 }
 
-
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct RelayConfig {
     #[serde(default)]
@@ -62,7 +69,14 @@ pub struct RelayConfig {
     pub service_token: Option<String>,
     #[serde(default)]
     pub service_token_hash: Option<String>,
-    #[serde(default, alias = "dev-mode", alias = "allow_unauthenticated", alias = "allow-unauthenticated", alias = "insecure", alias = "dev")]
+    #[serde(
+        default,
+        alias = "dev-mode",
+        alias = "allow_unauthenticated",
+        alias = "allow-unauthenticated",
+        alias = "insecure",
+        alias = "dev"
+    )]
     pub dev_mode: bool,
 }
 
@@ -76,10 +90,17 @@ pub struct ClientConfig {
     pub local_listen: String,
     #[serde(default)]
     pub target: String,
-    #[serde(default, alias = "dev-mode", alias = "dev_mode", alias = "dev", alias = "insecure", alias = "allow_unauthenticated", alias = "allow-unauthenticated")]
+    #[serde(
+        default,
+        alias = "dev-mode",
+        alias = "dev_mode",
+        alias = "dev",
+        alias = "insecure",
+        alias = "allow_unauthenticated",
+        alias = "allow-unauthenticated"
+    )]
     pub dev_mode: bool,
 }
-
 
 pub fn load_toml<T: for<'de> Deserialize<'de>>(path: &Path) -> anyhow::Result<T> {
     let s = std::fs::read_to_string(path)?;
@@ -126,25 +147,33 @@ where
 }
 
 /// Watch a config file and hot-reload into `store`. Runs until `token` is cancelled.
-pub async fn watch_config_file<T>(path: std::path::PathBuf, store: SharedConfig<T>, token: tokio_util::sync::CancellationToken)
-where
+pub async fn watch_config_file<T>(
+    path: std::path::PathBuf,
+    store: SharedConfig<T>,
+    token: tokio_util::sync::CancellationToken,
+) where
     T: for<'de> Deserialize<'de> + Send + Sync + 'static + std::fmt::Debug + std::any::Any,
 {
     use notify::{Config as NotifyConfig, RecommendedWatcher, RecursiveMode, Watcher};
     use std::sync::mpsc;
     let (tx, rx) = mpsc::channel();
-    let mut watcher: RecommendedWatcher = match RecommendedWatcher::new(tx, NotifyConfig::default()) {
+    let mut watcher: RecommendedWatcher = match RecommendedWatcher::new(tx, NotifyConfig::default())
+    {
         Ok(w) => w,
         Err(e) => {
             tracing::warn!(error = %e, "failed to create config watcher; SIGHUP/file polling disabled");
             // Fall back to periodic polling.
             loop {
-                if token.is_cancelled() { return; }
+                if token.is_cancelled() {
+                    return;
+                }
                 tokio::select! {
                     _ = token.cancelled() => return,
                     _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
                 }
-                if token.is_cancelled() { return; }
+                if token.is_cancelled() {
+                    return;
+                }
                 let _ = try_reload(&store, &path);
             }
         }
@@ -154,12 +183,16 @@ where
         tracing::warn!(error = %e, "failed to watch config dir; falling back to polling");
         // Fallback polling loop: no filesystem events will be delivered.
         loop {
-            if token.is_cancelled() { return; }
+            if token.is_cancelled() {
+                return;
+            }
             tokio::select! {
                 _ = token.cancelled() => return,
                 _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
             }
-            if token.is_cancelled() { return; }
+            if token.is_cancelled() {
+                return;
+            }
             let _ = try_reload(&store, &path);
         }
     }
@@ -171,7 +204,9 @@ where
         let mut changed = false;
         while let Ok(res) = rx.try_recv() {
             if let Ok(event) = res {
-                if event.paths.iter().any(|p| p == &path || (p.parent() == path.parent() && p.file_name() == path.file_name())) {
+                if event.paths.iter().any(|p| {
+                    p == &path || (p.parent() == path.parent() && p.file_name() == path.file_name())
+                }) {
                     changed = true;
                 }
             }
@@ -205,7 +240,11 @@ impl<T> ConfigWatcher<T>
 where
     T: for<'de> serde::Deserialize<'de> + Send + Sync + 'static + std::fmt::Debug + std::any::Any,
 {
-    pub fn new(path: std::path::PathBuf, store: SharedConfig<T>, token: tokio_util::sync::CancellationToken) -> Self {
+    pub fn new(
+        path: std::path::PathBuf,
+        store: SharedConfig<T>,
+        token: tokio_util::sync::CancellationToken,
+    ) -> Self {
         Self { path, store, token }
     }
     pub async fn run(self) {
@@ -216,8 +255,11 @@ where
     }
 }
 
-pub async fn watch_config<T>(path: std::path::PathBuf, store: SharedConfig<T>, token: tokio_util::sync::CancellationToken)
-where
+pub async fn watch_config<T>(
+    path: std::path::PathBuf,
+    store: SharedConfig<T>,
+    token: tokio_util::sync::CancellationToken,
+) where
     T: for<'de> serde::Deserialize<'de> + Send + Sync + 'static + std::fmt::Debug + std::any::Any,
 {
     watch_config_file::<T>(path, store, token).await;

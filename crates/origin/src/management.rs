@@ -2,18 +2,18 @@
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
-use axum::Extension;
 use axum::http::{HeaderMap, StatusCode};
-use subtle::ConstantTimeEq;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::{Json, Router};
+use axum::Extension;
 use axum::ServiceExt;
+use axum::{Json, Router};
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde::Deserialize;
 use serde_json::json;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
@@ -55,9 +55,8 @@ async fn serve_management_inner(
     shutdown: Option<tokio_util::sync::CancellationToken>,
 ) -> anyhow::Result<()> {
     let hostname = if config.label.is_empty() {
-        std::env::var("HOSTNAME").unwrap_or_else(|_| {
-            hostname::get().unwrap_or_else(|| "unknown".to_string())
-        })
+        std::env::var("HOSTNAME")
+            .unwrap_or_else(|_| hostname::get().unwrap_or_else(|| "unknown".to_string()))
     } else {
         format!("custom:{}", config.label)
     };
@@ -74,7 +73,10 @@ async fn serve_management_inner(
     let cached_ip = tokio::task::spawn_blocking({
         let sip = config.service_ip.clone();
         move || private_ip(&sip)
-    }).await.ok().flatten();
+    })
+    .await
+    .ok()
+    .flatten();
     let state = Arc::new(ManagementState {
         connector_id: config.connector_id,
         hostname,
@@ -173,7 +175,10 @@ async fn metrics_handler(
     if !authorized(&state, &headers, &q.access_token, &q.token) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let h = state.metrics_handle.clone().or_else(tunneld_core::metrics::get_prometheus);
+    let h = state
+        .metrics_handle
+        .clone()
+        .or_else(tunneld_core::metrics::get_prometheus);
     if let Some(h) = h {
         (StatusCode::OK, h.render()).into_response()
     } else {
@@ -196,7 +201,9 @@ async fn logs_ws(
 async fn handle_logs_socket(mut socket: WebSocket) {
     let _ = socket
         .send(Message::Text(
-            json!({"type":"logs","message":"management log stream started"}).to_string().into(),
+            json!({"type":"logs","message":"management log stream started"})
+                .to_string()
+                .into(),
         ))
         .await;
     let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));

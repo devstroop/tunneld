@@ -1,18 +1,23 @@
 use crate::ingress::SharedIngress;
-use std::sync::Arc;
-use std::sync::OnceLock;
 use bytes::Bytes;
 use futures::{SinkExt, StreamExt};
-use http_body_util::Full;
 use http_body_util::BodyExt;
+use http_body_util::Full;
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
+use std::sync::Arc;
+use std::sync::OnceLock;
 use tokio_util::codec::Framed;
-use tunneld_proto::{self, Envelope, MessageKind, HttpRequestHead, HttpResponseHead, BodyChunk, BodyEnd};
-use tunneld_proto::framing::FrameCodec;
 use tunneld_core::transport::TunnelTransport;
+use tunneld_proto::framing::FrameCodec;
+use tunneld_proto::{
+    self, BodyChunk, BodyEnd, Envelope, HttpRequestHead, HttpResponseHead, MessageKind,
+};
 
-pub async fn handle_data_stream(stream: Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>, ingress: SharedIngress) {
+pub async fn handle_data_stream(
+    stream: Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>,
+    ingress: SharedIngress,
+) {
     let mut framed = Framed::new(stream, FrameCodec::new());
     // read request head
     let head: HttpRequestHead = match framed.next().await {
@@ -49,29 +54,46 @@ pub async fn handle_data_stream(stream: Box<dyn tunneld_core::transport::AsyncRe
         let mut body_complete = false;
         let mut body_failed = false;
         loop {
-            let frame = match tokio::time::timeout(std::time::Duration::from_secs(30), framed.next()).await {
-                Ok(v) => v,
-                Err(_) => { body_timed_out = true; break; }
-            };
+            let frame =
+                match tokio::time::timeout(std::time::Duration::from_secs(30), framed.next()).await
+                {
+                    Ok(v) => v,
+                    Err(_) => {
+                        body_timed_out = true;
+                        break;
+                    }
+                };
             match frame {
                 Some(Ok(b)) => {
                     let env: Envelope = match tunneld_proto::decode(&b) {
                         Ok(e) => e,
-                        Err(_) => { body_failed = true; break; }
+                        Err(_) => {
+                            body_failed = true;
+                            break;
+                        }
                     };
                     match env.kind {
                         MessageKind::BodyChunk => {
                             let c: BodyChunk = match tunneld_proto::decode(&env.payload) {
                                 Ok(x) => x,
-                                Err(_) => { body_failed = true; break; }
+                                Err(_) => {
+                                    body_failed = true;
+                                    break;
+                                }
                             };
                             req_body.extend(c.bytes);
                         }
-                        MessageKind::BodyEnd => { body_complete = true; break; }
+                        MessageKind::BodyEnd => {
+                            body_complete = true;
+                            break;
+                        }
                         _ => {}
                     }
                 }
-                Some(Err(_)) | None => { body_failed = true; break; }
+                Some(Err(_)) | None => {
+                    body_failed = true;
+                    break;
+                }
             }
         }
         if body_timed_out {
@@ -143,10 +165,20 @@ pub async fn handle_data_stream(stream: Box<dyn tunneld_core::transport::AsyncRe
         Some(r) => r,
         None => {
             // send 404
-            let resp_head = HttpResponseHead { status: 404, headers: vec![], has_body: true };
-            if send_head(&mut framed, resp_head).await.is_err() { return; }
-            let chunk = BodyChunk { bytes: b"no ingress rule".to_vec() };
-            if send_chunk(&mut framed, chunk).await.is_err() { return; }
+            let resp_head = HttpResponseHead {
+                status: 404,
+                headers: vec![],
+                has_body: true,
+            };
+            if send_head(&mut framed, resp_head).await.is_err() {
+                return;
+            }
+            let chunk = BodyChunk {
+                bytes: b"no ingress rule".to_vec(),
+            };
+            if send_chunk(&mut framed, chunk).await.is_err() {
+                return;
+            }
             let _ = send_end(&mut framed).await;
             return;
         }
@@ -155,18 +187,34 @@ pub async fn handle_data_stream(stream: Box<dyn tunneld_core::transport::AsyncRe
     // Only plain HTTP upstreams are supported by the shared client.
     if rule.service_url.starts_with("https://") {
         tracing::warn!("https upstreams are not supported by the shared HTTP client");
-        let resp_head = HttpResponseHead { status: 502, headers: vec![], has_body: true };
-        if send_head(&mut framed, resp_head).await.is_err() { return; }
-        let chunk = BodyChunk { bytes: b"https upstream not supported".to_vec() };
-        if send_chunk(&mut framed, chunk).await.is_err() { return; }
+        let resp_head = HttpResponseHead {
+            status: 502,
+            headers: vec![],
+            has_body: true,
+        };
+        if send_head(&mut framed, resp_head).await.is_err() {
+            return;
+        }
+        let chunk = BodyChunk {
+            bytes: b"https upstream not supported".to_vec(),
+        };
+        if send_chunk(&mut framed, chunk).await.is_err() {
+            return;
+        }
         let _ = send_end(&mut framed).await;
         return;
     }
     // forward to local service (shared client for connection pooling)
     let client = shared_http_client();
-    let fwd_path = if full_path == "*" { "/".to_string() } else { full_path.clone() };
+    let fwd_path = if full_path == "*" {
+        "/".to_string()
+    } else {
+        full_path.clone()
+    };
     let url = format!("{}{}", rule.service_url.trim_end_matches('/'), fwd_path);
-    let mut builder = hyper::Request::builder().method(head.method.as_str()).uri(&url);
+    let mut builder = hyper::Request::builder()
+        .method(head.method.as_str())
+        .uri(&url);
     for (k, v) in &head.headers {
         if let Ok(name) = hyper::header::HeaderName::from_bytes(k.as_bytes()) {
             if let Ok(val) = hyper::header::HeaderValue::from_bytes(v) {
@@ -178,9 +226,25 @@ pub async fn handle_data_stream(stream: Box<dyn tunneld_core::transport::AsyncRe
         Ok(r) => r,
         Err(e) => {
             tracing::error!(%e, "build upstream request");
-            let resp_head = HttpResponseHead { status: 502, headers: vec![], has_body: true };
-            if send_head(&mut framed, resp_head).await.is_err() { return; }
-            if send_chunk(&mut framed, BodyChunk { bytes: e.to_string().into_bytes() }).await.is_err() { return; }
+            let resp_head = HttpResponseHead {
+                status: 502,
+                headers: vec![],
+                has_body: true,
+            };
+            if send_head(&mut framed, resp_head).await.is_err() {
+                return;
+            }
+            if send_chunk(
+                &mut framed,
+                BodyChunk {
+                    bytes: e.to_string().into_bytes(),
+                },
+            )
+            .await
+            .is_err()
+            {
+                return;
+            }
             let _ = send_end(&mut framed).await;
             return;
         }
@@ -188,54 +252,137 @@ pub async fn handle_data_stream(stream: Box<dyn tunneld_core::transport::AsyncRe
     match tokio::time::timeout(std::time::Duration::from_secs(30), client.request(req)).await {
         Ok(Ok(resp)) => {
             let status = resp.status().as_u16();
-            let resp_headers: Vec<(String, Vec<u8>)> = resp.headers().iter()
-                .map(|(k,v)| (k.to_string(), v.as_bytes().to_vec())).collect();
+            let resp_headers: Vec<(String, Vec<u8>)> = resp
+                .headers()
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.as_bytes().to_vec()))
+                .collect();
             let (_parts, body) = resp.into_parts();
-            let collected = match tokio::time::timeout(std::time::Duration::from_secs(30), body.collect()).await {
+            let collected = match tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                body.collect(),
+            )
+            .await
+            {
                 Ok(Ok(c)) => c.to_bytes(),
                 Ok(Err(e)) => {
                     tracing::error!(%e, "collect upstream response body");
-                    let resp_head = HttpResponseHead { status: 502, headers: vec![], has_body: true };
-                    if send_head(&mut framed, resp_head).await.is_err() { return; }
-                    if send_chunk(&mut framed, BodyChunk { bytes: e.to_string().into_bytes() }).await.is_err() { return; }
+                    let resp_head = HttpResponseHead {
+                        status: 502,
+                        headers: vec![],
+                        has_body: true,
+                    };
+                    if send_head(&mut framed, resp_head).await.is_err() {
+                        return;
+                    }
+                    if send_chunk(
+                        &mut framed,
+                        BodyChunk {
+                            bytes: e.to_string().into_bytes(),
+                        },
+                    )
+                    .await
+                    .is_err()
+                    {
+                        return;
+                    }
                     let _ = send_end(&mut framed).await;
                     return;
                 }
                 Err(_) => {
                     tracing::warn!("upstream response body collection timeout");
-                    let resp_head = HttpResponseHead { status: 504, headers: vec![], has_body: true };
-                    if send_head(&mut framed, resp_head).await.is_err() { return; }
-                    let _ = send_chunk(&mut framed, BodyChunk { bytes: b"upstream timeout".to_vec() }).await;
+                    let resp_head = HttpResponseHead {
+                        status: 504,
+                        headers: vec![],
+                        has_body: true,
+                    };
+                    if send_head(&mut framed, resp_head).await.is_err() {
+                        return;
+                    }
+                    let _ = send_chunk(
+                        &mut framed,
+                        BodyChunk {
+                            bytes: b"upstream timeout".to_vec(),
+                        },
+                    )
+                    .await;
                     let _ = send_end(&mut framed).await;
                     return;
                 }
             };
             let has_body = !(status == 204 || status == 304 || (100..=199).contains(&status));
-            let resp_head = HttpResponseHead { status, headers: resp_headers, has_body };
-            if send_head(&mut framed, resp_head).await.is_err() { return; }
+            let resp_head = HttpResponseHead {
+                status,
+                headers: resp_headers,
+                has_body,
+            };
+            if send_head(&mut framed, resp_head).await.is_err() {
+                return;
+            }
             if has_body {
-                if send_chunk(&mut framed, BodyChunk { bytes: collected.to_vec() }).await.is_err() { return; }
+                if send_chunk(
+                    &mut framed,
+                    BodyChunk {
+                        bytes: collected.to_vec(),
+                    },
+                )
+                .await
+                .is_err()
+                {
+                    return;
+                }
             }
             let _ = send_end(&mut framed).await;
         }
         Ok(Err(e)) => {
-            let resp_head = HttpResponseHead { status: 502, headers: vec![], has_body: true };
-            if send_head(&mut framed, resp_head).await.is_err() { return; }
-            if send_chunk(&mut framed, BodyChunk { bytes: e.to_string().into_bytes() }).await.is_err() { return; }
+            let resp_head = HttpResponseHead {
+                status: 502,
+                headers: vec![],
+                has_body: true,
+            };
+            if send_head(&mut framed, resp_head).await.is_err() {
+                return;
+            }
+            if send_chunk(
+                &mut framed,
+                BodyChunk {
+                    bytes: e.to_string().into_bytes(),
+                },
+            )
+            .await
+            .is_err()
+            {
+                return;
+            }
             let _ = send_end(&mut framed).await;
         }
         Err(_) => {
             tracing::warn!("upstream request timeout");
-            let resp_head = HttpResponseHead { status: 504, headers: vec![], has_body: true };
-            if send_head(&mut framed, resp_head).await.is_err() { return; }
-            let _ = send_chunk(&mut framed, BodyChunk { bytes: b"upstream timeout".to_vec() }).await;
+            let resp_head = HttpResponseHead {
+                status: 504,
+                headers: vec![],
+                has_body: true,
+            };
+            if send_head(&mut framed, resp_head).await.is_err() {
+                return;
+            }
+            let _ = send_chunk(
+                &mut framed,
+                BodyChunk {
+                    bytes: b"upstream timeout".to_vec(),
+                },
+            )
+            .await;
             let _ = send_end(&mut framed).await;
         }
     }
 }
 
 async fn send_head(
-    framed: &mut Framed<Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>, FrameCodec>,
+    framed: &mut Framed<
+        Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>,
+        FrameCodec,
+    >,
     head: HttpResponseHead,
 ) -> Result<(), tunneld_proto::ProtoError> {
     let payload = tunneld_proto::encode(&head)?;
@@ -245,7 +392,10 @@ async fn send_head(
     Ok(())
 }
 async fn send_chunk(
-    framed: &mut Framed<Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>, FrameCodec>,
+    framed: &mut Framed<
+        Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>,
+        FrameCodec,
+    >,
     chunk: BodyChunk,
 ) -> Result<(), tunneld_proto::ProtoError> {
     let payload = tunneld_proto::encode(&chunk)?;
@@ -255,7 +405,10 @@ async fn send_chunk(
     Ok(())
 }
 async fn send_end(
-    framed: &mut Framed<Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>, FrameCodec>,
+    framed: &mut Framed<
+        Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>,
+        FrameCodec,
+    >,
 ) -> Result<(), tunneld_proto::ProtoError> {
     let payload = tunneld_proto::encode(&BodyEnd { trailers: vec![] })?;
     let env = Envelope::new(MessageKind::BodyEnd, payload);
@@ -272,9 +425,9 @@ pub async fn run_origin(
     ingress: SharedIngress,
     account_tag: String,
 ) {
-    use tunneld_core::tls::dev_client_config;
     use quinn::crypto::rustls::QuicClientConfig;
     use std::time::Duration;
+    use tunneld_core::tls::dev_client_config;
 
     let mut backoff = Duration::from_secs(1);
     loop {
@@ -417,26 +570,41 @@ pub async fn run_origin(
     }
 }
 
-static HTTP_CLIENT: OnceLock<Arc<Client<hyper_util::client::legacy::connect::HttpConnector, Full<Bytes>>>> = OnceLock::new();
+static HTTP_CLIENT: OnceLock<
+    Arc<Client<hyper_util::client::legacy::connect::HttpConnector, Full<Bytes>>>,
+> = OnceLock::new();
 
-fn shared_http_client() -> Arc<Client<hyper_util::client::legacy::connect::HttpConnector, Full<Bytes>>> {
+fn shared_http_client(
+) -> Arc<Client<hyper_util::client::legacy::connect::HttpConnector, Full<Bytes>>> {
     HTTP_CLIENT
         .get_or_init(|| Arc::new(Client::builder(TokioExecutor::new()).build_http()))
         .clone()
 }
 
 async fn send_simple_error(
-    framed: &mut Framed<Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>, FrameCodec>,
+    framed: &mut Framed<
+        Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>,
+        FrameCodec,
+    >,
     status: u16,
     msg: &'static [u8],
 ) {
-    let resp_head = HttpResponseHead { status, headers: vec![], has_body: !msg.is_empty() };
+    let resp_head = HttpResponseHead {
+        status,
+        headers: vec![],
+        has_body: !msg.is_empty(),
+    };
     if send_head(framed, resp_head).await.is_err() {
         return;
     }
     if !msg.is_empty() {
-        let _ = send_chunk(framed, BodyChunk { bytes: msg.to_vec() }).await;
+        let _ = send_chunk(
+            framed,
+            BodyChunk {
+                bytes: msg.to_vec(),
+            },
+        )
+        .await;
     }
     let _ = send_end(framed).await;
 }
-

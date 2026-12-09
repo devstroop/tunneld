@@ -1,7 +1,7 @@
-pub mod registry;
-pub mod server;
-pub mod router;
 pub mod eyeball;
+pub mod registry;
+pub mod router;
+pub mod server;
 pub mod tcp_relay;
 
 pub use registry::*;
@@ -9,7 +9,9 @@ pub use server::*;
 pub use tcp_relay::spawn_relay;
 pub use tcp_relay::RelayHandle;
 
-pub fn crate_name() -> &'static str { "relay" }
+pub fn crate_name() -> &'static str {
+    "relay"
+}
 
 pub type Registry = crate::registry::RelayRegistry;
 pub type ConnectionRegistry = crate::registry::RelayRegistry;
@@ -28,8 +30,8 @@ use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
 use tunneld_core::tls::dev_server_config;
 use tunneld_proto::{
-    self, decode_datagram, encode, encode_datagram, Envelope, MessageKind, ClientOpen, ClientOpenAck,
-    RegisterConnection, RegisterConnectionResponse, RegisterDatagramSession,
+    self, decode_datagram, encode, encode_datagram, ClientOpen, ClientOpenAck, Envelope,
+    MessageKind, RegisterConnection, RegisterConnectionResponse, RegisterDatagramSession,
     RegisterDatagramSessionResponse, UnregisterDatagramSession,
 };
 
@@ -83,7 +85,9 @@ impl Default for SessionTable {
     }
 }
 
-fn _install_crypto() { let _ = rustls::crypto::ring::default_provider().install_default(); }
+fn _install_crypto() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
 
 pub async fn run(listen: SocketAddr) -> Result<()> {
     _install_crypto();
@@ -197,12 +201,14 @@ async fn handle_quic_conn(
                             remotely_managed: false,
                             sync_config: true,
                         };
-                        let Ok(payload) = encode(&resp) else { continue; };
-                        let resp_env = Envelope::new(
-                            MessageKind::RegisterConnectionResponse,
-                            payload,
-                        );
-                        let Ok(bytes) = encode(&resp_env) else { continue; };
+                        let Ok(payload) = encode(&resp) else {
+                            continue;
+                        };
+                        let resp_env =
+                            Envelope::new(MessageKind::RegisterConnectionResponse, payload);
+                        let Ok(bytes) = encode(&resp_env) else {
+                            continue;
+                        };
                         if write_frame(&mut send, &bytes).await.is_err() {
                             continue;
                         }
@@ -246,7 +252,11 @@ async fn handle_quic_conn(
                         let cid = client_counter.fetch_add(1, Ordering::Relaxed);
                         client_ids.push(cid);
                         let target = co.target.clone();
-                        let resolved = match tokio::task::spawn_blocking(move || resolve_target(&target)).await {
+                        let resolved = match tokio::task::spawn_blocking(move || {
+                            resolve_target(&target)
+                        })
+                        .await
+                        {
                             Ok(r) => r,
                             Err(e) => {
                                 warn!(%e, "resolve_target task failed");
@@ -258,9 +268,13 @@ async fn handle_quic_conn(
                             ok: true,
                             error: None,
                         };
-                        let Ok(payload) = encode(&ack) else { continue; };
+                        let Ok(payload) = encode(&ack) else {
+                            continue;
+                        };
                         let ack_env = Envelope::new(MessageKind::ClientOpenAck, payload);
-                        let Ok(bytes) = encode(&ack_env) else { continue; };
+                        let Ok(bytes) = encode(&ack_env) else {
+                            continue;
+                        };
                         if write_frame(&mut send, &bytes).await.is_err() {
                             continue;
                         }
@@ -393,8 +407,9 @@ async fn client_recv_loop_quic(
                                             {
                                                 if let Ok(resp) = tunneld_proto::decode::<
                                                     RegisterDatagramSessionResponse,
-                                                >(&resp_env.payload)
-                                                {
+                                                >(
+                                                    &resp_env.payload
+                                                ) {
                                                     registered = resp.ok;
                                                 }
                                             }
@@ -409,7 +424,9 @@ async fn client_recv_loop_quic(
                         let mut table = sessions.lock().await;
                         match table.client_sessions.get(&(cid, client_sid)).copied() {
                             Some(None) => {
-                                table.client_sessions.insert((cid, client_sid), Some(new_rsid));
+                                table
+                                    .client_sessions
+                                    .insert((cid, client_sid), Some(new_rsid));
                                 table.sessions.insert(
                                     new_rsid,
                                     SessionEntry {
@@ -432,7 +449,10 @@ async fn client_recv_loop_quic(
                                                     message: "registration race".into(),
                                                 };
                                                 if let Ok(payload) = encode(&req) {
-                                                    let env = Envelope::new(MessageKind::UnregisterDatagramSession, payload);
+                                                    let env = Envelope::new(
+                                                        MessageKind::UnregisterDatagramSession,
+                                                        payload,
+                                                    );
                                                     if let Ok(bytes) = encode(&env) {
                                                         let _ = write_frame(&mut s, &bytes).await;
                                                         let _ = read_frame(&mut r).await;
@@ -445,7 +465,9 @@ async fn client_recv_loop_quic(
                                 relay_sid = Some(rsid);
                             }
                             None => {
-                                table.client_sessions.insert((cid, client_sid), Some(new_rsid));
+                                table
+                                    .client_sessions
+                                    .insert((cid, client_sid), Some(new_rsid));
                                 table.sessions.insert(
                                     new_rsid,
                                     SessionEntry {
@@ -457,8 +479,15 @@ async fn client_recv_loop_quic(
                             }
                         }
                     } else {
-                        sessions.lock().await.client_sessions.remove(&(cid, client_sid));
-                        warn!(session_id = client_sid, "datagram session registration failed");
+                        sessions
+                            .lock()
+                            .await
+                            .client_sessions
+                            .remove(&(cid, client_sid));
+                        warn!(
+                            session_id = client_sid,
+                            "datagram session registration failed"
+                        );
                     }
                 }
                 if let Some(rsid) = relay_sid {
@@ -479,7 +508,6 @@ async fn client_recv_loop_quic(
         }
     }
 }
-
 
 async fn handle_ws_conn(
     stream: tokio::net::TcpStream,
@@ -504,15 +532,19 @@ async fn handle_ws_conn(
             if env.kind == MessageKind::ClientOpen {
                 if let Ok(co) = tunneld_proto::decode::<ClientOpen>(&env.payload) {
                     let t = co.target.clone();
-                    let resolved = match tokio::task::spawn_blocking(move || resolve_target(&t)).await {
-                        Ok(r) => r,
-                        Err(e) => {
-                            warn!(%e, "resolve_target task failed");
-                            (IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 80)
-                        }
-                    };
+                    let resolved =
+                        match tokio::task::spawn_blocking(move || resolve_target(&t)).await {
+                            Ok(r) => r,
+                            Err(e) => {
+                                warn!(%e, "resolve_target task failed");
+                                (IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 80)
+                            }
+                        };
                     client_targets.lock().await.insert(cid, resolved);
-                    let ack = ClientOpenAck { ok: true, error: None };
+                    let ack = ClientOpenAck {
+                        ok: true,
+                        error: None,
+                    };
                     if let Ok(payload) = encode(&ack) {
                         let ack_env = Envelope::new(MessageKind::ClientOpenAck, payload);
                         if let Ok(bytes) = encode(&ack_env) {
@@ -590,8 +622,9 @@ async fn handle_ws_conn(
                                             {
                                                 if let Ok(resp) = tunneld_proto::decode::<
                                                     RegisterDatagramSessionResponse,
-                                                >(&resp_env.payload)
-                                                {
+                                                >(
+                                                    &resp_env.payload
+                                                ) {
                                                     registered = resp.ok;
                                                 }
                                             }
@@ -606,7 +639,9 @@ async fn handle_ws_conn(
                         let mut table = sessions.lock().await;
                         match table.client_sessions.get(&(cid, client_sid)).copied() {
                             Some(None) => {
-                                table.client_sessions.insert((cid, client_sid), Some(new_rsid));
+                                table
+                                    .client_sessions
+                                    .insert((cid, client_sid), Some(new_rsid));
                                 table.sessions.insert(
                                     new_rsid,
                                     SessionEntry {
@@ -629,7 +664,10 @@ async fn handle_ws_conn(
                                                     message: "registration race".into(),
                                                 };
                                                 if let Ok(payload) = encode(&req) {
-                                                    let env = Envelope::new(MessageKind::UnregisterDatagramSession, payload);
+                                                    let env = Envelope::new(
+                                                        MessageKind::UnregisterDatagramSession,
+                                                        payload,
+                                                    );
                                                     if let Ok(bytes) = encode(&env) {
                                                         let _ = write_frame(&mut s, &bytes).await;
                                                         let _ = read_frame(&mut r).await;
@@ -642,7 +680,9 @@ async fn handle_ws_conn(
                                 relay_sid = Some(rsid);
                             }
                             None => {
-                                table.client_sessions.insert((cid, client_sid), Some(new_rsid));
+                                table
+                                    .client_sessions
+                                    .insert((cid, client_sid), Some(new_rsid));
                                 table.sessions.insert(
                                     new_rsid,
                                     SessionEntry {
@@ -654,8 +694,15 @@ async fn handle_ws_conn(
                             }
                         }
                     } else {
-                        sessions.lock().await.client_sessions.remove(&(cid, client_sid));
-                        warn!(session_id = client_sid, "datagram session registration failed");
+                        sessions
+                            .lock()
+                            .await
+                            .client_sessions
+                            .remove(&(cid, client_sid));
+                        warn!(
+                            session_id = client_sid,
+                            "datagram session registration failed"
+                        );
                     }
                 }
                 if let Some(rsid) = relay_sid {
@@ -755,16 +802,14 @@ fn resolve_target(target: &str) -> (IpAddr, u16) {
             if let Ok(ip) = host.parse::<IpAddr>() {
                 return (ip, port);
             }
-            let ip = host
-                .parse::<IpAddr>()
-                .unwrap_or_else(|_| {
-                    (host, port)
-                        .to_socket_addrs()
-                        .ok()
-                        .and_then(|mut it| it.next())
-                        .map(|a| a.ip())
-                        .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
-                });
+            let ip = host.parse::<IpAddr>().unwrap_or_else(|_| {
+                (host, port)
+                    .to_socket_addrs()
+                    .ok()
+                    .and_then(|mut it| it.next())
+                    .map(|a| a.ip())
+                    .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
+            });
             return (ip, port);
         }
     }

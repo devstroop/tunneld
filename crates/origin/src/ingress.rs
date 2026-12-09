@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub struct IngressRule {
-    pub hostname: String, // exact, wildcard "*" or "*.example.com"
-    pub path: String,     // path prefix or "*" catch-all
+    pub hostname: String,    // exact, wildcard "*" or "*.example.com"
+    pub path: String,        // path prefix or "*" catch-all
     pub service_url: String, // e.g. http://127.0.0.1:8080
 }
 
@@ -18,10 +18,24 @@ impl IngressTable {
         let host = tunneld_core::strip_port(host).to_ascii_lowercase();
         let mut best: Option<(usize, usize, IngressRule)> = None; // (host specificity, path len, rule)
         for r in &self.rules {
-            if !host_matches(&r.hostname, &host) { continue; }
-            if !path_matches(&r.path, path) { continue; }
-            let host_spec = if r.hostname == "*" { 0 } else if r.hostname.starts_with("*.") { 1 } else { 2 };
-            let path_len = if r.path.ends_with('*') { r.path.len().saturating_sub(1) } else { r.path.len() };
+            if !host_matches(&r.hostname, &host) {
+                continue;
+            }
+            if !path_matches(&r.path, path) {
+                continue;
+            }
+            let host_spec = if r.hostname == "*" {
+                0
+            } else if r.hostname.starts_with("*.") {
+                1
+            } else {
+                2
+            };
+            let path_len = if r.path.ends_with('*') {
+                r.path.len().saturating_sub(1)
+            } else {
+                r.path.len()
+            };
             let candidate = (host_spec, path_len, r.clone());
             match &best {
                 Some((hs, pl, _)) => {
@@ -103,7 +117,7 @@ fn path_matches(pattern: &str, path: &str) -> bool {
         return path == "/" || path.is_empty();
     }
     if pattern.ends_with('*') {
-        let prefix = &pattern[..pattern.len()-1];
+        let prefix = &pattern[..pattern.len() - 1];
         return path.starts_with(prefix);
     }
     // prefix match with a path boundary so `/api` does not match `/apiv2`.
@@ -116,5 +130,3 @@ fn path_matches(pattern: &str, path: &str) -> bool {
         path.starts_with(&format!("{}/", pattern))
     }
 }
-
-

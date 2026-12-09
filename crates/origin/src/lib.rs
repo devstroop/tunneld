@@ -1,16 +1,18 @@
 pub mod connection;
-pub mod supervisor;
 pub mod ingress;
-pub mod proxy;
 pub mod origin_agent;
+pub mod proxy;
+pub mod supervisor;
 
-pub use supervisor::*;
 pub use connection::OriginConnection;
 pub use ingress::{IngressRule, IngressTable, SharedIngress};
-pub use proxy::{handle_data_stream, run_origin};
 pub use origin_agent::OriginAgent;
+pub use proxy::{handle_data_stream, run_origin};
+pub use supervisor::*;
 
-pub fn crate_name() -> &'static str { "origin" }
+pub fn crate_name() -> &'static str {
+    "origin"
+}
 
 use anyhow::Result;
 use bytes::Bytes;
@@ -24,13 +26,15 @@ use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 use tunneld_core::tls::dev_client_config;
 use tunneld_proto::{
-    self, decode_datagram, encode, encode_datagram, Envelope, MessageKind,
+    self, decode_datagram, encode, encode_datagram, ConnectionOptions, Envelope, MessageKind,
     RegisterConnection, RegisterConnectionResponse, RegisterDatagramSession,
-    RegisterDatagramSessionResponse, TunnelAuth, ConnectionOptions, UnregisterDatagramSession,
+    RegisterDatagramSessionResponse, TunnelAuth, UnregisterDatagramSession,
     UnregisterDatagramSessionResponse,
 };
 
-fn _install_crypto() { let _ = rustls::crypto::ring::default_provider().install_default(); }
+fn _install_crypto() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
 
 pub async fn run(relay: SocketAddr) -> Result<()> {
     _install_crypto();
@@ -58,9 +62,12 @@ pub async fn run(relay: SocketAddr) -> Result<()> {
         }
         info!("origin registered with relay");
 
-        let sessions: Arc<Mutex<HashMap<u64, Arc<UdpSocket>>>> = Arc::new(Mutex::new(HashMap::new()));
-        let tasks: Arc<Mutex<HashMap<u64, tokio::task::JoinHandle<()>>>> = Arc::new(Mutex::new(HashMap::new()));
-        let control_handles: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
+        let sessions: Arc<Mutex<HashMap<u64, Arc<UdpSocket>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let tasks: Arc<Mutex<HashMap<u64, tokio::task::JoinHandle<()>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let control_handles: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>> =
+            Arc::new(Mutex::new(Vec::new()));
         let conn_for_dg = conn.clone();
         let sessions_for_dg = sessions.clone();
         let dg_handle = tokio::spawn(async move {
@@ -97,7 +104,8 @@ pub async fn run(relay: SocketAddr) -> Result<()> {
                         let conn = conn_for_ctl.clone();
                         let control_handles = control_handles_for_ctl.clone();
                         let h = tokio::spawn(async move {
-                            handle_control_stream(&mut send, &mut recv, &sessions, &tasks, &conn).await;
+                            handle_control_stream(&mut send, &mut recv, &sessions, &tasks, &conn)
+                                .await;
                         });
                         control_handles.lock().await.push(h);
                     }
@@ -131,7 +139,6 @@ pub async fn run(relay: SocketAddr) -> Result<()> {
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     }
 }
-
 
 async fn connect(relay: SocketAddr) -> Result<Connection> {
     use quinn::crypto::rustls::QuicClientConfig;
@@ -199,12 +206,13 @@ async fn handle_control_stream(
                     ok,
                     error: if ok { None } else { Some("failed".into()) },
                 };
-                let Ok(payload) = encode(&resp) else { break; };
-                let resp_env = Envelope::new(
-                    MessageKind::RegisterDatagramSessionResponse,
-                    payload,
-                );
-                let Ok(bytes) = encode(&resp_env) else { break; };
+                let Ok(payload) = encode(&resp) else {
+                    break;
+                };
+                let resp_env = Envelope::new(MessageKind::RegisterDatagramSessionResponse, payload);
+                let Ok(bytes) = encode(&resp_env) else {
+                    break;
+                };
                 if write_frame(send, &bytes).await.is_err() {
                     break;
                 }
@@ -222,12 +230,14 @@ async fn handle_control_stream(
                     ok: true,
                     error: None,
                 };
-                let Ok(payload) = encode(&resp) else { break; };
-                let resp_env = Envelope::new(
-                    MessageKind::UnregisterDatagramSessionResponse,
-                    payload,
-                );
-                let Ok(bytes) = encode(&resp_env) else { break; };
+                let Ok(payload) = encode(&resp) else {
+                    break;
+                };
+                let resp_env =
+                    Envelope::new(MessageKind::UnregisterDatagramSessionResponse, payload);
+                let Ok(bytes) = encode(&resp_env) else {
+                    break;
+                };
                 if write_frame(send, &bytes).await.is_err() {
                     break;
                 }
@@ -293,7 +303,11 @@ async fn register_session(
         // remove stale entry on socket failure
         let removed = {
             let mut map = sessions_task.lock().await;
-            if map.get(&sid).map(|s| Arc::ptr_eq(s, &sock_clone)).unwrap_or(false) {
+            if map
+                .get(&sid)
+                .map(|s| Arc::ptr_eq(s, &sock_clone))
+                .unwrap_or(false)
+            {
                 map.remove(&sid);
                 true
             } else {
@@ -318,7 +332,11 @@ async fn read_frame(recv: &mut quinn::RecvStream) -> anyhow::Result<Vec<u8>> {
     recv.read_exact(&mut lenbuf).await?;
     let len = u32::from_be_bytes(lenbuf) as usize;
     if len > MAX_FRAME_SIZE {
-        return Err(anyhow::anyhow!("frame too large: {} > {}", len, MAX_FRAME_SIZE));
+        return Err(anyhow::anyhow!(
+            "frame too large: {} > {}",
+            len,
+            MAX_FRAME_SIZE
+        ));
     }
     let mut buf = vec![0u8; len];
     recv.read_exact(&mut buf).await?;

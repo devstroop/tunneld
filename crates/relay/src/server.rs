@@ -2,7 +2,10 @@ use crate::registry::{ActiveConn, RelayRegistry};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tunneld_proto::{self, Envelope, MessageKind, RegisterConnection, RegisterConnectionResponse, UnregisterConnection, UpdateConfiguration, UpdateConfigurationResponse};
+use tunneld_proto::{
+    self, Envelope, MessageKind, RegisterConnection, RegisterConnectionResponse,
+    UnregisterConnection, UpdateConfiguration, UpdateConfigurationResponse,
+};
 
 pub struct RelayServer {
     pub listen: SocketAddr,
@@ -19,14 +22,19 @@ impl RelayServer {
 
     pub async fn run(&self) -> anyhow::Result<()> {
         let server_config = tunneld_core::tls::dev_server_config();
-        let quic_server_config = quinn::crypto::rustls::QuicServerConfig::try_from(server_config.as_ref().clone())?;
-        let server_config = quinn::ServerConfig::with_crypto(std::sync::Arc::new(quic_server_config));
+        let quic_server_config =
+            quinn::crypto::rustls::QuicServerConfig::try_from(server_config.as_ref().clone())?;
+        let server_config =
+            quinn::ServerConfig::with_crypto(std::sync::Arc::new(quic_server_config));
         let endpoint = quinn::Endpoint::server(server_config, self.listen)?;
         tracing::info!(%self.listen, "relay listening (QUIC)");
         while let Some(conn) = endpoint.accept().await {
             let conn = match conn.await {
                 Ok(c) => c,
-                Err(e) => { tracing::warn!(%e); continue; }
+                Err(e) => {
+                    tracing::warn!(%e);
+                    continue;
+                }
             };
             let registry = self.registry.clone();
             tokio::spawn(async move {
@@ -58,11 +66,17 @@ async fn write_frame(send: &mut quinn::SendStream, env: &Envelope) -> anyhow::Re
 async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<RelayRegistry>) {
     let (mut send, mut recv) = match conn.accept_bi().await {
         Ok(s) => s,
-        Err(e) => { tracing::warn!(%e, "accept_bi"); return; }
+        Err(e) => {
+            tracing::warn!(%e, "accept_bi");
+            return;
+        }
     };
     let env: Envelope = match read_frame(&mut recv).await {
         Ok(e) => e,
-        Err(e) => { tracing::warn!(%e, "read reg"); return; }
+        Err(e) => {
+            tracing::warn!(%e, "read reg");
+            return;
+        }
     };
     if env.kind != MessageKind::RegisterConnection {
         tracing::warn!("unexpected first message");
@@ -70,7 +84,10 @@ async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<RelayRegistry
     }
     let reg: RegisterConnection = match tunneld_proto::decode(&env.payload) {
         Ok(r) => r,
-        Err(e) => { tracing::warn!(%e, "decode reg"); return; }
+        Err(e) => {
+            tracing::warn!(%e, "decode reg");
+            return;
+        }
     };
     let uuid = reg.tunnel_id;
     // preserve the full derived tunnel id; do not overwrite bytes with conn_index
@@ -96,11 +113,16 @@ async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<RelayRegistry
             Ok((mut s, mut r)) => {
                 let env = match read_frame(&mut r).await {
                     Ok(e) => e,
-                    Err(_) => { let _ = s.finish(); continue; }
+                    Err(_) => {
+                        let _ = s.finish();
+                        continue;
+                    }
                 };
                 match env.kind {
                     MessageKind::UnregisterConnection => {
-                        let uuid = if let Ok(u) = tunneld_proto::decode::<UnregisterConnection>(&env.payload) {
+                        let uuid = if let Ok(u) =
+                            tunneld_proto::decode::<UnregisterConnection>(&env.payload)
+                        {
                             u.conn_uuid
                         } else {
                             uuid
@@ -127,9 +149,15 @@ async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<RelayRegistry
 }
 
 // push config helper
-pub async fn push_config(conn: &quinn::Connection, cfg: &UpdateConfiguration) -> anyhow::Result<UpdateConfigurationResponse> {
+pub async fn push_config(
+    conn: &quinn::Connection,
+    cfg: &UpdateConfiguration,
+) -> anyhow::Result<UpdateConfigurationResponse> {
     let (mut send, mut recv) = conn.open_bi().await?;
-    let env = Envelope::new(MessageKind::UpdateConfiguration, tunneld_proto::encode(cfg)?);
+    let env = Envelope::new(
+        MessageKind::UpdateConfiguration,
+        tunneld_proto::encode(cfg)?,
+    );
     write_frame(&mut send, &env).await?;
     // read response
     let resp_env = read_frame_quinn_recv(&mut recv).await?;
@@ -137,7 +165,10 @@ pub async fn push_config(conn: &quinn::Connection, cfg: &UpdateConfiguration) ->
         let r: UpdateConfigurationResponse = tunneld_proto::decode(&resp_env.payload)?;
         Ok(r)
     } else {
-        Ok(UpdateConfigurationResponse { latest_applied_version: 0, err: Some("unexpected".into()) })
+        Ok(UpdateConfigurationResponse {
+            latest_applied_version: 0,
+            err: Some("unexpected".into()),
+        })
     }
 }
 
@@ -147,9 +178,9 @@ async fn read_frame_quinn_recv(recv: &mut quinn::RecvStream) -> anyhow::Result<E
 
 // --- http-proxy relay (RelayConfig / run_relay / eyeball) ---
 
-use crate::registry::{RelayState, transport_from_conn};
-use quinn::crypto::rustls::QuicServerConfig;
+use crate::registry::{transport_from_conn, RelayState};
 use futures::{SinkExt, StreamExt};
+use quinn::crypto::rustls::QuicServerConfig;
 use tokio_util::codec::Framed;
 use tunneld_proto::framing::FrameCodec;
 
@@ -165,11 +196,17 @@ pub async fn run_relay(config: RelayConfig, state: Arc<RelayState>) -> anyhow::R
             *guard = Some(tunneld_core::auth::hash_secret(secret.as_bytes()));
         }
     }
-    tracing::info!(allowlist_size = state.hostname_to_tunnel.len(), "relay starting");
+    tracing::info!(
+        allowlist_size = state.hostname_to_tunnel.len(),
+        "relay starting"
+    );
     let state_quic = state.clone();
     let quic_handle = tokio::spawn(run_quic_listener(config.quic_listen, state_quic));
     let state_eye = state.clone();
-    let eyeball_handle = tokio::spawn(crate::eyeball::run_eyeball_listener(config.eyeball_listen, state_eye));
+    let eyeball_handle = tokio::spawn(crate::eyeball::run_eyeball_listener(
+        config.eyeball_listen,
+        state_eye,
+    ));
     let (qr, er) = tokio::join!(quic_handle, eyeball_handle);
     if let Err(e) = qr {
         tracing::error!(%e, "quic listener task panicked");
@@ -224,10 +261,15 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<RelayState
     let mut framed = Framed::new(stream, FrameCodec::new());
     // read one envelope
     let env: Envelope = match framed.next().await {
-        Some(Ok(b)) => match tunneld_proto::decode(&b) { Ok(e) => e, Err(_) => return },
+        Some(Ok(b)) => match tunneld_proto::decode(&b) {
+            Ok(e) => e,
+            Err(_) => return,
+        },
         _ => return,
     };
-    if env.kind != MessageKind::RegisterConnection { return; }
+    if env.kind != MessageKind::RegisterConnection {
+        return;
+    }
     let reg: RegisterConnection = match tunneld_proto::decode(&env.payload) {
         Ok(r) => r,
         Err(_) => return,
@@ -235,7 +277,10 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<RelayState
     // ownership: tunnel must be present in the configured allowlist.
     // An empty allowlist admits nothing (no implicit allow-all).
     let allowed = !state.hostname_to_tunnel.is_empty()
-        && state.hostname_to_tunnel.iter().any(|e| *e.value() == reg.tunnel_id);
+        && state
+            .hostname_to_tunnel
+            .iter()
+            .any(|e| *e.value() == reg.tunnel_id);
     if !allowed {
         tracing::warn!(tunnel_id = ?reg.tunnel_id, "origin registration rejected: not in allowlist");
         return;
@@ -279,7 +324,7 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<RelayState
     conn.closed().await;
     // Only evict if this connection is still the registered one, so a
     // re-registered tunnel is not dropped by stale cleanup.
-    state.connections.remove_if(&reg.tunnel_id, |_, v| {
-        std::sync::Arc::ptr_eq(v, &transport)
-    });
+    state
+        .connections
+        .remove_if(&reg.tunnel_id, |_, v| std::sync::Arc::ptr_eq(v, &transport));
 }

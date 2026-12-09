@@ -6,14 +6,17 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 
+use quinn::crypto::rustls::QuicServerConfig;
 use tracing_subscriber::EnvFilter;
+use tunneld_core::config::RelayConfig;
 use tunneld_core::tls::dev_server_config;
 use tunneld_core::transport::quic::QuinnBiStream;
 use tunneld_core::transport::yamux::YamuxTransport;
 use tunneld_core::TunnelTransport;
-use tunneld_core::config::RelayConfig;
-use quinn::crypto::rustls::QuicServerConfig;
-use tunneld_proto::{self, Envelope, MessageKind, RegisterConnection, RegisterConnectionResponse, ClientOpen, ClientOpenAck};
+use tunneld_proto::{
+    self, ClientOpen, ClientOpenAck, Envelope, MessageKind, RegisterConnection,
+    RegisterConnectionResponse,
+};
 use tunneld_relay::admin::{self as admin, AdminConfig, ConnectionInfo, Registry as AdminRegistry};
 use uuid::Uuid;
 
@@ -84,14 +87,23 @@ impl Registry {
         // watcher and to failure paths in the candidate loop.
         self.by_key
             .get(target)
-            .map(|entry| entry.iter().filter(|c| c.close_reason().is_none()).cloned().collect())
+            .map(|entry| {
+                entry
+                    .iter()
+                    .filter(|c| c.close_reason().is_none())
+                    .cloned()
+                    .collect()
+            })
             .unwrap_or_default()
     }
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().with_writer(std::io::stderr).with_env_filter(EnvFilter::from_default_env()).init();
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_env_filter(EnvFilter::from_default_env())
+        .init();
     let args = Args::parse();
 
     let cfg: Option<RelayConfig> = match &args.config {
@@ -144,10 +156,14 @@ async fn main() -> anyhow::Result<()> {
 
     let admin_addr: SocketAddr = args.admin_listen.parse()?;
     if args.admin_token.is_empty() {
-        tracing::warn!("no admin token configured; admin endpoints on loopback are unauthenticated");
+        tracing::warn!(
+            "no admin token configured; admin endpoints on loopback are unauthenticated"
+        );
     }
     if args.admin_token.is_empty() && !admin_addr.ip().is_loopback() {
-        tracing::warn!("no admin token configured for non-loopback bind; endpoints will deny requests");
+        tracing::warn!(
+            "no admin token configured for non-loopback bind; endpoints will deny requests"
+        );
     }
     if admin_addr.ip().is_unspecified() {
         tracing::warn!(%admin_addr, "admin server bound to all interfaces; consider 127.0.0.1");
@@ -161,7 +177,11 @@ async fn main() -> anyhow::Result<()> {
     // admin server
     let admin_cfg = AdminConfig {
         listen: admin_addr,
-        admin_token: if args.admin_token.is_empty() { None } else { Some(args.admin_token.clone()) },
+        admin_token: if args.admin_token.is_empty() {
+            None
+        } else {
+            Some(args.admin_token.clone())
+        },
     };
     let admin_registry_for_admin = admin_registry.clone();
     let shutdown_admin = shutdown.clone();
@@ -271,19 +291,37 @@ async fn main() -> anyhow::Result<()> {
     }
     shutdown.cancel();
     let _ = admin_task.await;
-    if let Some(h) = quic_handle { let _ = h.await; }
-    if let Some(h) = tcp_handle { let _ = h.await; }
+    if let Some(h) = quic_handle {
+        let _ = h.await;
+    }
+    if let Some(h) = tcp_handle {
+        let _ = h.await;
+    }
     Ok(())
 }
 
-async fn handle_conn(conn: quinn::Connection, registry: Arc<Registry>, admin_registry: AdminRegistry, expected: Option<[u8; 32]>, dev_mode: bool) {
+async fn handle_conn(
+    conn: quinn::Connection,
+    registry: Arc<Registry>,
+    admin_registry: AdminRegistry,
+    expected: Option<[u8; 32]>,
+    dev_mode: bool,
+) {
     loop {
         match conn.accept_bi().await {
             Ok((send, recv)) => {
                 let conn = conn.clone();
                 let registry = registry.clone();
                 let admin_registry = admin_registry.clone();
-                tokio::spawn(handle_stream(conn, send, recv, registry, admin_registry, expected, dev_mode));
+                tokio::spawn(handle_stream(
+                    conn,
+                    send,
+                    recv,
+                    registry,
+                    admin_registry,
+                    expected,
+                    dev_mode,
+                ));
             }
             Err(e) => {
                 tracing::debug!(%e, "accept_bi ended");
@@ -356,12 +394,15 @@ async fn handle_stream(
 
             // management / observability: register into admin registry
             let conn_uuid_str = Uuid::new_v4().to_string();
-            admin_registry.register(reg.tunnel_id, ConnectionInfo {
-                conn_uuid: conn_uuid_str.clone(),
-                tunnel_id: admin::hex_encode(&reg.tunnel_id),
-                account_tag: reg.auth.account_tag.clone(),
-                remote: conn.remote_address().to_string(),
-            });
+            admin_registry.register(
+                reg.tunnel_id,
+                ConnectionInfo {
+                    conn_uuid: conn_uuid_str.clone(),
+                    tunnel_id: admin::hex_encode(&reg.tunnel_id),
+                    account_tag: reg.auth.account_tag.clone(),
+                    remote: conn.remote_address().to_string(),
+                },
+            );
             let admin_reg = admin_registry.clone();
             let tid = reg.tunnel_id;
             let cuuid = conn_uuid_str.clone();
@@ -441,7 +482,12 @@ async fn handle_stream(
             let (origin_send, origin_recv) = match selected {
                 Some(v) => v,
                 None => {
-                    send_ack(&mut send, false, Some(last_err.as_deref().unwrap_or("no origin tunnel"))).await?;
+                    send_ack(
+                        &mut send,
+                        false,
+                        Some(last_err.as_deref().unwrap_or("no origin tunnel")),
+                    )
+                    .await?;
                     return Ok(());
                 }
             };
@@ -481,7 +527,6 @@ async fn send_ack(send: &mut quinn::SendStream, ok: bool, err: Option<&str>) -> 
     Ok(())
 }
 
-
 /// Handles a yamux/TLS fallback origin connection.
 ///
 /// Note: fallback connections are registered in the admin registry for
@@ -505,7 +550,13 @@ impl Drop for FallbackRegGuard {
     }
 }
 
-async fn handle_transport(transport: Box<dyn TunnelTransport>, admin_registry: AdminRegistry, expected: Option<[u8; 32]>, dev_mode: bool, peer: std::net::SocketAddr) {
+async fn handle_transport(
+    transport: Box<dyn TunnelTransport>,
+    admin_registry: AdminRegistry,
+    expected: Option<[u8; 32]>,
+    dev_mode: bool,
+    peer: std::net::SocketAddr,
+) {
     let entries = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let _guard = FallbackRegGuard {
         admin_registry: admin_registry.clone(),
@@ -553,9 +604,13 @@ async fn handle_transport(transport: Box<dyn TunnelTransport>, admin_registry: A
                 if !origin_ok {
                     tracing::warn!(account = %reg.auth.account_tag, "invalid origin credentials");
                     // Send an explicit failure response so the origin doesn't block on read_exact.
-                    let err_env = Envelope::new(MessageKind::Error, b"invalid origin credentials".to_vec());
+                    let err_env =
+                        Envelope::new(MessageKind::Error, b"invalid origin credentials".to_vec());
                     if let Ok(bytes) = tunneld_proto::encode(&err_env) {
-                        if send.write_all(&(bytes.len() as u32).to_be_bytes()).await.is_err()
+                        if send
+                            .write_all(&(bytes.len() as u32).to_be_bytes())
+                            .await
+                            .is_err()
                             || send.write_all(&bytes).await.is_err()
                             || send.flush().await.is_err()
                         {
@@ -568,23 +623,45 @@ async fn handle_transport(transport: Box<dyn TunnelTransport>, admin_registry: A
 
                 // Admin registry registration (parity with QUIC path).
                 let conn_uuid_str = uuid::Uuid::new_v4().to_string();
-                admin_registry.register(reg.tunnel_id, admin::ConnectionInfo {
-                    conn_uuid: conn_uuid_str.clone(),
-                    tunnel_id: admin::hex_encode(&reg.tunnel_id),
-                    account_tag: reg.auth.account_tag.clone(),
-                    remote: peer.to_string(),
-                });
-                entries.lock().unwrap_or_else(|e| e.into_inner()).push((reg.tunnel_id, conn_uuid_str.clone()));
+                admin_registry.register(
+                    reg.tunnel_id,
+                    admin::ConnectionInfo {
+                        conn_uuid: conn_uuid_str.clone(),
+                        tunnel_id: admin::hex_encode(&reg.tunnel_id),
+                        account_tag: reg.auth.account_tag.clone(),
+                        remote: peer.to_string(),
+                    },
+                );
+                entries
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push((reg.tunnel_id, conn_uuid_str.clone()));
                 let resp = RegisterConnectionResponse {
                     conn_uuid: [0u8; 16],
                     location: "local".into(),
                     remotely_managed: false,
                     sync_config: true,
                 };
-                let resp_payload = match tunneld_proto::encode(&resp) { Ok(b) => b, Err(e) => { tracing::error!(%e, "encode register response"); return; } };
+                let resp_payload = match tunneld_proto::encode(&resp) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        tracing::error!(%e, "encode register response");
+                        return;
+                    }
+                };
                 let resp_env = Envelope::new(MessageKind::RegisterConnectionResponse, resp_payload);
-                let bytes = match tunneld_proto::encode(&resp_env) { Ok(b) => b, Err(e) => { tracing::error!(%e, "encode envelope"); return; } };
-                if send.write_all(&(bytes.len() as u32).to_be_bytes()).await.is_err() {
+                let bytes = match tunneld_proto::encode(&resp_env) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        tracing::error!(%e, "encode envelope");
+                        return;
+                    }
+                };
+                if send
+                    .write_all(&(bytes.len() as u32).to_be_bytes())
+                    .await
+                    .is_err()
+                {
                     break;
                 }
                 if send.write_all(&bytes).await.is_err() {

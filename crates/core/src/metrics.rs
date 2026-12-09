@@ -14,9 +14,7 @@ static INSTALL_LOCK: Mutex<()> = Mutex::const_new(());
 pub async fn install_prometheus() -> Option<PrometheusHandle> {
     let _guard = INSTALL_LOCK.lock().await;
     if HANDLE.get().is_none() {
-        if let Ok(h) = metrics_exporter_prometheus::PrometheusBuilder::new()
-            .install_recorder()
-        {
+        if let Ok(h) = metrics_exporter_prometheus::PrometheusBuilder::new().install_recorder() {
             let _ = HANDLE.set(h);
         }
     }

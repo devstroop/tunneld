@@ -1,21 +1,26 @@
 use crate::registry::RelayState;
-use std::net::SocketAddr;
-use std::sync::Arc;
 use bytes::Bytes;
 use futures::{SinkExt, StreamExt};
 use http_body_util::{BodyExt, Full};
 use hyper::service::service_fn;
-use hyper::{Request, Response, StatusCode, HeaderMap};
+use hyper::{HeaderMap, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use hyper_util::server::conn::auto::Builder as AutoBuilder;
+use std::net::SocketAddr;
+use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
-use tunneld_core::tls::dev_server_config;
-use tunneld_proto::{self, Envelope, MessageKind, HttpRequestHead, HttpResponseHead, BodyChunk, BodyEnd};
-use tunneld_proto::framing::FrameCodec;
 use tokio_util::codec::Framed;
+use tunneld_core::tls::dev_server_config;
+use tunneld_proto::framing::FrameCodec;
+use tunneld_proto::{
+    self, BodyChunk, BodyEnd, Envelope, HttpRequestHead, HttpResponseHead, MessageKind,
+};
 
-pub async fn run_eyeball_listener(listen: SocketAddr, state: Arc<RelayState>) -> anyhow::Result<()> {
+pub async fn run_eyeball_listener(
+    listen: SocketAddr,
+    state: Arc<RelayState>,
+) -> anyhow::Result<()> {
     let listener = match TcpListener::bind(listen).await {
         Ok(l) => l,
         Err(e) => {
@@ -53,30 +58,39 @@ async fn handle_request(
     state: Arc<RelayState>,
     req: Request<hyper::body::Incoming>,
 ) -> Result<Response<http_body_util::combinators::BoxBody<Bytes, hyper::Error>>, hyper::Error> {
-    let host_header = req.headers().get(hyper::header::HOST)
-        .and_then(|h| h.to_str().ok()).unwrap_or("").to_string();
+    let host_header = req
+        .headers()
+        .get(hyper::header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("")
+        .to_string();
     let host = tunneld_core::strip_port(&host_header).to_string();
 
     let (parts, body) = req.into_parts();
-    let collected = match tokio::time::timeout(std::time::Duration::from_secs(30), body.collect()).await {
-        Ok(Ok(c)) => c.to_bytes(),
-        Ok(Err(e)) => {
-            tracing::error!(%e, "collect request body");
-            return Ok(error_response(StatusCode::BAD_GATEWAY));
-        }
-        Err(_) => {
-            tracing::warn!("request body collection timeout");
-            return Ok(error_response(StatusCode::REQUEST_TIMEOUT));
-        }
-    };
-    let has_body = parts.headers.get(hyper::header::CONTENT_LENGTH)
+    let collected =
+        match tokio::time::timeout(std::time::Duration::from_secs(30), body.collect()).await {
+            Ok(Ok(c)) => c.to_bytes(),
+            Ok(Err(e)) => {
+                tracing::error!(%e, "collect request body");
+                return Ok(error_response(StatusCode::BAD_GATEWAY));
+            }
+            Err(_) => {
+                tracing::warn!("request body collection timeout");
+                return Ok(error_response(StatusCode::REQUEST_TIMEOUT));
+            }
+        };
+    let has_body = parts
+        .headers
+        .get(hyper::header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .map(|s| s.trim() != "0")
         .unwrap_or(false)
         || parts.headers.contains_key(hyper::header::TRANSFER_ENCODING)
         || !collected.is_empty();
 
-    let tunnel_id = state.hostname_to_tunnel.iter()
+    let tunnel_id = state
+        .hostname_to_tunnel
+        .iter()
         .find(|e| e.key().eq_ignore_ascii_case(&host))
         .map(|e| *e.value());
     let tunnel_id = match tunnel_id {
@@ -94,7 +108,9 @@ async fn handle_request(
     };
     let mut framed = Framed::new(stream, FrameCodec::new());
 
-    let headers: Vec<(String, Vec<u8>)> = parts.headers.iter()
+    let headers: Vec<(String, Vec<u8>)> = parts
+        .headers
+        .iter()
         .map(|(k, v)| (k.to_string(), v.as_bytes().to_vec()))
         .collect();
     let http_head = HttpRequestHead {
@@ -103,17 +119,28 @@ async fn handle_request(
         headers,
         has_body,
     };
-    if send_proto(&mut framed, MessageKind::HttpRequestHead, &http_head).await.is_err() {
+    if send_proto(&mut framed, MessageKind::HttpRequestHead, &http_head)
+        .await
+        .is_err()
+    {
         return Ok(error_response(StatusCode::BAD_GATEWAY));
     }
     if has_body {
-        let chunk = BodyChunk { bytes: collected.to_vec() };
-        if send_proto(&mut framed, MessageKind::BodyChunk, &chunk).await.is_err() {
+        let chunk = BodyChunk {
+            bytes: collected.to_vec(),
+        };
+        if send_proto(&mut framed, MessageKind::BodyChunk, &chunk)
+            .await
+            .is_err()
+        {
             return Ok(error_response(StatusCode::BAD_GATEWAY));
         }
     }
     let end = BodyEnd { trailers: vec![] };
-    if send_proto(&mut framed, MessageKind::BodyEnd, &end).await.is_err() {
+    if send_proto(&mut framed, MessageKind::BodyEnd, &end)
+        .await
+        .is_err()
+    {
         return Ok(error_response(StatusCode::BAD_GATEWAY));
     }
     let _ = framed.flush().await;
@@ -128,21 +155,34 @@ async fn handle_request(
             tracing::warn!("relay response exchange deadline exceeded");
             break;
         }
-        let bytes = match tokio::time::timeout(std::time::Duration::from_secs(30), framed.next()).await {
-            Ok(Some(Ok(b))) => b,
-            Ok(Some(Err(e))) => { tracing::warn!(%e, "relay frame read error"); break; }
-            Ok(None) => break,
-            Err(_) => { tracing::warn!("relay response read timeout"); break; }
-        };
+        let bytes =
+            match tokio::time::timeout(std::time::Duration::from_secs(30), framed.next()).await {
+                Ok(Some(Ok(b))) => b,
+                Ok(Some(Err(e))) => {
+                    tracing::warn!(%e, "relay frame read error");
+                    break;
+                }
+                Ok(None) => break,
+                Err(_) => {
+                    tracing::warn!("relay response read timeout");
+                    break;
+                }
+            };
         let env: Envelope = match tunneld_proto::decode(&bytes) {
             Ok(e) => e,
-            Err(e) => { tracing::warn!(%e, "decode relay response envelope"); break; }
+            Err(e) => {
+                tracing::warn!(%e, "decode relay response envelope");
+                break;
+            }
         };
         match env.kind {
             MessageKind::HttpResponseHead => {
                 let h: HttpResponseHead = match tunneld_proto::decode(&env.payload) {
                     Ok(x) => x,
-                    Err(e) => { tracing::warn!(%e, "decode response head"); break; }
+                    Err(e) => {
+                        tracing::warn!(%e, "decode response head");
+                        break;
+                    }
                 };
                 status = h.status;
                 for (k, v) in h.headers {
@@ -156,7 +196,10 @@ async fn handle_request(
             MessageKind::BodyChunk => {
                 let c: BodyChunk = match tunneld_proto::decode(&env.payload) {
                     Ok(x) => x,
-                    Err(e) => { tracing::warn!(%e, "decode body chunk"); break; }
+                    Err(e) => {
+                        tracing::warn!(%e, "decode body chunk");
+                        break;
+                    }
                 };
                 resp_body.extend(c.bytes);
             }
@@ -165,7 +208,9 @@ async fn handle_request(
         }
     }
 
-    let body = Full::new(Bytes::from(resp_body)).map_err(|never| match never {}).boxed();
+    let body = Full::new(Bytes::from(resp_body))
+        .map_err(|never| match never {})
+        .boxed();
     let mut resp = Response::new(body);
     *resp.status_mut() = StatusCode::from_u16(status).unwrap_or_else(|_| {
         tracing::warn!(status, "invalid upstream status code; falling back to 502");
@@ -176,7 +221,10 @@ async fn handle_request(
 }
 
 async fn send_proto<T: serde::Serialize>(
-    framed: &mut Framed<Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>, FrameCodec>,
+    framed: &mut Framed<
+        Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>,
+        FrameCodec,
+    >,
     kind: MessageKind,
     value: &T,
 ) -> Result<(), ()> {
@@ -200,8 +248,12 @@ async fn send_proto<T: serde::Serialize>(
     }
     Ok(())
 }
-fn error_response(status: StatusCode) -> Response<http_body_util::combinators::BoxBody<Bytes, hyper::Error>> {
-    let body = Full::new(Bytes::from(status.to_string())).map_err(|never| match never {}).boxed();
+fn error_response(
+    status: StatusCode,
+) -> Response<http_body_util::combinators::BoxBody<Bytes, hyper::Error>> {
+    let body = Full::new(Bytes::from(status.to_string()))
+        .map_err(|never| match never {})
+        .boxed();
     let mut r = Response::new(body);
     *r.status_mut() = status;
     r

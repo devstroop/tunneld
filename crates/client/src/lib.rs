@@ -7,13 +7,14 @@ use std::net::SocketAddr;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use tokio::net::UdpSocket;
 use tokio::io::AsyncWriteExt;
+use tokio::net::UdpSocket;
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 use tunneld_core::tls::dev_client_config;
 use tunneld_proto::{
-    self, decode_datagram, encode, encode_datagram, Envelope, MessageKind, ClientOpen, ClientOpenAck,
+    self, decode_datagram, encode, encode_datagram, ClientOpen, ClientOpenAck, Envelope,
+    MessageKind,
 };
 
 #[derive(Default)]
@@ -26,9 +27,16 @@ pub fn crate_name() -> &'static str {
     "client"
 }
 
-fn _install_crypto() { let _ = rustls::crypto::ring::default_provider().install_default(); }
+fn _install_crypto() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
 
-pub async fn run(relay: SocketAddr, listen: SocketAddr, target: String, use_ws: bool) -> Result<()> {
+pub async fn run(
+    relay: SocketAddr,
+    listen: SocketAddr,
+    target: String,
+    use_ws: bool,
+) -> Result<()> {
     _install_crypto();
     if use_ws {
         run_ws(relay, listen, target).await
@@ -61,7 +69,9 @@ async fn run_quic(relay: SocketAddr, listen: SocketAddr, target: String) -> Resu
     let resp_env: Envelope = tunneld_proto::decode(&frame)?;
     let ack: ClientOpenAck = tunneld_proto::decode(&resp_env.payload)?;
     if !ack.ok {
-        return Err(anyhow::anyhow!(ack.error.unwrap_or_else(|| "client open failed".into())));
+        return Err(anyhow::anyhow!(ack
+            .error
+            .unwrap_or_else(|| "client open failed".into())));
     }
     info!("client session opened");
 
@@ -149,7 +159,11 @@ async fn run_ws(relay: SocketAddr, listen: SocketAddr, target: String) -> Result
     let payload = encode(&co)?;
     let env = Envelope::new(MessageKind::ClientOpen, payload);
     let bytes = encode(&env)?;
-    write.send(tokio_tungstenite::tungstenite::Message::Binary(bytes.into())).await?;
+    write
+        .send(tokio_tungstenite::tungstenite::Message::Binary(
+            bytes.into(),
+        ))
+        .await?;
 
     // read ack
     match read.next().await {
@@ -157,7 +171,9 @@ async fn run_ws(relay: SocketAddr, listen: SocketAddr, target: String) -> Result
             let resp_env: Envelope = tunneld_proto::decode(&bin)?;
             let ack: ClientOpenAck = tunneld_proto::decode(&resp_env.payload)?;
             if !ack.ok {
-                return Err(anyhow::anyhow!(ack.error.unwrap_or_else(|| "client open failed".into())));
+                return Err(anyhow::anyhow!(ack
+                    .error
+                    .unwrap_or_else(|| "client open failed".into())));
             }
         }
         Some(Ok(_)) => {
@@ -248,7 +264,11 @@ async fn read_frame(recv: &mut quinn::RecvStream) -> anyhow::Result<Vec<u8>> {
     recv.read_exact(&mut lenbuf).await?;
     let len = u32::from_be_bytes(lenbuf) as usize;
     if len > MAX_FRAME_SIZE {
-        return Err(anyhow::anyhow!("frame too large: {} > {}", len, MAX_FRAME_SIZE));
+        return Err(anyhow::anyhow!(
+            "frame too large: {} > {}",
+            len,
+            MAX_FRAME_SIZE
+        ));
     }
     let mut buf = vec![0u8; len];
     recv.read_exact(&mut buf).await?;

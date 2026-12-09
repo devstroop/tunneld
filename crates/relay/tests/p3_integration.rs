@@ -21,7 +21,9 @@ async fn tcp_echo() {
         }
     });
 
-    let relay = spawn_relay(true, false, Some(("127.0.0.1".into(), echo_addr.port()))).await.unwrap();
+    let relay = spawn_relay(true, false, Some(("127.0.0.1".into(), echo_addr.port())))
+        .await
+        .unwrap();
     let origin = OriginAgent {
         relay_addr: relay.origin_addr,
         tunnel_id: [7u8; 16],
@@ -30,21 +32,28 @@ async fn tcp_echo() {
         http_upstream: None,
     };
     let conn = origin.connect().await.unwrap();
-    tokio::spawn(async move { let _ = origin.run(conn).await; });
+    tokio::spawn(async move {
+        let _ = origin.run(conn).await;
+    });
     // wait for registration
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    let mut client = tokio::net::TcpStream::connect(relay.tcp_proxy_addr.unwrap()).await.unwrap();
+    let mut client = tokio::net::TcpStream::connect(relay.tcp_proxy_addr.unwrap())
+        .await
+        .unwrap();
     client.write_all(b"hello tcp").await.unwrap();
     let mut buf = [0u8; 1024];
-    let n = timeout(Duration::from_secs(5), client.read(&mut buf)).await.unwrap().unwrap();
+    let n = timeout(Duration::from_secs(5), client.read(&mut buf))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(&buf[..n], b"hello tcp");
 }
 
 #[tokio::test]
 async fn ws_echo() {
-    use tokio_tungstenite::accept_async;
     use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::accept_async;
 
     // local WS echo server
     let ws_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -55,7 +64,9 @@ async fn ws_echo() {
                 tokio::spawn(async move {
                     let mut ws = accept_async(stream).await.unwrap();
                     while let Some(Ok(msg)) = ws.next().await {
-                        if ws.send(msg).await.is_err() { break; }
+                        if ws.send(msg).await.is_err() {
+                            break;
+                        }
                     }
                 });
             }
@@ -71,13 +82,23 @@ async fn ws_echo() {
         http_upstream: Some(ws_addr),
     };
     let conn = origin.connect().await.unwrap();
-    tokio::spawn(async move { let _ = origin.run(conn).await; });
+    tokio::spawn(async move {
+        let _ = origin.run(conn).await;
+    });
     tokio::time::sleep(Duration::from_millis(200)).await;
 
     let url = format!("ws://127.0.0.1:{}/", relay.http_proxy_addr.unwrap().port());
     let (mut ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
-    ws.send(tokio_tungstenite::tungstenite::Message::Text("hello ws".into())).await.unwrap();
-    let msg = timeout(Duration::from_secs(5), ws.next()).await.unwrap().unwrap().unwrap();
+    ws.send(tokio_tungstenite::tungstenite::Message::Text(
+        "hello ws".into(),
+    ))
+    .await
+    .unwrap();
+    let msg = timeout(Duration::from_secs(5), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
     match msg {
         tokio_tungstenite::tungstenite::Message::Text(t) => assert_eq!(t, "hello ws"),
         other => panic!("unexpected msg: {:?}", other),

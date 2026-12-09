@@ -12,7 +12,11 @@ pub struct OriginSupervisor {
 }
 
 impl OriginSupervisor {
-    pub fn new(config: SharedConfig<OriginConfig>, relay_addr: String, token: CancellationToken) -> Self {
+    pub fn new(
+        config: SharedConfig<OriginConfig>,
+        relay_addr: String,
+        token: CancellationToken,
+    ) -> Self {
         Self {
             config,
             config_path: None,
@@ -24,10 +28,13 @@ impl OriginSupervisor {
 
     pub async fn run(&self) -> anyhow::Result<()> {
         // spawn config watcher if path provided (CLI arg takes precedence, then loaded config)
-        let watch_path = self
-            .config_path
-            .clone()
-            .or_else(|| self.config.load().config_path.clone().map(std::path::PathBuf::from));
+        let watch_path = self.config_path.clone().or_else(|| {
+            self.config
+                .load()
+                .config_path
+                .clone()
+                .map(std::path::PathBuf::from)
+        });
         if let Some(path) = watch_path {
             let store = self.config.clone();
             let token = self.token.clone();

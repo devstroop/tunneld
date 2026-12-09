@@ -1,1 +1,3 @@
-pub fn crate_name() -> &'static str { "router" }
+pub fn crate_name() -> &'static str {
+    "router"
+}

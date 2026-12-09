@@ -1,3 +1,4 @@
+use arc_swap::ArcSwap;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -7,7 +8,6 @@ use tunneld_origin::ingress::{IngressRule, IngressTable};
 use tunneld_origin::{run_origin, SharedIngress};
 use tunneld_relay::registry::RelayState;
 use tunneld_relay::server::{run_relay, RelayConfig};
-use arc_swap::ArcSwap;
 
 #[tokio::test]
 async fn http_get_end_to_end() {
@@ -16,7 +16,10 @@ async fn http_get_end_to_end() {
     let local_addr = local_listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (tcp, _) = match local_listener.accept().await { Ok(x) => x, Err(_) => continue };
+            let (tcp, _) = match local_listener.accept().await {
+                Ok(x) => x,
+                Err(_) => continue,
+            };
             tokio::spawn(async move {
                 use hyper::service::service_fn;
                 use hyper::{Request, Response};
@@ -24,9 +27,13 @@ async fn http_get_end_to_end() {
                 use hyper_util::server::conn::auto::Builder as AutoBuilder;
                 let io = TokioIo::new(tcp);
                 let svc = service_fn(|_req: Request<hyper::body::Incoming>| async {
-                    Ok::<_, hyper::Error>(Response::new(http_body_util::Full::new(bytes::Bytes::from("hello from origin"))))
+                    Ok::<_, hyper::Error>(Response::new(http_body_util::Full::new(
+                        bytes::Bytes::from("hello from origin"),
+                    )))
                 });
-                let _ = AutoBuilder::new(hyper_util::rt::TokioExecutor::new()).serve_connection(io, svc).await;
+                let _ = AutoBuilder::new(hyper_util::rt::TokioExecutor::new())
+                    .serve_connection(io, svc)
+                    .await;
             });
         }
     });
@@ -41,9 +48,14 @@ async fn http_get_end_to_end() {
 
     let tunnel_id = [1u8; 16];
     let state = Arc::new(RelayState::new());
-    state.hostname_to_tunnel.insert("example.com".to_string(), tunnel_id);
+    state
+        .hostname_to_tunnel
+        .insert("example.com".to_string(), tunnel_id);
 
-    let relay_cfg = RelayConfig { quic_listen: quic_addr, eyeball_listen: eyeball_addr };
+    let relay_cfg = RelayConfig {
+        quic_listen: quic_addr,
+        eyeball_listen: eyeball_addr,
+    };
     tokio::spawn(run_relay(relay_cfg, state.clone()));
 
     // origin

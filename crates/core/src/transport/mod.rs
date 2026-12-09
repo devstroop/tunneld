@@ -10,10 +10,13 @@ use tunneld_proto::ProtoError;
 #[async_trait]
 pub trait TunnelTransport: Send + Sync {
     /// Open a new bidirectional stream to the remote peer.
-    async fn open_bi(&self) -> Result<(Box<dyn AsyncReadWrite + Send + Unpin>, ()), TransportError>;
+    async fn open_bi(&self)
+        -> Result<(Box<dyn AsyncReadWrite + Send + Unpin>, ()), TransportError>;
 
     /// Accept the next inbound bidirectional stream.
-    async fn accept_bi(&self) -> Result<(Box<dyn AsyncReadWrite + Send + Unpin>, ()), TransportError>;
+    async fn accept_bi(
+        &self,
+    ) -> Result<(Box<dyn AsyncReadWrite + Send + Unpin>, ()), TransportError>;
 
     /// Send a single unreliable datagram (QUIC datagram / WS binary frame).
     async fn send_datagram(&self, data: Bytes) -> Result<(), TransportError>;

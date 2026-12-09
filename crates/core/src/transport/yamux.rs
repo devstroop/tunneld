@@ -3,11 +3,10 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::io::{AsyncRead as FAsyncRead, AsyncWrite as FAsyncWrite};
 use rustls::{ClientConfig, ServerConfig};
+use std::collections::VecDeque;
 use std::io;
 use std::pin::Pin;
-use std::collections::VecDeque;
 use std::sync::Arc;
-
 
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
@@ -81,9 +80,7 @@ impl YamuxTransport {
         client_config: Arc<ClientConfig>,
         server_name: &str,
     ) -> Result<Self, TransportError> {
-        let tcp = TcpStream::connect(addr)
-            .await
-            .map_err(TransportError::Io)?;
+        let tcp = TcpStream::connect(addr).await.map_err(TransportError::Io)?;
         Self::connect_tls(tcp, client_config, server_name).await
     }
 
@@ -92,7 +89,9 @@ impl YamuxTransport {
         client_config: Arc<ClientConfig>,
         server_name: &str,
     ) -> Result<Self, TransportError> {
-        let addr: std::net::SocketAddr = addr.parse().map_err(|e: std::net::AddrParseError| TransportError::Other(e.to_string()))?;
+        let addr: std::net::SocketAddr = addr
+            .parse()
+            .map_err(|e: std::net::AddrParseError| TransportError::Other(e.to_string()))?;
         Self::connect_tcp(addr, client_config, server_name).await
     }
 
@@ -122,10 +121,7 @@ impl YamuxTransport {
         Self::connect_tcp(addr, client_config, server_name).await
     }
 
-    pub async fn dial<A>(
-        addr: A,
-        client_config: Arc<ClientConfig>,
-    ) -> Result<Self, TransportError>
+    pub async fn dial<A>(addr: A, client_config: Arc<ClientConfig>) -> Result<Self, TransportError>
     where
         A: std::net::ToSocketAddrs,
     {
@@ -274,7 +270,9 @@ impl YamuxTransport {
 
 #[async_trait]
 impl TunnelTransport for YamuxTransport {
-    async fn open_bi(&self) -> Result<(Box<dyn AsyncReadWrite + Send + Unpin>, ()), TransportError> {
+    async fn open_bi(
+        &self,
+    ) -> Result<(Box<dyn AsyncReadWrite + Send + Unpin>, ()), TransportError> {
         let (tx, rx) = oneshot::channel();
         self.open_tx
             .send(OpenReq(tx))
@@ -284,7 +282,9 @@ impl TunnelTransport for YamuxTransport {
         Ok((Box::new(compat), ()))
     }
 
-    async fn accept_bi(&self) -> Result<(Box<dyn AsyncReadWrite + Send + Unpin>, ()), TransportError> {
+    async fn accept_bi(
+        &self,
+    ) -> Result<(Box<dyn AsyncReadWrite + Send + Unpin>, ()), TransportError> {
         let mut closed_rx = self.accept_queue.closed.subscribe();
         loop {
             // Register interest in notifications BEFORE checking the queue,
@@ -292,7 +292,11 @@ impl TunnelTransport for YamuxTransport {
             // edge-triggered).
             let notified = self.accept_queue.notify.notified();
             {
-                let mut q = self.accept_queue.queue.lock().unwrap_or_else(|e| e.into_inner());
+                let mut q = self
+                    .accept_queue
+                    .queue
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 if let Some(stream) = q.pop_front() {
                     let compat = stream.compat();
                     return Ok((Box::new(compat), ()));
@@ -309,11 +313,15 @@ impl TunnelTransport for YamuxTransport {
     }
 
     async fn send_datagram(&self, _data: Bytes) -> Result<(), TransportError> {
-        Err(TransportError::Other("datagrams not supported by yamux fallback".into()))
+        Err(TransportError::Other(
+            "datagrams not supported by yamux fallback".into(),
+        ))
     }
 
     async fn recv_datagram(&self) -> Result<Bytes, TransportError> {
-        Err(TransportError::Other("datagrams not supported by yamux fallback".into()))
+        Err(TransportError::Other(
+            "datagrams not supported by yamux fallback".into(),
+        ))
     }
 
     async fn close(&self, _reason: &str) {
@@ -333,5 +341,3 @@ impl Drop for YamuxTransport {
         self.driver.abort();
     }
 }
-
-

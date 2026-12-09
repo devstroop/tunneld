@@ -1,10 +1,13 @@
+use quinn::Connection as QuinnConnection;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 use tunneld_core::config::{OriginConfig, SharedConfig};
-use tunneld_proto::{self, Envelope, MessageKind, RegisterConnection, RegisterConnectionResponse, TunnelAuth, ConnectionOptions, UnregisterConnection, UpdateConfiguration, UpdateConfigurationResponse};
-use quinn::Connection as QuinnConnection;
+use tunneld_proto::{
+    self, ConnectionOptions, Envelope, MessageKind, RegisterConnection, RegisterConnectionResponse,
+    TunnelAuth, UnregisterConnection, UpdateConfiguration, UpdateConfigurationResponse,
+};
 
 // (endpoint lifetime is managed by keeping a live handle until connect_once returns)
 
@@ -46,7 +49,8 @@ impl OriginConnection {
 
     async fn connect_once(&self) -> anyhow::Result<()> {
         let client_config = tunneld_core::tls::dev_client_config();
-        let quic_client_config = quinn::crypto::rustls::QuicClientConfig::try_from(client_config.as_ref().clone())?;
+        let quic_client_config =
+            quinn::crypto::rustls::QuicClientConfig::try_from(client_config.as_ref().clone())?;
         let client_config = quinn::ClientConfig::new(std::sync::Arc::new(quic_client_config));
         let mut endpoint = quinn::Endpoint::client("0.0.0.0:0".parse()?)?;
         endpoint.set_default_client_config(client_config);
@@ -83,7 +87,10 @@ impl OriginConnection {
             },
         };
         let conn_uuid = reg.tunnel_id;
-        let env = Envelope::new(MessageKind::RegisterConnection, tunneld_proto::encode(&reg)?);
+        let env = Envelope::new(
+            MessageKind::RegisterConnection,
+            tunneld_proto::encode(&reg)?,
+        );
         write_frame(&mut send, &env).await?;
         // read response
         let resp_env = read_frame(&mut recv).await?;
@@ -140,7 +147,12 @@ impl OriginConnection {
     }
 }
 
-async fn control_loop(conn: QuinnConnection, endpoint: quinn::Endpoint, config: SharedConfig<OriginConfig>, token: CancellationToken) {
+async fn control_loop(
+    conn: QuinnConnection,
+    endpoint: quinn::Endpoint,
+    config: SharedConfig<OriginConfig>,
+    token: CancellationToken,
+) {
     // Keep the QUIC endpoint alive for the lifetime of this connection/control loop.
     let _endpoint = endpoint;
     loop {
@@ -198,18 +210,27 @@ async fn control_loop(conn: QuinnConnection, endpoint: quinn::Endpoint, config: 
     }
 }
 
-fn apply_remote_config(config: &SharedConfig<OriginConfig>, uc: &UpdateConfiguration) -> anyhow::Result<()> {
+fn apply_remote_config(
+    config: &SharedConfig<OriginConfig>,
+    uc: &UpdateConfiguration,
+) -> anyhow::Result<()> {
     // Attempt to parse config bytes as TOML OriginConfig; if fails keep current.
     let parsed: OriginConfig = if let Ok(s) = std::str::from_utf8(&uc.config) {
         match toml::from_str::<OriginConfig>(s) {
             Ok(c) => c,
             Err(_) => {
-                tracing::warn!(version = uc.version, "remote config parse failed; keeping current");
+                tracing::warn!(
+                    version = uc.version,
+                    "remote config parse failed; keeping current"
+                );
                 return Err(anyhow::anyhow!("remote config parse failed"));
             }
         }
     } else {
-        tracing::warn!(version = uc.version, "remote config not utf8; keeping current");
+        tracing::warn!(
+            version = uc.version,
+            "remote config not utf8; keeping current"
+        );
         return Err(anyhow::anyhow!("remote config parse failed"));
     };
 
@@ -218,7 +239,11 @@ fn apply_remote_config(config: &SharedConfig<OriginConfig>, uc: &UpdateConfigura
     let mut cur = config.load();
     loop {
         if uc.version <= cur.applied_version {
-            tracing::warn!(version = uc.version, last = cur.applied_version, "stale remote config push ignored");
+            tracing::warn!(
+                version = uc.version,
+                last = cur.applied_version,
+                "stale remote config push ignored"
+            );
             return Err(anyhow::anyhow!("stale remote config version"));
         }
         // Build the new config from the parsed payload, preserving local-only
@@ -260,7 +285,10 @@ pub async fn resolve_relay_addr(s: &str) -> anyhow::Result<std::net::SocketAddr>
     if let Some(a) = addrs.iter().find(|a| a.is_ipv4()).copied() {
         return Ok(a);
     }
-    addrs.into_iter().next().ok_or_else(|| anyhow::anyhow!("no addresses resolved for {}", s))
+    addrs
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("no addresses resolved for {}", s))
 }
 
 fn parse_tunnel_id(s: &str) -> [u8; 16] {

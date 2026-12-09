@@ -1,13 +1,16 @@
 //! OriginAgent (v1 monolithic connector) preserved for WS/TCP proxy tests.
 
+use quinn::crypto::rustls::QuicClientConfig;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio_util::codec::{Decoder, Encoder, Framed};
 use tunneld_core::tls::dev_client_config;
-use tunneld_proto::{decode, encode, Envelope, MessageKind, TcpAck, TcpOpen, HttpRequestHead, HttpResponseHead, BodyChunk, BodyEnd};
-use quinn::crypto::rustls::QuicClientConfig;
+use tunneld_proto::{
+    decode, encode, BodyChunk, BodyEnd, Envelope, HttpRequestHead, HttpResponseHead, MessageKind,
+    TcpAck, TcpOpen,
+};
 
 #[derive(Clone)]
 pub struct OriginAgent {
@@ -21,15 +24,19 @@ pub struct OriginAgent {
 impl OriginAgent {
     pub async fn connect(&self) -> anyhow::Result<quinn::Connection> {
         let client_config = dev_client_config();
-        let quic_client_config = QuicClientConfig::try_from(client_config.as_ref().clone()).map_err(|e| anyhow::anyhow!(e))?;
+        let quic_client_config = QuicClientConfig::try_from(client_config.as_ref().clone())
+            .map_err(|e| anyhow::anyhow!(e))?;
         let client_config = quinn::ClientConfig::new(std::sync::Arc::new(quic_client_config));
         let mut endpoint = quinn::Endpoint::client("0.0.0.0:0".parse()?)?;
         endpoint.set_default_client_config(client_config);
         let conn = endpoint.connect(self.relay_addr, "localhost")?.await?;
         // register
-        use tunneld_proto::{RegisterConnection, TunnelAuth, ConnectionOptions};
+        use tunneld_proto::{ConnectionOptions, RegisterConnection, TunnelAuth};
         let reg = RegisterConnection {
-            auth: TunnelAuth { account_tag: self.account_tag.clone(), tunnel_secret: self.tunnel_secret.clone() },
+            auth: TunnelAuth {
+                account_tag: self.account_tag.clone(),
+                tunnel_secret: self.tunnel_secret.clone(),
+            },
             tunnel_id: self.tunnel_id,
             conn_index: 0,
             config_hash: 0,
@@ -42,12 +49,18 @@ impl OriginAgent {
             },
         };
         let (mut send, mut recv) = conn.open_bi().await?;
-        let env = Envelope::new(MessageKind::RegisterConnection, encode(&reg).map_err(|e| anyhow::anyhow!(e))?);
+        let env = Envelope::new(
+            MessageKind::RegisterConnection,
+            encode(&reg).map_err(|e| anyhow::anyhow!(e))?,
+        );
         write_frame(&mut send, &env).await?;
         // read and validate response
         let resp_env = read_frame(&mut recv).await?;
         if resp_env.kind != MessageKind::RegisterConnectionResponse {
-            return Err(anyhow::anyhow!("unexpected registration response: {:?}", resp_env.kind));
+            return Err(anyhow::anyhow!(
+                "unexpected registration response: {:?}",
+                resp_env.kind
+            ));
         }
         // keep control stream open by leaking? We close send? Keep in background task sleeping.
         tokio::spawn(async move {
@@ -74,15 +87,29 @@ impl OriginAgent {
         Ok(())
     }
 
-    async fn handle_stream(&self, mut send: quinn::SendStream, mut recv: quinn::RecvStream) -> anyhow::Result<()> {
+    async fn handle_stream(
+        &self,
+        mut send: quinn::SendStream,
+        mut recv: quinn::RecvStream,
+    ) -> anyhow::Result<()> {
         let env = read_frame(&mut recv).await?;
         match env.kind {
             MessageKind::TcpOpen => {
                 let open: TcpOpen = decode(&env.payload).map_err(|e| anyhow::anyhow!(e))?;
                 match TcpStream::connect((open.target_host.as_str(), open.target_port)).await {
                     Ok(mut tcp) => {
-                        let ack = TcpAck { ok: true, error: None };
-                        write_frame(&mut send, &Envelope::new(MessageKind::TcpAck, encode(&ack).map_err(|e| anyhow::anyhow!(e))?)).await?;
+                        let ack = TcpAck {
+                            ok: true,
+                            error: None,
+                        };
+                        write_frame(
+                            &mut send,
+                            &Envelope::new(
+                                MessageKind::TcpAck,
+                                encode(&ack).map_err(|e| anyhow::anyhow!(e))?,
+                            ),
+                        )
+                        .await?;
                         // bidirectional copy
                         let (mut tr, mut tw) = tcp.split();
                         let c1 = tokio::io::copy(&mut recv, &mut tw);
@@ -91,8 +118,18 @@ impl OriginAgent {
                         let _ = send.finish();
                     }
                     Err(e) => {
-                        let ack = TcpAck { ok: false, error: Some(e.to_string()) };
-                        write_frame(&mut send, &Envelope::new(MessageKind::TcpAck, encode(&ack).map_err(|e| anyhow::anyhow!(e))?)).await?;
+                        let ack = TcpAck {
+                            ok: false,
+                            error: Some(e.to_string()),
+                        };
+                        write_frame(
+                            &mut send,
+                            &Envelope::new(
+                                MessageKind::TcpAck,
+                                encode(&ack).map_err(|e| anyhow::anyhow!(e))?,
+                            ),
+                        )
+                        .await?;
                         let _ = send.finish();
                     }
                 }
@@ -106,16 +143,30 @@ impl OriginAgent {
         Ok(())
     }
 
-    async fn handle_http(&self, mut send: quinn::SendStream, mut recv: quinn::RecvStream, head: HttpRequestHead) -> anyhow::Result<()> {
+    async fn handle_http(
+        &self,
+        mut send: quinn::SendStream,
+        mut recv: quinn::RecvStream,
+        head: HttpRequestHead,
+    ) -> anyhow::Result<()> {
         let upstream = match self.http_upstream {
             Some(a) => a,
             None => {
-                let resp = HttpResponseHead { status: 502, headers: vec![], has_body: false };
+                let resp = HttpResponseHead {
+                    status: 502,
+                    headers: vec![],
+                    has_body: false,
+                };
                 let resp_bytes = encode(&resp).map_err(|e| anyhow::anyhow!(e))?;
-                write_frame(&mut send, &Envelope::new(MessageKind::HttpResponseHead, resp_bytes)).await?;
+                write_frame(
+                    &mut send,
+                    &Envelope::new(MessageKind::HttpResponseHead, resp_bytes),
+                )
+                .await?;
                 let end = BodyEnd { trailers: vec![] };
                 let end_bytes = encode(&end).map_err(|e| anyhow::anyhow!(e))?;
-                let _ = write_frame(&mut send, &Envelope::new(MessageKind::BodyEnd, end_bytes)).await;
+                let _ =
+                    write_frame(&mut send, &Envelope::new(MessageKind::BodyEnd, end_bytes)).await;
                 let _ = send.finish();
                 return Ok(());
             }
@@ -123,12 +174,21 @@ impl OriginAgent {
         let mut tcp = match TcpStream::connect(upstream).await {
             Ok(t) => t,
             Err(_) => {
-                let resp = HttpResponseHead { status: 502, headers: vec![], has_body: false };
+                let resp = HttpResponseHead {
+                    status: 502,
+                    headers: vec![],
+                    has_body: false,
+                };
                 let resp_bytes = encode(&resp).map_err(|e| anyhow::anyhow!(e))?;
-                write_frame(&mut send, &Envelope::new(MessageKind::HttpResponseHead, resp_bytes)).await?;
+                write_frame(
+                    &mut send,
+                    &Envelope::new(MessageKind::HttpResponseHead, resp_bytes),
+                )
+                .await?;
                 let end = BodyEnd { trailers: vec![] };
                 let end_bytes = encode(&end).map_err(|e| anyhow::anyhow!(e))?;
-                let _ = write_frame(&mut send, &Envelope::new(MessageKind::BodyEnd, end_bytes)).await;
+                let _ =
+                    write_frame(&mut send, &Envelope::new(MessageKind::BodyEnd, end_bytes)).await;
                 let _ = send.finish();
                 return Ok(());
             }
@@ -150,7 +210,9 @@ impl OriginAgent {
 
         let is_upgrade_request = head.headers.iter().any(|(k, v)| {
             (k.eq_ignore_ascii_case("connection")
-                && String::from_utf8_lossy(v).to_ascii_lowercase().contains("upgrade"))
+                && String::from_utf8_lossy(v)
+                    .to_ascii_lowercase()
+                    .contains("upgrade"))
                 || k.eq_ignore_ascii_case("upgrade")
         });
 
@@ -164,8 +226,12 @@ impl OriginAgent {
                         Ok(env) => match env.kind {
                             MessageKind::BodyChunk => {
                                 if let Ok(chunk) = decode::<BodyChunk>(&env.payload) {
-                                    if tw.write_all(&chunk.bytes).await.is_err() { break; }
-                                } else { break; }
+                                    if tw.write_all(&chunk.bytes).await.is_err() {
+                                        break;
+                                    }
+                                } else {
+                                    break;
+                                }
                             }
                             MessageKind::BodyEnd => break,
                             _ => break,
@@ -184,8 +250,12 @@ impl OriginAgent {
                     Ok(env) => match env.kind {
                         MessageKind::BodyChunk => {
                             if let Ok(chunk) = decode::<BodyChunk>(&env.payload) {
-                                if tw.write_all(&chunk.bytes).await.is_err() { break; }
-                            } else { break; }
+                                if tw.write_all(&chunk.bytes).await.is_err() {
+                                    break;
+                                }
+                            } else {
+                                break;
+                            }
                         }
                         MessageKind::BodyEnd => break,
                         _ => break,
@@ -207,10 +277,16 @@ impl OriginAgent {
         loop {
             line.clear();
             let n = tr.read_line(&mut line).await?;
-            if n == 0 { break; }
+            if n == 0 {
+                break;
+            }
             header_bytes.extend_from_slice(line.as_bytes());
-            if line == "\r\n" || line == "\n" { break; }
-            if header_bytes.len() > 65536 { break; }
+            if line == "\r\n" || line == "\n" {
+                break;
+            }
+            if header_bytes.len() > 65536 {
+                break;
+            }
         }
         let header_str = String::from_utf8_lossy(&header_bytes);
         let mut lines = header_str.split("\r\n");
@@ -222,15 +298,25 @@ impl OriginAgent {
         }
         let mut headers: Vec<(String, Vec<u8>)> = Vec::new();
         for line in lines {
-            if line.is_empty() { break; }
+            if line.is_empty() {
+                break;
+            }
             if let Some((k, v)) = line.split_once(':') {
                 headers.push((k.trim().to_string(), v.trim().as_bytes().to_vec()));
             }
         }
         let is_101 = status == 101;
-        let resp = HttpResponseHead { status, headers: headers.clone(), has_body: !is_101 };
+        let resp = HttpResponseHead {
+            status,
+            headers: headers.clone(),
+            has_body: !is_101,
+        };
         let resp_bytes = encode(&resp).map_err(|e| anyhow::anyhow!(e))?;
-        write_frame(&mut send, &Envelope::new(MessageKind::HttpResponseHead, resp_bytes)).await?;
+        write_frame(
+            &mut send,
+            &Envelope::new(MessageKind::HttpResponseHead, resp_bytes),
+        )
+        .await?;
         if is_101 {
             let c1 = tokio::io::copy(&mut tr, &mut send);
             if let (Some(recv), Some(tw)) = (recv.as_mut(), tw.as_mut()) {
@@ -251,7 +337,9 @@ impl OriginAgent {
                     content_length = String::from_utf8_lossy(v).trim().parse().ok();
                 }
                 if k.eq_ignore_ascii_case("transfer-encoding")
-                    && String::from_utf8_lossy(v).to_ascii_lowercase().contains("chunked")
+                    && String::from_utf8_lossy(v)
+                        .to_ascii_lowercase()
+                        .contains("chunked")
                 {
                     chunked = true;
                 }
@@ -262,70 +350,138 @@ impl OriginAgent {
                     let mut line = Vec::new();
                     let mut tmp = [0u8; 1];
                     loop {
-                        let n = match tr.read(&mut tmp).await { Ok(n) => n, Err(_) => 0 };
-                        if n == 0 { break; }
+                        let n = match tr.read(&mut tmp).await {
+                            Ok(n) => n,
+                            Err(_) => 0,
+                        };
+                        if n == 0 {
+                            break;
+                        }
                         line.push(tmp[0]);
-                        if line.ends_with(b"\r\n") { break; }
+                        if line.ends_with(b"\r\n") {
+                            break;
+                        }
                     }
-                    if line.is_empty() { break; }
+                    if line.is_empty() {
+                        break;
+                    }
                     let line_str = String::from_utf8_lossy(&line);
                     let size_hex = line_str.split(';').next().unwrap_or("").trim();
-                    let size: usize = match usize::from_str_radix(size_hex, 16) { Ok(s) => s, Err(_) => break };
-                    let c = BodyChunk { bytes: line.clone() };
+                    let size: usize = match usize::from_str_radix(size_hex, 16) {
+                        Ok(s) => s,
+                        Err(_) => break,
+                    };
+                    let c = BodyChunk {
+                        bytes: line.clone(),
+                    };
                     let cb = encode(&c).map_err(|e| anyhow::anyhow!(e))?;
-                    if write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, cb)).await.is_err() { break; }
+                    if write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, cb))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
                     if size == 0 {
                         loop {
                             let mut tline = Vec::new();
                             let mut tmp = [0u8; 1];
                             loop {
-                                let n = match tr.read(&mut tmp).await { Ok(n) => n, Err(_) => 0 };
-                                if n == 0 { break; }
+                                let n = match tr.read(&mut tmp).await {
+                                    Ok(n) => n,
+                                    Err(_) => 0,
+                                };
+                                if n == 0 {
+                                    break;
+                                }
                                 tline.push(tmp[0]);
-                                if tline.ends_with(b"\r\n") { break; }
+                                if tline.ends_with(b"\r\n") {
+                                    break;
+                                }
                             }
-                            if tline.is_empty() { break; }
-                            let c = BodyChunk { bytes: tline.clone() };
+                            if tline.is_empty() {
+                                break;
+                            }
+                            let c = BodyChunk {
+                                bytes: tline.clone(),
+                            };
                             let cb = encode(&c).map_err(|e| anyhow::anyhow!(e))?;
-                            if write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, cb)).await.is_err() { break; }
-                            if tline == b"\r\n" { break; }
+                            if write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, cb))
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                            if tline == b"\r\n" {
+                                break;
+                            }
                         }
                         break;
                     }
                     let mut remaining = size;
                     while remaining > 0 {
                         let to_read = remaining.min(buf.len());
-                        let n = match tr.read(&mut buf[..to_read]).await { Ok(n) => n, Err(_) => 0 };
-                        if n == 0 { break; }
-                        let c = BodyChunk { bytes: buf[..n].to_vec() };
+                        let n = match tr.read(&mut buf[..to_read]).await {
+                            Ok(n) => n,
+                            Err(_) => 0,
+                        };
+                        if n == 0 {
+                            break;
+                        }
+                        let c = BodyChunk {
+                            bytes: buf[..n].to_vec(),
+                        };
                         let cb = encode(&c).map_err(|e| anyhow::anyhow!(e))?;
-                        if write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, cb)).await.is_err() { break; }
+                        if write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, cb))
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
                         remaining -= n;
                     }
                     let mut crlf = [0u8; 2];
                     let _ = tr.read_exact(&mut crlf).await;
-                    let c = BodyChunk { bytes: crlf.to_vec() };
+                    let c = BodyChunk {
+                        bytes: crlf.to_vec(),
+                    };
                     let cb = encode(&c).map_err(|e| anyhow::anyhow!(e))?;
-                    let _ = write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, cb)).await;
+                    let _ =
+                        write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, cb)).await;
                 }
             } else if let Some(cl) = content_length {
                 let mut remaining = cl;
                 while remaining > 0 {
                     let to_read = remaining.min(buf.len());
                     let n = tr.read(&mut buf[..to_read]).await?;
-                    if n == 0 { break; }
-                    let chunk = BodyChunk { bytes: buf[..n].to_vec() };
+                    if n == 0 {
+                        break;
+                    }
+                    let chunk = BodyChunk {
+                        bytes: buf[..n].to_vec(),
+                    };
                     let chunk_bytes = encode(&chunk).map_err(|e| anyhow::anyhow!(e))?;
-                    write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, chunk_bytes)).await?;
+                    write_frame(
+                        &mut send,
+                        &Envelope::new(MessageKind::BodyChunk, chunk_bytes),
+                    )
+                    .await?;
                     remaining -= n;
                 }
             } else {
                 loop {
                     let n = tr.read(&mut buf).await?;
-                    if n == 0 { break; }
-                    let chunk = BodyChunk { bytes: buf[..n].to_vec() };
+                    if n == 0 {
+                        break;
+                    }
+                    let chunk = BodyChunk {
+                        bytes: buf[..n].to_vec(),
+                    };
                     let chunk_bytes = encode(&chunk).map_err(|e| anyhow::anyhow!(e))?;
-                    write_frame(&mut send, &Envelope::new(MessageKind::BodyChunk, chunk_bytes)).await?;
+                    write_frame(
+                        &mut send,
+                        &Envelope::new(MessageKind::BodyChunk, chunk_bytes),
+                    )
+                    .await?;
                 }
             }
             let end = BodyEnd { trailers: vec![] };
@@ -342,7 +498,10 @@ async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> anyhow::Result<Envelope>
     r.read_exact(&mut len_buf).await?;
     let len = u32::from_be_bytes(len_buf) as usize;
     if len > tunneld_proto::MAX_FRAME_SIZE {
-        return Err(anyhow::anyhow!(tunneld_proto::ProtoError::FrameTooLarge(len, tunneld_proto::MAX_FRAME_SIZE)));
+        return Err(anyhow::anyhow!(tunneld_proto::ProtoError::FrameTooLarge(
+            len,
+            tunneld_proto::MAX_FRAME_SIZE
+        )));
     }
     let mut buf = vec![0u8; len];
     r.read_exact(&mut buf).await?;

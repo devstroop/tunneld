@@ -213,7 +213,7 @@ pub fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T, ProtoErro
 }
 
 pub mod framing {
-    use super::{MAX_FRAME_SIZE, ProtoError};
+    use super::{ProtoError, MAX_FRAME_SIZE};
     use bytes::{Buf, BufMut, BytesMut};
     use tokio_util::codec::{Decoder, Encoder};
 
@@ -267,7 +267,6 @@ pub mod framing {
     }
 }
 
-
 /// Encode a QUIC/WS datagram frame: [u64 session_id (8B BE)][payload].
 pub fn encode_datagram(session_id: u64, payload: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(8 + payload.len());
@@ -288,8 +287,8 @@ pub fn decode_datagram(data: &[u8]) -> Option<(u64, &[u8])> {
 
 #[cfg(test)]
 mod tests {
-    use bytes::{BufMut, BytesMut};
     use super::*;
+    use bytes::{BufMut, BytesMut};
     use tokio_util::codec::Decoder;
 
     #[test]

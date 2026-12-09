@@ -1,13 +1,13 @@
 use clap::Parser;
+use quinn::crypto::rustls::QuicClientConfig;
 use std::net::SocketAddr;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
-use tunneld_core::tls::dev_client_config;
 use tunneld_core::config::ClientConfig;
+use tunneld_core::tls::dev_client_config;
 use tunneld_core::transport::quic::QuinnBiStream;
-use quinn::crypto::rustls::QuicClientConfig;
-use tunneld_proto::{self, Envelope, MessageKind, ClientOpen, ClientOpenAck};
+use tunneld_proto::{self, ClientOpen, ClientOpenAck, Envelope, MessageKind};
 
 #[derive(Parser, Debug)]
 #[command(name = "tunneld-client", version)]
@@ -28,20 +28,31 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().with_writer(std::io::stderr).with_env_filter(EnvFilter::from_default_env()).init();
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_env_filter(EnvFilter::from_default_env())
+        .init();
     let args = Args::parse();
 
-    let cfg: ClientConfig = match tunneld_core::config::load_toml(std::path::Path::new(&args.config)) {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::warn!(%e, "failed to load config; using defaults");
-            ClientConfig::default()
-        }
-    };
+    let cfg: ClientConfig =
+        match tunneld_core::config::load_toml(std::path::Path::new(&args.config)) {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::warn!(%e, "failed to load config; using defaults");
+                ClientConfig::default()
+            }
+        };
     let relay_url = args.relay.clone().unwrap_or_else(|| {
-        if cfg.relay_url.is_empty() { "127.0.0.1:4433".into() } else { cfg.relay_url.clone() }
+        if cfg.relay_url.is_empty() {
+            "127.0.0.1:4433".into()
+        } else {
+            cfg.relay_url.clone()
+        }
     });
-    let service_token = args.service_token.clone().unwrap_or(cfg.service_token.clone());
+    let service_token = args
+        .service_token
+        .clone()
+        .unwrap_or(cfg.service_token.clone());
     let dev_mode = args.dev_mode || cfg.dev_mode;
     if service_token.is_empty() && !dev_mode {
         anyhow::bail!(
@@ -56,9 +67,14 @@ async fn main() -> anyhow::Result<()> {
             // default port for bare hostnames/addresses.
             let addrs: Vec<SocketAddr> = match tokio::net::lookup_host(&relay_url).await {
                 Ok(a) => a.collect(),
-                Err(_) => tokio::net::lookup_host(format!("{relay_url}:4433")).await?.collect(),
+                Err(_) => tokio::net::lookup_host(format!("{relay_url}:4433"))
+                    .await?
+                    .collect(),
             };
-            addrs.into_iter().next().ok_or_else(|| anyhow::anyhow!("no address resolved for {relay_url}"))?
+            addrs
+                .into_iter()
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("no address resolved for {relay_url}"))?
         }
     };
     if dev_mode {
@@ -68,10 +84,18 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!("dev mode enabled: authentication is disabled");
     }
     let local_listen = args.local_listen.clone().unwrap_or_else(|| {
-        if cfg.local_listen.is_empty() { "127.0.0.1:8080".into() } else { cfg.local_listen.clone() }
+        if cfg.local_listen.is_empty() {
+            "127.0.0.1:8080".into()
+        } else {
+            cfg.local_listen.clone()
+        }
     });
     let target = args.target.clone().unwrap_or_else(|| {
-        if cfg.target.is_empty() { "default".into() } else { cfg.target.clone() }
+        if cfg.target.is_empty() {
+            "default".into()
+        } else {
+            cfg.target.clone()
+        }
     });
 
     // QUIC client
@@ -124,7 +148,11 @@ async fn handle_tcp(
     let mut qs = QuinnBiStream { send, recv };
 
     // send ClientOpen
-    let co = ClientOpen { service_token, target, udp: false };
+    let co = ClientOpen {
+        service_token,
+        target,
+        udp: false,
+    };
     let co_bytes = tunneld_proto::encode(&co)?;
     let env = Envelope::new(MessageKind::ClientOpen, co_bytes);
     let bytes = tunneld_proto::encode(&env)?;

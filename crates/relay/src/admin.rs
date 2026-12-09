@@ -2,18 +2,18 @@
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
-use axum::Extension;
 use axum::http::{HeaderMap, StatusCode};
-use subtle::ConstantTimeEq;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::Extension;
 use axum::ServiceExt;
+use axum::{Json, Router};
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
@@ -47,11 +47,18 @@ impl Registry {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.entry(key.clone()).or_default().push(conn);
     }
-    pub fn register_connection(&self, tunnel_id: [u8; 16], conn: ConnectionInfo) { self.register(tunnel_id, conn); }
-    pub fn add_connection(&self, tunnel_id: [u8; 16], conn: ConnectionInfo) { self.register(tunnel_id, conn); }
-    pub fn add(&self, tunnel_id: [u8; 16], conn: ConnectionInfo) { self.register(tunnel_id, conn); }
-    pub fn insert(&self, tunnel_id: [u8; 16], conn: ConnectionInfo) { self.register(tunnel_id, conn); }
-
+    pub fn register_connection(&self, tunnel_id: [u8; 16], conn: ConnectionInfo) {
+        self.register(tunnel_id, conn);
+    }
+    pub fn add_connection(&self, tunnel_id: [u8; 16], conn: ConnectionInfo) {
+        self.register(tunnel_id, conn);
+    }
+    pub fn add(&self, tunnel_id: [u8; 16], conn: ConnectionInfo) {
+        self.register(tunnel_id, conn);
+    }
+    pub fn insert(&self, tunnel_id: [u8; 16], conn: ConnectionInfo) {
+        self.register(tunnel_id, conn);
+    }
 
     pub fn unregister_tunnel(&self, tunnel_id: [u8; 16]) {
         let key = hex_encode(&tunnel_id);
@@ -207,7 +214,10 @@ async fn metrics_handler(
     if !admin_authorized(&state, &headers, &q) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let h = state.metrics_handle.clone().or_else(tunneld_core::metrics::get_prometheus);
+    let h = state
+        .metrics_handle
+        .clone()
+        .or_else(tunneld_core::metrics::get_prometheus);
     if let Some(h) = h {
         (StatusCode::OK, h.render()).into_response()
     } else {
@@ -273,7 +283,9 @@ async fn admin_ws(
 async fn handle_admin_socket(mut socket: WebSocket) {
     let _ = socket
         .send(Message::Text(
-            json!({"type":"admin","message":"connected"}).to_string().into(),
+            json!({"type":"admin","message":"connected"})
+                .to_string()
+                .into(),
         ))
         .await;
     loop {
