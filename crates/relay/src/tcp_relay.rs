@@ -192,11 +192,9 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<RelayState>) -> 
     Ok(())
 }
 
-async fn handle_tcp_proxy(
-    mut client: tokio::net::TcpStream,
-    state: Arc<RelayState>,
-) -> anyhow::Result<()> {
-    let mut chosen: Option<(quinn::Connection, quinn::SendStream, quinn::RecvStream)> = None;
+async fn open_origin_tunnel(
+    state: &Arc<RelayState>,
+) -> Option<(quinn::Connection, quinn::SendStream, quinn::RecvStream)> {
     let keys: Vec<[u8; 16]> = state.conns.iter().map(|e| *e.key()).collect();
     for key in keys {
         let conn = match state.conns.get(&key) {
@@ -208,8 +206,7 @@ async fn handle_tcp_proxy(
         }
         match conn.open_bi().await {
             Ok((send, recv)) => {
-                chosen = Some((conn, send, recv));
-                break;
+                return Some((conn, send, recv));
             }
             Err(_) => {
                 let sid = conn.stable_id();
@@ -217,14 +214,30 @@ async fn handle_tcp_proxy(
             }
         }
     }
-    let (_conn, mut send, mut recv) = match chosen {
+    None
+}
+
+async fn handle_tcp_proxy(
+    mut client: tokio::net::TcpStream,
+    state: Arc<RelayState>,
+) -> anyhow::Result<()> {
+    let target = state.tcp_target.clone().unwrap_or(("127.0.0.1".into(), 80));
+    bridge_origin(client, state, target.0, target.1).await
+}
+
+async fn bridge_origin(
+    mut client: tokio::net::TcpStream,
+    state: Arc<RelayState>,
+    host: String,
+    port: u16,
+) -> anyhow::Result<()> {
+    let (_conn, mut send, mut recv) = match open_origin_tunnel(&state).await {
         Some(x) => x,
         None => return Ok(()),
     };
-    let target = state.tcp_target.clone().unwrap_or(("127.0.0.1".into(), 80));
     let open = TcpOpen {
-        target_host: target.0,
-        target_port: target.1,
+        target_host: host,
+        target_port: port,
     };
     if write_frame(
         &mut send,
