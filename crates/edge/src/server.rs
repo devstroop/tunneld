@@ -224,6 +224,52 @@ pub async fn run_edge(config: EdgeConfig, state: Arc<EdgeState>) -> anyhow::Resu
             }
         }
     }
+    // Zero Trust access token: prefer an explicit token (hash it), otherwise
+    // use a provided hash. Check config first, then env.
+    //
+    // When an explicit config token is provided but hashing fails, do not
+    // silently fall back to environment values; surface the misconfiguration.
+    let explicit_config = config.access_token.is_some() || config.access_token_hash.is_some();
+    let mut access_hash: Option<String> = None;
+    if let Some(token) = &config.access_token {
+        match tunneld_core::auth::hash_secret_argon2(token.as_bytes()) {
+            Ok(h) => access_hash = Some(h),
+            Err(e) => {
+                tracing::error!(%e, "failed to hash access token");
+                return Err(anyhow::anyhow!("failed to hash configured access token: {e}"));
+            }
+        }
+    } else if let Some(hash) = &config.access_token_hash {
+        access_hash = Some(hash.clone());
+    }
+    if access_hash.is_none() && !explicit_config {
+        // Prefer a pre-hashed value (e.g. resolved by the CLI) over a plain
+        // token so a stale TUNNELD_ACCESS_TOKEN cannot shadow it.
+        if let Ok(hash) = std::env::var("TUNNELD_ACCESS_TOKEN_HASH") {
+            access_hash = Some(hash);
+        } else if let Ok(secret) = std::env::var("TUNNELD_ACCESS_TOKEN") {
+            match tunneld_core::auth::hash_secret_argon2(secret.as_bytes()) {
+                Ok(h) => access_hash = Some(h),
+                Err(e) => {
+                    tracing::error!(%e, "failed to hash access token");
+                    return Err(anyhow::anyhow!("failed to hash TUNNELD_ACCESS_TOKEN: {e}"));
+                }
+            }
+        }
+    }
+    if let Some(h) = access_hash {
+        match state.access_token_hash_str.lock() {
+            Ok(mut guard) => *guard = Some(h),
+            Err(_) => {
+                // Fail closed: keep enforcement active by returning an error
+                // rather than leaving the hash unset (which would disable it).
+                tracing::error!("access_token state mutex poisoned; refusing to start");
+                return Err(anyhow::anyhow!(
+                    "access_token state mutex poisoned; cannot install access token"
+                ));
+            }
+        }
+    }
     tracing::info!(
         allowlist_size = state.hostname_to_tunnel.len(),
         "edge starting"
