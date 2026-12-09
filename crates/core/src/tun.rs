@@ -24,8 +24,13 @@ impl std::fmt::Display for PrivilegeError {
 
 impl std::error::Error for PrivilegeError {}
 
-/// Check whether the process appears to have CAP_NET_ADMIN.
+/// Check whether the process appears to have CAP_NET_ADMIN (TUN).
 pub fn check_privileges() -> Result<(), PrivilegeError> {
+    check_tun_privileges()
+}
+
+/// Alias for TUN privilege check.
+pub fn check_tun_privileges() -> Result<(), PrivilegeError> {
     #[cfg(target_os = "linux")]
     {
         // Root always has it; otherwise inspect /proc/self/status CapEff.
@@ -55,6 +60,43 @@ pub fn check_privileges() -> Result<(), PrivilegeError> {
             message: "TUN not supported on this platform".into(),
         })
     }
+}
+
+/// Check whether the process may open raw sockets (CAP_NET_RAW).
+pub fn check_raw_socket_privileges() -> Result<(), PrivilegeError> {
+    #[cfg(target_os = "linux")]
+    {
+        if unsafe { libc::geteuid() } == 0 {
+            return Ok(());
+        }
+        if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+            for line in status.lines() {
+                if let Some(rest) = line.strip_prefix("CapEff:") {
+                    let hex = rest.trim();
+                    if let Ok(caps) = u64::from_str_radix(hex, 16) {
+                        // CAP_NET_RAW = 13
+                        if (caps & (1u64 << 13)) != 0 {
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        }
+        Err(PrivilegeError {
+            message: "CAP_NET_RAW not available; run with elevated privileges".into(),
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err(PrivilegeError {
+            message: "raw sockets not supported on this platform".into(),
+        })
+    }
+}
+
+/// Alias used by callers gating raw socket access.
+pub fn check_raw_privileges() -> Result<(), PrivilegeError> {
+    check_raw_socket_privileges()
 }
 
 pub fn is_supported() -> bool {
