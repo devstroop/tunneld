@@ -23,6 +23,8 @@ pub enum MessageKind {
     SendLocalConfiguration = 5,
     RegisterDatagramSession = 6,
     UnregisterDatagramSession = 7,
+    RegisterDatagramSessionResponse = 10,
+    UnregisterDatagramSessionResponse = 11,
     Heartbeat = 8,
     HeartbeatAck = 9,
     // Data plane
@@ -105,6 +107,18 @@ pub struct RegisterDatagramSession {
 pub struct UnregisterDatagramSession {
     pub session_id: u64,
     pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegisterDatagramSessionResponse {
+    pub ok: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnregisterDatagramSessionResponse {
+    pub ok: bool,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -252,9 +266,29 @@ pub mod framing {
     }
 }
 
+
+/// Encode a QUIC/WS datagram frame: [u64 session_id (8B BE)][payload].
+pub fn encode_datagram(session_id: u64, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(8 + payload.len());
+    out.extend_from_slice(&session_id.to_be_bytes());
+    out.extend_from_slice(payload);
+    out
+}
+
+/// Decode a datagram frame. Returns (session_id, payload).
+pub fn decode_datagram(data: &[u8]) -> Option<(u64, &[u8])> {
+    if data.len() < 8 {
+        return None;
+    }
+    let mut sid = [0u8; 8];
+    sid.copy_from_slice(&data[..8]);
+    Some((u64::from_be_bytes(sid), &data[8..]))
+}
+
 #[cfg(test)]
 mod tests {
-    use bytes::BytesMut;
+    use bytes::{BufMut, BytesMut};
+    use tokio_util::codec::Decoder;
     use super::*;
 
     #[test]
