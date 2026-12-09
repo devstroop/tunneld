@@ -28,6 +28,7 @@ use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
+#[cfg(feature = "dev-tls")]
 use tunneld_core::tls::dev_server_config;
 use tunneld_proto::{
     self, decode_datagram, encode, encode_datagram, ClientOpen, ClientOpenAck, Envelope,
@@ -92,6 +93,7 @@ fn _install_crypto() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
+#[cfg(feature = "dev-tls")]
 pub async fn run(listen: SocketAddr) -> Result<()> {
     _install_crypto();
     // QUIC endpoint
@@ -168,6 +170,14 @@ pub async fn run(listen: SocketAddr) -> Result<()> {
 
     tokio::signal::ctrl_c().await.ok();
     Ok(())
+}
+
+#[cfg(not(feature = "dev-tls"))]
+pub async fn run(listen: SocketAddr) -> Result<()> {
+    let _ = listen;
+    Err(anyhow::anyhow!(
+        "dev-tls feature is required for tunneld_relay::run without configured certificates"
+    ))
 }
 
 async fn handle_quic_conn(
