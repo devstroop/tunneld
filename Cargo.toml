@@ -4,10 +4,10 @@ members = [
     "crates/proto",
     "crates/core",
     "crates/origin",
-    "crates/relay",
+    "crates/edge",
     "crates/client",
 ]
-default-members = ["crates/origin", "crates/relay", "crates/client"]
+default-members = ["crates/origin", "crates/edge", "crates/client"]
 exclude = ["fuzz"]
 
 [workspace.package]

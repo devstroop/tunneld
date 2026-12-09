@@ -1,4 +1,4 @@
-//! Metrics helpers shared by origin/relay/client binaries.
+//! Metrics helpers shared by origin/edge/client binaries.
 
 use metrics_exporter_prometheus::PrometheusHandle;
 use std::sync::OnceLock;

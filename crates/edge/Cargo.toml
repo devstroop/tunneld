@@ -1,13 +1,13 @@
 [package]
-name = "tunneld-relay"
+name = "tunneld-edge"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "tunneld-relay"
-path = "src/bin/tunneld-relay.rs"
+name = "tunneld-edge"
+path = "src/bin/tunneld-edge.rs"
 
 [features]
 default = ["dev-tls"]

@@ -7,17 +7,17 @@ use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 
 use quinn::crypto::rustls::QuicServerConfig;
-use tunneld_core::config::RelayConfig;
+use tunneld_core::config::EdgeConfig;
 #[cfg(feature = "dev-tls")]
 use tunneld_core::tls::dev_server_config;
 use tunneld_core::transport::quic::QuinnBiStream;
 use tunneld_core::transport::yamux::YamuxTransport;
 use tunneld_core::TunnelTransport;
+use tunneld_edge::admin::{self as admin, AdminConfig, ConnectionInfo, Registry as AdminRegistry};
 use tunneld_proto::{
     self, ClientOpen, ClientOpenAck, Envelope, MessageKind, RegisterConnection,
     RegisterConnectionResponse,
 };
-use tunneld_relay::admin::{self as admin, AdminConfig, ConnectionInfo, Registry as AdminRegistry};
 use uuid::Uuid;
 
 #[derive(Parser, Debug)]
@@ -127,7 +127,7 @@ async fn main() -> anyhow::Result<()> {
         .or_else(tunneld_core::tracing_init::sample_rate_from_env);
     tunneld_core::tracing_init::init_with_options(json_logs, sample_rate, None);
 
-    let cfg: Option<RelayConfig> = match &args.config {
+    let cfg: Option<EdgeConfig> = match &args.config {
         Some(p) => Some(tunneld_core::config::load_toml(std::path::Path::new(p))?),
         None => None,
     };
@@ -278,7 +278,7 @@ async fn main() -> anyhow::Result<()> {
     let quic_server_config = QuicServerConfig::try_from(server_config.as_ref().clone())?;
     let server_config = quinn::ServerConfig::with_crypto(std::sync::Arc::new(quic_server_config));
     let endpoint = quinn::Endpoint::server(server_config, addr)?;
-    tracing::info!(%addr, "relay listening (QUIC)");
+    tracing::info!(%addr, "edge listening (QUIC)");
 
     let tcp_listener = TcpListener::bind(addr).await.map_err(|e| {
         tracing::error!(%addr, %e, "failed to bind TCP listener");
@@ -598,8 +598,8 @@ async fn handle_stream(
                 tunneld_core::metrics::errors_inc("proxy");
             }
             match &r {
-                Ok(_) => tracing::info!(?r, "relay proxy ended"),
-                Err(e) => tracing::warn!(%e, "relay proxy failed"),
+                Ok(_) => tracing::info!(?r, "edge proxy ended"),
+                Err(e) => tracing::warn!(%e, "edge proxy failed"),
             }
         }
         other => {

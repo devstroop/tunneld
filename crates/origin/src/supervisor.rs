@@ -5,7 +5,7 @@ use tunneld_core::config::{OriginConfig, SharedConfig};
 pub struct OriginSupervisor {
     pub config: SharedConfig<OriginConfig>,
     pub config_path: Option<PathBuf>,
-    pub relay_addr: String,
+    pub edge_addr: String,
     pub server_name: String,
     pub token: CancellationToken,
 }
@@ -13,13 +13,13 @@ pub struct OriginSupervisor {
 impl OriginSupervisor {
     pub fn new(
         config: SharedConfig<OriginConfig>,
-        relay_addr: String,
+        edge_addr: String,
         token: CancellationToken,
     ) -> Self {
         Self {
             config,
             config_path: None,
-            relay_addr,
+            edge_addr,
             server_name: "localhost".into(),
             token,
         }
@@ -43,14 +43,14 @@ impl OriginSupervisor {
             });
         }
 
-        // validate the effective relay address (config overrides CLI) up front.
+        // validate the effective edge address (config overrides CLI) up front.
         let cfg = self.config.load();
-        let effective = if cfg.relay_url.is_empty() {
-            self.relay_addr.clone()
+        let effective = if cfg.edge_url.is_empty() {
+            self.edge_addr.clone()
         } else {
-            cfg.relay_url.clone()
+            cfg.edge_url.clone()
         };
-        let _ = crate::connection::resolve_relay_addr(&effective).await?;
+        let _ = crate::connection::resolve_edge_addr(&effective).await?;
 
         // NOTE: ha_connections is evaluated once at startup; changing it via
         // hot-reload requires a process restart to reconcile the connection set.
@@ -60,12 +60,12 @@ impl OriginSupervisor {
         for i in 0..n {
             let cfg = self.config.clone();
             let token = self.token.clone();
-            let relay_addr = self.relay_addr.clone();
+            let edge_addr = self.edge_addr.clone();
             let server_name = self.server_name.clone();
             let idx = i as u8;
             let handle = tokio::spawn(async move {
                 let conn = crate::connection::OriginConnection {
-                    relay_addr,
+                    edge_addr,
                     server_name,
                     conn_index: idx,
                     config: cfg,
@@ -102,9 +102,9 @@ impl OriginSupervisor {
 // Convenience free function for spawning N connections.
 pub async fn spawn_connections(
     config: SharedConfig<OriginConfig>,
-    relay_addr: String,
+    edge_addr: String,
     token: CancellationToken,
 ) -> anyhow::Result<()> {
-    let sup = OriginSupervisor::new(config, relay_addr, token);
+    let sup = OriginSupervisor::new(config, edge_addr, token);
     sup.run().await
 }

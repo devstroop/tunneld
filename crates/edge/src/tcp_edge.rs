@@ -1,4 +1,4 @@
-//! TCP/WebSocket relay helpers (spawn_relay) preserving the v1 API.
+//! TCP/WebSocket edge helpers (spawn_edge) preserving the v1 API.
 
 use dashmap::DashMap;
 use quinn::crypto::rustls::QuicServerConfig;
@@ -15,29 +15,29 @@ use tunneld_proto::{
 };
 
 #[derive(Clone)]
-pub struct RelayState {
+pub struct EdgeState {
     pub conns: Arc<DashMap<[u8; 16], quinn::Connection>>,
     pub tcp_target: Option<(String, u16)>,
     pub expected_account_tag: Option<String>,
     pub expected_tunnel_secret: Option<Vec<u8>>,
 }
 
-pub struct RelayHandle {
+pub struct EdgeHandle {
     pub origin_addr: SocketAddr,
     pub tcp_proxy_addr: Option<SocketAddr>,
     pub http_proxy_addr: Option<SocketAddr>,
     pub socks_proxy_addr: Option<SocketAddr>,
     pub shutdown: tokio_util::sync::CancellationToken,
-    pub state: Arc<RelayState>,
+    pub state: Arc<EdgeState>,
 }
 
 #[cfg(feature = "dev-tls")]
-pub async fn spawn_relay(
+pub async fn spawn_edge(
     tcp_proxy: bool,
     http_proxy: bool,
     socks_proxy: bool,
     tcp_target: Option<(String, u16)>,
-) -> anyhow::Result<RelayHandle> {
+) -> anyhow::Result<EdgeHandle> {
     // QUIC origin listener
     let server_config = dev_server_config();
     let quic_server_config = QuicServerConfig::try_from(server_config.as_ref().clone())
@@ -46,7 +46,7 @@ pub async fn spawn_relay(
     let endpoint = quinn::Endpoint::server(server_config, "127.0.0.1:0".parse()?)?;
     let origin_addr = endpoint.local_addr()?;
 
-    let state = Arc::new(RelayState {
+    let state = Arc::new(EdgeState {
         conns: Arc::new(DashMap::new()),
         tcp_target,
         expected_account_tag: Some("dev".into()),
@@ -155,7 +155,7 @@ pub async fn spawn_relay(
         });
     }
 
-    Ok(RelayHandle {
+    Ok(EdgeHandle {
         origin_addr,
         tcp_proxy_addr,
         http_proxy_addr,
@@ -166,20 +166,20 @@ pub async fn spawn_relay(
 }
 
 #[cfg(not(feature = "dev-tls"))]
-pub async fn spawn_relay(
+pub async fn spawn_edge(
     tcp_proxy: bool,
     http_proxy: bool,
     socks_proxy: bool,
     tcp_target: Option<(String, u16)>,
-) -> anyhow::Result<RelayHandle> {
+) -> anyhow::Result<EdgeHandle> {
     let _ = (tcp_proxy, http_proxy, socks_proxy, tcp_target);
     Err(anyhow::anyhow!(
-        "dev-tls feature is required for spawn_relay without configured certificates"
+        "dev-tls feature is required for spawn_edge without configured certificates"
     ))
 }
 
 #[allow(clippy::never_loop)]
-async fn handle_origin_conn(conn: quinn::Connection, state: Arc<RelayState>) -> anyhow::Result<()> {
+async fn handle_origin_conn(conn: quinn::Connection, state: Arc<EdgeState>) -> anyhow::Result<()> {
     loop {
         match conn.accept_bi().await {
             Ok((mut send, mut recv)) => {
@@ -237,7 +237,7 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<RelayState>) -> 
 }
 
 async fn open_origin_tunnel(
-    state: &Arc<RelayState>,
+    state: &Arc<EdgeState>,
 ) -> Option<(quinn::Connection, quinn::SendStream, quinn::RecvStream)> {
     let keys: Vec<[u8; 16]> = state.conns.iter().map(|e| *e.key()).collect();
     for key in keys {
@@ -263,7 +263,7 @@ async fn open_origin_tunnel(
 
 async fn handle_tcp_proxy(
     client: tokio::net::TcpStream,
-    state: Arc<RelayState>,
+    state: Arc<EdgeState>,
 ) -> anyhow::Result<()> {
     let target = state.tcp_target.clone().unwrap_or(("127.0.0.1".into(), 80));
     bridge_origin(client, state, target.0, target.1).await
@@ -271,7 +271,7 @@ async fn handle_tcp_proxy(
 
 async fn bridge_origin(
     mut client: tokio::net::TcpStream,
-    state: Arc<RelayState>,
+    state: Arc<EdgeState>,
     host: String,
     port: u16,
 ) -> anyhow::Result<()> {
@@ -319,7 +319,7 @@ async fn bridge_origin(
 
 async fn handle_socks_proxy(
     mut client: tokio::net::TcpStream,
-    state: Arc<RelayState>,
+    state: Arc<EdgeState>,
 ) -> anyhow::Result<()> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     // greeting
@@ -479,7 +479,7 @@ async fn handle_socks_proxy(
 
 async fn handle_http_proxy(
     mut client: tokio::net::TcpStream,
-    state: Arc<RelayState>,
+    state: Arc<EdgeState>,
 ) -> anyhow::Result<()> {
     // read request headers
     let mut header_bytes = Vec::new();

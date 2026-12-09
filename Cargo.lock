@@ -2558,6 +2558,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "tunneld-edge"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "axum",
+ "bytes",
+ "clap",
+ "dashmap",
+ "futures",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "metrics",
+ "metrics-exporter-prometheus",
+ "quinn",
+ "rustls",
+ "serde",
+ "serde_json",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite 0.24.0",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+ "tunneld-client",
+ "tunneld-core",
+ "tunneld-origin",
+ "tunneld-proto",
+ "uuid",
+]
+
+[[package]]
 name = "tunneld-origin"
 version = "0.1.0"
 dependencies = [
@@ -2602,43 +2639,6 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "tokio-util",
-]
-
-[[package]]
-name = "tunneld-relay"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "arc-swap",
- "axum",
- "bytes",
- "clap",
- "dashmap",
- "futures",
- "futures-util",
- "http",
- "http-body-util",
- "hyper",
- "hyper-util",
- "metrics",
- "metrics-exporter-prometheus",
- "quinn",
- "rustls",
- "serde",
- "serde_json",
- "subtle",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite 0.24.0",
- "tokio-util",
- "tracing",
- "tracing-subscriber",
- "tunneld-client",
- "tunneld-core",
- "tunneld-origin",
- "tunneld-proto",
- "uuid",
 ]
 
 [[package]]

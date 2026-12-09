@@ -1,4 +1,4 @@
-use crate::registry::RelayState;
+use crate::registry::EdgeState;
 use bytes::Bytes;
 use futures::{SinkExt, StreamExt};
 use http_body_util::{BodyExt, Full};
@@ -20,10 +20,7 @@ use tunneld_proto::{
 
 #[cfg(feature = "dev-tls")]
 #[allow(unreachable_code)]
-pub async fn run_eyeball_listener(
-    listen: SocketAddr,
-    state: Arc<RelayState>,
-) -> anyhow::Result<()> {
+pub async fn run_eyeball_listener(listen: SocketAddr, state: Arc<EdgeState>) -> anyhow::Result<()> {
     let listener = match TcpListener::bind(listen).await {
         Ok(l) => l,
         Err(e) => {
@@ -58,10 +55,7 @@ pub async fn run_eyeball_listener(
 }
 
 #[cfg(not(feature = "dev-tls"))]
-pub async fn run_eyeball_listener(
-    listen: SocketAddr,
-    state: Arc<RelayState>,
-) -> anyhow::Result<()> {
+pub async fn run_eyeball_listener(listen: SocketAddr, state: Arc<EdgeState>) -> anyhow::Result<()> {
     let _ = (listen, state);
     Err(anyhow::anyhow!(
         "dev-tls feature is required for run_eyeball_listener without configured certificates"
@@ -69,7 +63,7 @@ pub async fn run_eyeball_listener(
 }
 
 async fn handle_request(
-    state: Arc<RelayState>,
+    state: Arc<EdgeState>,
     req: Request<hyper::body::Incoming>,
 ) -> Result<Response<http_body_util::combinators::BoxBody<Bytes, hyper::Error>>, hyper::Error> {
     let host_header = req
@@ -169,26 +163,26 @@ async fn handle_request(
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(120);
     loop {
         if tokio::time::Instant::now() > deadline {
-            tracing::warn!("relay response exchange deadline exceeded");
+            tracing::warn!("edge response exchange deadline exceeded");
             break;
         }
         let bytes =
             match tokio::time::timeout(std::time::Duration::from_secs(30), framed.next()).await {
                 Ok(Some(Ok(b))) => b,
                 Ok(Some(Err(e))) => {
-                    tracing::warn!(%e, "relay frame read error");
+                    tracing::warn!(%e, "edge frame read error");
                     break;
                 }
                 Ok(None) => break,
                 Err(_) => {
-                    tracing::warn!("relay response read timeout");
+                    tracing::warn!("edge response read timeout");
                     break;
                 }
             };
         let env: Envelope = match tunneld_proto::decode(&bytes) {
             Ok(e) => e,
             Err(e) => {
-                tracing::warn!(%e, "decode relay response envelope");
+                tracing::warn!(%e, "decode edge response envelope");
                 break;
             }
         };

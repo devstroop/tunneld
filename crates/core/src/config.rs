@@ -6,7 +6,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Deserialize)]
 pub struct OriginConfig {
     #[serde(default)]
-    pub relay_url: String,
+    pub edge_url: String,
     #[serde(default)]
     pub tunnel_id: String,
     #[serde(default)]
@@ -26,7 +26,7 @@ pub struct OriginConfig {
     #[serde(default)]
     pub route: Option<String>,
     /// Runtime L3 activation is currently gated on `TUNNELD_L3_ENABLED=1`
-    /// (see origin/client/relay `run` paths); this field is reserved for
+    /// (see origin/client/edge `run` paths); this field is reserved for
     /// config-driven activation.
     #[serde(
         default,
@@ -114,7 +114,7 @@ fn default_ha() -> u8 {
 impl Default for OriginConfig {
     fn default() -> Self {
         Self {
-            relay_url: String::new(),
+            edge_url: String::new(),
             tunnel_id: String::new(),
             account_tag: String::new(),
             tunnel_secret: String::new(),
@@ -139,7 +139,7 @@ impl Default for OriginConfig {
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
-pub struct RelayConfig {
+pub struct EdgeConfig {
     #[serde(default)]
     pub listen: String,
     #[serde(default)]
@@ -149,7 +149,7 @@ pub struct RelayConfig {
     #[serde(default)]
     pub service_token_hash: Option<String>,
     /// Runtime L3 activation is currently gated on `TUNNELD_L3_ENABLED=1`
-    /// (see origin/client/relay `run` paths); this field is reserved for
+    /// (see origin/client/edge `run` paths); this field is reserved for
     /// config-driven activation.
     #[serde(
         default,
@@ -232,7 +232,7 @@ pub struct RelayConfig {
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ClientConfig {
     #[serde(default)]
-    pub relay_url: String,
+    pub edge_url: String,
     #[serde(default)]
     pub service_token: String,
     #[serde(default)]
@@ -240,7 +240,7 @@ pub struct ClientConfig {
     #[serde(default)]
     pub target: String,
     /// Runtime L3 activation is currently gated on `TUNNELD_L3_ENABLED=1`
-    /// (see origin/client/relay `run` paths); this field is reserved for
+    /// (see origin/client/edge `run` paths); this field is reserved for
     /// config-driven activation.
     #[serde(
         default,
