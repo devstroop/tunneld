@@ -349,6 +349,8 @@ async fn handle_stream(
     expected: Option<[u8; 32]>,
     dev_mode: bool,
 ) -> anyhow::Result<()> {
+    let request_id = uuid::Uuid::new_v4().to_string();
+    tracing::debug!(request_id = %request_id, "handling stream");
     // read first frame
     let mut buf4 = [0u8; 4];
     if let Err(e) = recv.read_exact(&mut buf4).await {
@@ -389,6 +391,7 @@ async fn handle_stream(
             };
             if !origin_ok {
                 tracing::warn!(account = %reg.auth.account_tag, "invalid origin credentials");
+                tunneld_core::metrics::errors_inc("auth");
                 let _ = send.finish();
                 return Ok(());
             }
@@ -436,6 +439,8 @@ async fn handle_stream(
         }
         MessageKind::ClientOpen => {
             tracing::info!("client open received");
+            tunneld_core::metrics::streams_inc();
+            let _stream_start = std::time::Instant::now();
             let co: ClientOpen = match tunneld_proto::decode(&env.payload) {
                 Ok(c) => c,
                 Err(e) => {
@@ -452,6 +457,7 @@ async fn handle_stream(
             };
             if !token_ok {
                 tracing::warn!("invalid service token");
+                tunneld_core::metrics::errors_inc("auth");
                 send_ack(&mut send, false, Some("invalid service token")).await?;
                 return Ok(());
             }
@@ -510,6 +516,8 @@ async fn handle_stream(
 
             let mut client_qs = QuinnBiStream { send, recv };
             let r = tokio::io::copy_bidirectional(&mut client_qs, &mut origin_qs).await;
+            tunneld_core::metrics::stream_duration_seconds(_stream_start.elapsed().as_secs_f64());
+            if r.is_err() { tunneld_core::metrics::errors_inc("proxy"); }
             match &r {
                 Ok(_) => tracing::info!(?r, "relay proxy ended"),
                 Err(e) => tracing::warn!(%e, "relay proxy failed"),
@@ -612,6 +620,7 @@ async fn handle_transport(
                 };
                 if !origin_ok {
                     tracing::warn!(account = %reg.auth.account_tag, "invalid origin credentials");
+                tunneld_core::metrics::errors_inc("auth");
                     // Send an explicit failure response so the origin doesn't block on read_exact.
                     let err_env =
                         Envelope::new(MessageKind::Error, b"invalid origin credentials".to_vec());
