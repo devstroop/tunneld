@@ -1,0 +1,172 @@
+//! Simple in-memory IP route table with longest-prefix lookup.
+
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Route {
+    pub destination: String,
+    pub gateway: Option<IpAddr>,
+    pub interface: Option<String>,
+    pub metric: u32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct RouteTable {
+    routes: Vec<Route>,
+}
+
+impl RouteTable {
+    pub fn new() -> Self {
+        Self { routes: Vec::new() }
+    }
+
+    pub fn add_route(&mut self, route: Route) {
+        self.routes.push(route);
+    }
+
+    pub fn remove_route(&mut self, destination: &str) {
+        self.routes.retain(|r| r.destination != destination);
+    }
+
+    pub fn list(&self) -> &[Route] {
+        &self.routes
+    }
+
+    pub fn lookup(&self, ip: IpAddr) -> Option<&Route> {
+        let mut best: Option<(u8, usize)> = None; // (prefix_len, index)
+        for (idx, r) in self.routes.iter().enumerate() {
+            if let Some((net, plen)) = parse_cidr(&r.destination) {
+                if same_family(net, ip) && contains(net, plen, ip) {
+                    match best {
+                        Some((best_plen, _)) if plen > best_plen => {
+                            best = Some((plen, idx));
+                        }
+                        None => best = Some((plen, idx)),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        best.map(|(_, idx)| &self.routes[idx])
+    }
+}
+
+fn same_family(a: IpAddr, b: IpAddr) -> bool {
+    a.is_ipv4() == b.is_ipv4()
+}
+
+fn contains(net: IpAddr, plen: u8, ip: IpAddr) -> bool {
+    match (net, ip) {
+        (IpAddr::V4(n), IpAddr::V4(i)) => {
+            if plen > 32 {
+                return false;
+            }
+            if plen == 0 {
+                return true;
+            }
+            let mask = if plen >= 32 {
+                u32::MAX
+            } else {
+                !((1u32 << (32 - plen)) - 1)
+            };
+            (u32::from(n) & mask) == (u32::from(i) & mask)
+        }
+        (IpAddr::V6(n), IpAddr::V6(i)) => {
+            if plen > 128 {
+                return false;
+            }
+            if plen == 0 {
+                return true;
+            }
+            let n = n.segments();
+            let i = i.segments();
+            let full = (plen / 16) as usize;
+            let rem = plen % 16;
+            for k in 0..full {
+                if n[k] != i[k] {
+                    return false;
+                }
+            }
+            if rem > 0 && full < 8 {
+                let mask = !((1u16 << (16 - rem)) - 1);
+                if (n[full] & mask) != (i[full] & mask) {
+                    return false;
+                }
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+fn parse_cidr(s: &str) -> Option<(IpAddr, u8)> {
+    if let Some((ip, plen)) = s.split_once('/') {
+        let ip: IpAddr = ip.parse().ok()?;
+        let plen: u8 = plen.parse().ok()?;
+        if ip.is_ipv4() {
+            if plen > 32 {
+                return None;
+            }
+        } else if plen > 128 {
+            return None;
+        }
+        Some((ip, plen))
+    } else {
+        // Treat bare IP as host route.
+        let ip: IpAddr = s.parse().ok()?;
+        let plen = if ip.is_ipv4() { 32 } else { 128 };
+        Some((ip, plen))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lookup_longest_prefix() {
+        let mut t = RouteTable::new();
+        t.add_route(Route {
+            destination: "10.0.0.0/8".into(),
+            gateway: None,
+            interface: Some("tun0".into()),
+            metric: 100,
+        });
+        t.add_route(Route {
+            destination: "10.1.2.0/24".into(),
+            gateway: Some("10.0.0.1".parse().unwrap()),
+            interface: None,
+            metric: 10,
+        });
+        let r = t.lookup("10.1.2.3".parse().unwrap()).unwrap();
+        assert_eq!(r.destination, "10.1.2.0/24");
+        let r = t.lookup("10.5.5.5".parse().unwrap()).unwrap();
+        assert_eq!(r.destination, "10.0.0.0/8");
+    }
+
+    #[test]
+    fn remove_route() {
+        let mut t = RouteTable::new();
+        t.add_route(Route {
+            destination: "192.168.0.0/16".into(),
+            gateway: None,
+            interface: None,
+            metric: 0,
+        });
+        t.remove_route("192.168.0.0/16");
+        assert!(t.lookup("192.168.1.1".parse().unwrap()).is_none());
+    }
+
+    #[test]
+    fn ipv6_lookup() {
+        let mut t = RouteTable::new();
+        t.add_route(Route {
+            destination: "2001:db8::/32".into(),
+            gateway: None,
+            interface: Some("tun0".into()),
+            metric: 0,
+        });
+        assert!(t.lookup("2001:db8::1234".parse().unwrap()).is_some());
+        assert!(t.lookup("2001:db9::1".parse().unwrap()).is_none());
+    }
+}
