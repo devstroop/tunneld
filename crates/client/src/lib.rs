@@ -185,6 +185,7 @@ async fn run_quic(relay: SocketAddr, listen: SocketAddr, target: String) -> Resu
                 let frame = encode_datagram(sid, payload);
                 if frame.len() > 1200 {
                     warn!("dropped oversized datagram");
+                    tunneld_core::metrics::datagram_drop("oversized");
                     continue;
                 }
                 if let Err(e) = conn.send_datagram(Bytes::from(frame)) {
@@ -298,6 +299,7 @@ async fn run_ws(relay: SocketAddr, listen: SocketAddr, target: String) -> Result
                 let frame = encode_datagram(sid, payload);
                 if frame.len() > 1200 {
                     warn!("dropped oversized datagram");
+                    tunneld_core::metrics::datagram_drop("oversized");
                     continue;
                 }
                 write

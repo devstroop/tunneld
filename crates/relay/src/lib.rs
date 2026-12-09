@@ -824,6 +824,7 @@ async fn cleanup_client(
 
 fn drop_oversized() {
     warn!("dropped oversized datagram");
+    tunneld_core::metrics::datagram_drop("oversized");
 }
 
 fn resolve_target(target: &str) -> (IpAddr, u16) {
