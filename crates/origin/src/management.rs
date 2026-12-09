@@ -2,10 +2,12 @@
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
+use axum::Extension;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use axum::ServiceExt;
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde::Deserialize;
 use serde_json::json;
@@ -82,8 +84,7 @@ async fn serve_management_inner(
         .route("/hostdetails", get(host_details))
         .route("/details", get(host_details))
         .route("/logs", get(logs_ws))
-        .route("/metrics", get(metrics_handler))
-        .with_state(state.clone());
+        .route("/metrics", get(metrics_handler));
 
     if config.enable_diagnostics {
         router = router
@@ -91,6 +92,8 @@ async fn serve_management_inner(
             .route("/debug/pprof/heap", get(pprof_heap))
             .route("/debug/pprof/goroutine", get(pprof_goroutine));
     }
+
+    router = router.layer(Extension(state.clone()));
 
     let listener = TcpListener::bind(config.listen).await?;
     tracing::info!(addr = %config.listen, "origin management server listening");
@@ -107,7 +110,7 @@ async fn serve_management_inner(
 // ---- handlers ----
 
 async fn ping(
-    State(state): State<Arc<ManagementState>>,
+    Extension(state): Extension<Arc<ManagementState>>,
     headers: HeaderMap,
     Query(q): Query<HostDetailsQuery>,
 ) -> Response {
@@ -118,7 +121,7 @@ async fn ping(
 }
 
 async fn ping_head(
-    State(state): State<Arc<ManagementState>>,
+    Extension(state): Extension<Arc<ManagementState>>,
     headers: HeaderMap,
     Query(q): Query<HostDetailsQuery>,
 ) -> StatusCode {
@@ -137,7 +140,7 @@ struct HostDetailsQuery {
 }
 
 async fn host_details(
-    State(state): State<Arc<ManagementState>>,
+    Extension(state): Extension<Arc<ManagementState>>,
     headers: HeaderMap,
     Query(q): Query<HostDetailsQuery>,
 ) -> Response {
@@ -161,7 +164,7 @@ async fn host_details(
 }
 
 async fn metrics_handler(
-    State(state): State<Arc<ManagementState>>,
+    Extension(state): Extension<Arc<ManagementState>>,
     headers: HeaderMap,
     Query(q): Query<HostDetailsQuery>,
 ) -> Response {
@@ -178,7 +181,7 @@ async fn metrics_handler(
 
 async fn logs_ws(
     ws: WebSocketUpgrade,
-    State(state): State<Arc<ManagementState>>,
+    Extension(state): Extension<Arc<ManagementState>>,
     headers: HeaderMap,
     Query(q): Query<HostDetailsQuery>,
 ) -> Response {
@@ -214,7 +217,7 @@ async fn handle_logs_socket(mut socket: WebSocket) {
 }
 
 async fn pprof_index(
-    State(state): State<Arc<ManagementState>>,
+    Extension(state): Extension<Arc<ManagementState>>,
     headers: HeaderMap,
     Query(q): Query<HostDetailsQuery>,
 ) -> Response {
@@ -225,7 +228,7 @@ async fn pprof_index(
 }
 
 async fn pprof_heap(
-    State(state): State<Arc<ManagementState>>,
+    Extension(state): Extension<Arc<ManagementState>>,
     headers: HeaderMap,
     Query(q): Query<HostDetailsQuery>,
 ) -> Response {
@@ -240,7 +243,7 @@ async fn pprof_heap(
 }
 
 async fn pprof_goroutine(
-    State(state): State<Arc<ManagementState>>,
+    Extension(state): Extension<Arc<ManagementState>>,
     headers: HeaderMap,
     Query(q): Query<HostDetailsQuery>,
 ) -> Response {
