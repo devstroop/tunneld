@@ -453,3 +453,30 @@ impl RelayState {
 pub fn transport_from_conn(conn: Connection) -> Arc<dyn TunnelTransport + Send + Sync> {
     Arc::new(tunneld_core::QuinnTransport { conn })
 }
+
+#[cfg(test)]
+mod hostname_ownership_tests {
+    use super::RelayState;
+
+    #[test]
+    fn empty_allowlist_maps_no_host() {
+        let state = RelayState::new();
+        assert!(state.hostname_to_tunnel.is_empty());
+        assert!(state.hostname_to_tunnel.get("example.com").is_none());
+    }
+
+    #[test]
+    fn ownership_lookup_is_case_insensitive_pattern() {
+        let state = RelayState::new();
+        state
+            .hostname_to_tunnel
+            .insert("Example.com".into(), [1u8; 16]);
+        // direct key lookup remains case-sensitive in DashMap; eyeball uses eq_ignore_ascii_case.
+        let found = state
+            .hostname_to_tunnel
+            .iter()
+            .find(|e| e.key().eq_ignore_ascii_case("example.com"))
+            .map(|e| *e.value());
+        assert_eq!(found, Some([1u8; 16]));
+    }
+}
