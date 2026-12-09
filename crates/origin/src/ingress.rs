@@ -12,6 +12,10 @@ pub struct IngressRule {
     /// Relative weight for load balancing among equally-specific rules.
     /// A value of 0 is treated as 1.
     pub weight: u32,
+    /// Optional HTTP path used for active health checks.
+    pub health_check_path: Option<String>,
+    /// Shared health flag updated by the background health checker.
+    pub healthy: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Default for IngressRule {
@@ -22,6 +26,8 @@ impl Default for IngressRule {
             service_url: String::new(),
             methods: Vec::new(),
             weight: 1,
+            health_check_path: None,
+            healthy: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         }
     }
 }
@@ -34,6 +40,8 @@ impl IngressRule {
             service_url: service_url.into(),
             methods: Vec::new(),
             weight: 1,
+            health_check_path: None,
+            healthy: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         }
     }
 

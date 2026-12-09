@@ -66,6 +66,8 @@ async fn http_get_end_to_end() {
             service_url: format!("http://{}", local_addr),
             methods: Vec::new(),
             weight: 1,
+            health_check_path: None,
+            healthy: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
         }],
         ..Default::default()
     };
