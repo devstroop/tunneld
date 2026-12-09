@@ -109,35 +109,39 @@ mod linux {
                 }
             }
 
-            // Prepare ifreq
-            let mut ifr: libc::ifreq = unsafe { std::mem::zeroed() };
-            let name_bytes = cfg.name.as_bytes();
-            let n = name_bytes.len().min(libc::IFNAMSIZ - 1);
-            for i in 0..n {
-                ifr.ifr_name[i] = name_bytes[i] as i8;
-            }
-            let flags = libc::IFF_TUN | libc::IFF_NO_PI;
-            ifr.ifr_ifru.ifru_flags = flags as i16;
-
-            let ret = unsafe { libc::ioctl(file.as_raw_fd(), libc::TUNSETIFF, &mut ifr) };
-            if ret < 0 {
-                return Err(anyhow::anyhow!(
-                    "TUNSETIFF failed: {}",
-                    std::io::Error::last_os_error()
-                ));
-            }
-
-            // Read back actual name
-            let mut name = String::new();
-            for c in ifr.ifr_name.iter() {
-                if *c == 0 {
-                    break;
+            // Prepare ifreq in a scoped block so non-Send libc::ifreq is dropped
+            // before any await point, keeping this future Send.
+            let name = {
+                let mut ifr: libc::ifreq = unsafe { std::mem::zeroed() };
+                let name_bytes = cfg.name.as_bytes();
+                let n = name_bytes.len().min(libc::IFNAMSIZ - 1);
+                for i in 0..n {
+                    ifr.ifr_name[i] = name_bytes[i] as i8;
                 }
-                name.push(*c as u8 as char);
-            }
-            if name.is_empty() {
-                name = cfg.name.clone();
-            }
+                let flags = libc::IFF_TUN | libc::IFF_NO_PI;
+                ifr.ifr_ifru.ifru_flags = flags as i16;
+
+                let ret = unsafe { libc::ioctl(file.as_raw_fd(), libc::TUNSETIFF, &mut ifr) };
+                if ret < 0 {
+                    return Err(anyhow::anyhow!(
+                        "TUNSETIFF failed: {}",
+                        std::io::Error::last_os_error()
+                    ));
+                }
+
+                let mut name = String::new();
+                for c in ifr.ifr_name.iter() {
+                    if *c == 0 {
+                        break;
+                    }
+                    name.push(*c as u8 as char);
+                }
+                if name.is_empty() {
+                    cfg.name.clone()
+                } else {
+                    name
+                }
+            };
 
             // Configure address via iproute2 if available.
             let addr_str = cfg.address.to_string();
