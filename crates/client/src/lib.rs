@@ -27,6 +27,9 @@ pub fn crate_name() -> &'static str {
     "client"
 }
 
+pub mod error;
+pub use error::*;
+
 fn _install_crypto() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
@@ -341,3 +344,10 @@ async fn write_frame(send: &mut quinn::SendStream, bytes: &[u8]) -> anyhow::Resu
     send.flush().await?;
     Ok(())
 }
+pub use error as errors;
+
+// Re-export core hardening primitives for convenience.
+pub use tunneld_core::backpressure;
+pub use tunneld_core::circuit_breaker;
+pub use tunneld_core::reconnect;
+pub use tunneld_core::drain;
