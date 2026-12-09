@@ -92,7 +92,8 @@ async fn run_quic(relay: SocketAddr, listen: SocketAddr, target: String) -> Resu
                 None
             } else {
                 let cfg = tunneld_core::tun::TunConfig {
-                    name: std::env::var("TUNNELD_L3_IFACE").unwrap_or_else(|_| "tun-tunneld".into()),
+                    name: std::env::var("TUNNELD_L3_IFACE")
+                        .unwrap_or_else(|_| "tun-tunneld".into()),
                     address: std::env::var("TUNNELD_L3_IP")
                         .ok()
                         .and_then(|s| s.parse().ok())
@@ -116,10 +117,10 @@ async fn run_quic(relay: SocketAddr, listen: SocketAddr, target: String) -> Resu
                                             warn!(%e, "failed to send L3 datagram to relay");
                                         }
                                     }
-                                        Err(e) => {
-                                            warn!(%e, "L3 TUN read failed; stopping forwarding");
-                                            break;
-                                        }
+                                    Err(e) => {
+                                        warn!(%e, "L3 TUN read failed; stopping forwarding");
+                                        break;
+                                    }
                                 }
                             }
                         });

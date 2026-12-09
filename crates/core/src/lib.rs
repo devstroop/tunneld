@@ -2,15 +2,16 @@
 
 pub mod auth;
 pub mod config;
+pub mod validation;
 pub use tunneld_proto::packet;
+pub mod l3;
 pub mod metrics;
+pub mod route;
 pub mod shutdown;
 pub mod tls;
 pub mod tracing_init;
 pub mod transport;
-pub mod route;
 pub mod tun;
-pub mod l3;
 pub mod error;
 pub mod backpressure;
 pub mod circuit_breaker;

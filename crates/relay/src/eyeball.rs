@@ -79,6 +79,9 @@ async fn handle_request(
         .unwrap_or("")
         .to_string();
     let host = tunneld_core::strip_port(&host_header).to_string();
+    if tunneld_proto::validation::validate_hostname(&host).is_err() {
+        return Ok(error_response(StatusCode::BAD_REQUEST));
+    }
 
     let (parts, body) = req.into_parts();
     let collected =

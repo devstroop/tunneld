@@ -72,55 +72,57 @@ pub async fn run(relay: SocketAddr) -> Result<()> {
             Arc::new(Mutex::new(Vec::new()));
         // Optional L3/TUN forwarding (env-gated).
         let l3_enabled = std::env::var("TUNNELD_L3_ENABLED").ok().as_deref() == Some("1");
-        let l3_tun: Option<std::sync::Arc<tunneld_core::tun::TunDevice>> =
-            if l3_enabled && tunneld_core::tun::is_supported() {
-                if let Err(e) = tunneld_core::tun::check_privileges() {
-                    tracing::warn!(%e, "L3 disabled: insufficient privileges");
-                    None
-                } else {
-                    let cfg = tunneld_core::tun::TunConfig {
-                        name: std::env::var("TUNNELD_L3_IFACE").unwrap_or_else(|_| "tun-tunneld".into()),
-                        address: std::env::var("TUNNELD_L3_IP")
-                            .ok()
-                            .and_then(|s| s.parse().ok())
-                            .unwrap_or_else(|| "10.0.0.1".parse().unwrap()),
-                        prefix_len: 24,
-                        mtu: 1500,
-                        enabled: true,
-                    };
-                    match tunneld_core::tun::TunDevice::open(&cfg).await {
-                        Ok(dev) => {
-                            let tun = std::sync::Arc::new(dev);
-                            let tun2 = tun.clone();
-                            let conn_t = conn.clone();
-                            tokio::spawn(async move {
-                                loop {
-                                    let pkt = tun2.read_packet().await;
-                                    match pkt {
-                                        Ok(p) => {
-                                            let frame = encode_datagram(0, &p);
-                                            if let Err(e) = conn_t.send_datagram(Bytes::from(frame)) {
-                                                warn!(%e, "failed to send L3 datagram to relay");
-                                            }
-                                        }
-                                        Err(e) => {
-                                            warn!(%e, "L3 TUN read failed; stopping forwarding");
-                                            break;
+        let l3_tun: Option<std::sync::Arc<tunneld_core::tun::TunDevice>> = if l3_enabled
+            && tunneld_core::tun::is_supported()
+        {
+            if let Err(e) = tunneld_core::tun::check_privileges() {
+                tracing::warn!(%e, "L3 disabled: insufficient privileges");
+                None
+            } else {
+                let cfg = tunneld_core::tun::TunConfig {
+                    name: std::env::var("TUNNELD_L3_IFACE")
+                        .unwrap_or_else(|_| "tun-tunneld".into()),
+                    address: std::env::var("TUNNELD_L3_IP")
+                        .ok()
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or_else(|| "10.0.0.1".parse().unwrap()),
+                    prefix_len: 24,
+                    mtu: 1500,
+                    enabled: true,
+                };
+                match tunneld_core::tun::TunDevice::open(&cfg).await {
+                    Ok(dev) => {
+                        let tun = std::sync::Arc::new(dev);
+                        let tun2 = tun.clone();
+                        let conn_t = conn.clone();
+                        tokio::spawn(async move {
+                            loop {
+                                let pkt = tun2.read_packet().await;
+                                match pkt {
+                                    Ok(p) => {
+                                        let frame = encode_datagram(0, &p);
+                                        if let Err(e) = conn_t.send_datagram(Bytes::from(frame)) {
+                                            warn!(%e, "failed to send L3 datagram to relay");
                                         }
                                     }
+                                    Err(e) => {
+                                        warn!(%e, "L3 TUN read failed; stopping forwarding");
+                                        break;
+                                    }
                                 }
-                            });
-                            Some(tun)
-                        }
-                        Err(e) => {
-                            tracing::warn!(%e, "L3 disabled: failed to open TUN");
-                            None
-                        }
+                            }
+                        });
+                        Some(tun)
+                    }
+                    Err(e) => {
+                        tracing::warn!(%e, "L3 disabled: failed to open TUN");
+                        None
                     }
                 }
-            } else {
-                None
-            };
+            }
+        } else {
+            None
+        };
 
         let conn_for_dg = conn.clone();
         let sessions_for_dg = sessions.clone();

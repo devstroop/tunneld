@@ -8,6 +8,7 @@ members = [
     "crates/client",
 ]
 default-members = ["crates/origin", "crates/relay", "crates/client"]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.0"
