@@ -194,7 +194,6 @@ pub struct SendLocalConfiguration {
     pub routes: Vec<u8>,
 }
 
-
 // L3 / ICMP v2 wire helpers
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct L3Register {
@@ -219,6 +218,8 @@ pub struct L3Packet {
 
 pub mod packet;
 pub use packet::*;
+pub mod validation;
+pub use validation::*;
 
 #[derive(Debug, Error)]
 pub enum ProtoError {
@@ -232,6 +233,12 @@ pub enum ProtoError {
     UnknownKind(u16),
     #[error("serialization error: {0}")]
     Serde(String),
+    #[error("invalid hostname: {0}")]
+    InvalidHostname(String),
+    #[error("invalid path: {0}")]
+    InvalidPath(String),
+    #[error("invalid header: {0}")]
+    InvalidHeader(String),
 }
 
 pub fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, ProtoError> {

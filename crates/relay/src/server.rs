@@ -274,6 +274,10 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<RelayState
         Ok(r) => r,
         Err(_) => return,
     };
+    if tunneld_proto::validation::Validate::validate(&reg).is_err() {
+        tracing::warn!("origin registration rejected: invalid registration");
+        return;
+    }
     // ownership: tunnel must be present in the configured allowlist.
     // An empty allowlist admits nothing (no implicit allow-all).
     let allowed = !state.hostname_to_tunnel.is_empty()
