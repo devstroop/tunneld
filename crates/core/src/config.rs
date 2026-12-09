@@ -44,6 +44,19 @@ pub struct OriginConfig {
         alias = "allow-unauthenticated"
     )]
     pub dev_mode: bool,
+    // TLS / CA hardening
+    #[serde(default, alias = "cert", alias = "tls_cert", alias = "certificate", alias = "tls_cert_path", alias = "tls-certificate")]
+    pub cert_path: Option<String>,
+    #[serde(default, alias = "key", alias = "tls_key", alias = "tls_key_path", alias = "private_key")]
+    pub key_path: Option<String>,
+    #[serde(default, alias = "certs_dir", alias = "cert_dir", alias = "tls_certs_dir")]
+    pub certs_dir: Option<String>,
+    #[serde(default, alias = "ca", alias = "ca_cert", alias = "ca_bundle", alias = "tls_ca", alias = "tls_ca_path", alias = "ca_cert_path", alias = "root_ca")]
+    pub ca_path: Option<String>,
+    #[serde(default, alias = "pin", alias = "pinned", alias = "pinned_cert", alias = "cert_pin", alias = "tls_pin", alias = "tls_pinned_cert")]
+    pub pinned_cert: Option<String>,
+    #[serde(default, alias = "min_tls_version", alias = "tls_minimum_version", alias = "minimum_tls_version")]
+    pub tls_min_version: Option<String>,
 }
 
 fn default_ha() -> u8 {
@@ -67,6 +80,12 @@ impl Default for OriginConfig {
             l3_cidr: None,
             l3_mtu: None,
             dev_mode: false,
+            cert_path: None,
+            key_path: None,
+            certs_dir: None,
+            ca_path: None,
+            pinned_cert: None,
+            tls_min_version: None,
         }
     }
 }
@@ -99,6 +118,19 @@ pub struct RelayConfig {
         alias = "dev"
     )]
     pub dev_mode: bool,
+    // TLS / CA hardening
+    #[serde(default, alias = "cert", alias = "tls_cert", alias = "certificate", alias = "tls_cert_path", alias = "tls-certificate")]
+    pub cert_path: Option<String>,
+    #[serde(default, alias = "key", alias = "tls_key", alias = "tls_key_path", alias = "private_key")]
+    pub key_path: Option<String>,
+    #[serde(default, alias = "certs_dir", alias = "cert_dir", alias = "tls_certs_dir")]
+    pub certs_dir: Option<String>,
+    #[serde(default, alias = "ca", alias = "ca_cert", alias = "ca_bundle", alias = "tls_ca", alias = "tls_ca_path", alias = "ca_cert_path", alias = "root_ca")]
+    pub ca_path: Option<String>,
+    #[serde(default, alias = "pin", alias = "pinned", alias = "pinned_cert", alias = "cert_pin", alias = "tls_pin", alias = "tls_pinned_cert")]
+    pub pinned_cert: Option<String>,
+    #[serde(default, alias = "min_tls_version", alias = "tls_minimum_version", alias = "minimum_tls_version")]
+    pub tls_min_version: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -130,6 +162,13 @@ pub struct ClientConfig {
         alias = "allow-unauthenticated"
     )]
     pub dev_mode: bool,
+    // TLS / CA hardening
+    #[serde(default, alias = "ca", alias = "ca_cert", alias = "ca_bundle", alias = "tls_ca", alias = "tls_ca_path", alias = "ca_cert_path", alias = "root_ca")]
+    pub ca_path: Option<String>,
+    #[serde(default, alias = "pin", alias = "pinned", alias = "pinned_cert", alias = "cert_pin", alias = "tls_pin", alias = "tls_pinned_cert")]
+    pub pinned_cert: Option<String>,
+    #[serde(default, alias = "min_tls_version", alias = "tls_minimum_version", alias = "minimum_tls_version")]
+    pub tls_min_version: Option<String>,
 }
 
 pub fn load_toml<T: for<'de> Deserialize<'de>>(path: &Path) -> anyhow::Result<T> {
