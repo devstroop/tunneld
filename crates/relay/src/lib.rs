@@ -44,11 +44,11 @@ enum ClientSink {
 }
 
 impl ClientSink {
-    async fn send_datagram(&self, data: Bytes) {
+    async fn send_datagram(&self, data: Bytes) -> Result<(), ()> {
         match self {
-            ClientSink::Quic(c) => {
-                let _ = c.send_datagram(data);
-            }
+            ClientSink::Quic(c) => c.send_datagram(data).map_err(|e| {
+                debug!(%e, "quic client send_datagram failed");
+            }),
             ClientSink::Ws(tx) => {
                 if let Err(e) = tx.try_send(data) {
                     match e {
@@ -59,6 +59,9 @@ impl ClientSink {
                             debug!("ws client channel closed");
                         }
                     }
+                    Err(())
+                } else {
+                    Ok(())
                 }
             }
         }
@@ -324,11 +327,30 @@ async fn origin_recv_loop(conn: Connection, sessions: Arc<Mutex<SessionTable>>) 
                     continue;
                 }
                 if let Some((relay_sid, payload)) = decode_datagram(&data) {
+                    if relay_sid == 0 {
+                        // L3 raw IP forwarding to all connected clients.
+                        let clients: Vec<ClientSink> = {
+                            let mut out = Vec::new();
+                            for entry in sessions.lock().await.sessions.values() {
+                                out.push(entry.client.clone());
+                            }
+                            out
+                        };
+                        let frame = encode_datagram(0, payload);
+                        for c in clients {
+                            if let Err(()) = c.send_datagram(Bytes::from(frame.clone())).await {
+                                warn!("failed to forward L3 datagram to client");
+                            }
+                        }
+                        continue;
+                    }
                     let entry = sessions.lock().await.sessions.get(&relay_sid).cloned();
                     if let Some(entry) = entry {
                         let frame = encode_datagram(entry.client_sid, payload);
                         if frame.len() <= MAX_DATAGRAM {
-                            entry.client.send_datagram(Bytes::from(frame)).await;
+                            if let Err(()) = entry.client.send_datagram(Bytes::from(frame)).await {
+                                warn!(client_sid = entry.client_sid, "failed to forward datagram to client");
+                            }
                         } else {
                             drop_oversized();
                         }
@@ -358,6 +380,17 @@ async fn client_recv_loop_quic(
                 let Some((client_sid, payload)) = decode_datagram(&data) else {
                     continue;
                 };
+                if client_sid == 0 {
+                    // L3 raw IP forwarding to origin.
+                    let origin_conn = origin_slot.lock().await.clone();
+                    if let Some(oc) = origin_conn {
+                        let frame = encode_datagram(0, payload);
+                        if let Err(e) = oc.send_datagram(Bytes::from(frame)) {
+                            warn!(%e, "failed to forward L3 datagram to origin");
+                        }
+                    }
+                    continue;
+                }
                 // already mapped?
                 // Atomic lookup + reservation.
                 let (existing, reserved) = {
@@ -575,6 +608,16 @@ async fn handle_ws_conn(
         if let Message::Binary(bin) = msg {
             // if it's a datagram frame
             if let Some((client_sid, payload)) = decode_datagram(&bin) {
+                if client_sid == 0 {
+                    let origin_conn = origin_slot.lock().await.clone();
+                    if let Some(oc) = origin_conn {
+                        let frame = encode_datagram(0, payload);
+                        if let Err(e) = oc.send_datagram(Bytes::from(frame)) {
+                            warn!(%e, "failed to forward L3 datagram to origin");
+                        }
+                    }
+                    continue;
+                }
                 let (existing, reserved) = {
                     let mut table = sessions.lock().await;
                     let e = table.client_sessions.get(&(cid, client_sid)).copied();
