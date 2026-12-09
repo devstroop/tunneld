@@ -7,6 +7,7 @@ use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tracing;
+#[cfg(feature = "dev-tls")]
 use tunneld_core::tls::dev_server_config;
 use tunneld_proto::{
     decode, encode, BodyChunk, BodyEnd, Envelope, HttpRequestHead, HttpResponseHead, MessageKind,
@@ -30,6 +31,7 @@ pub struct RelayHandle {
     pub state: Arc<RelayState>,
 }
 
+#[cfg(feature = "dev-tls")]
 pub async fn spawn_relay(
     tcp_proxy: bool,
     http_proxy: bool,
@@ -162,6 +164,20 @@ pub async fn spawn_relay(
         state,
     })
 }
+
+#[cfg(not(feature = "dev-tls"))]
+pub async fn spawn_relay(
+    tcp_proxy: bool,
+    http_proxy: bool,
+    socks_proxy: bool,
+    tcp_target: Option<(String, u16)>,
+) -> anyhow::Result<RelayHandle> {
+    let _ = (tcp_proxy, http_proxy, socks_proxy, tcp_target);
+    Err(anyhow::anyhow!(
+        "dev-tls feature is required for spawn_relay without configured certificates"
+    ))
+}
+
 
 async fn handle_origin_conn(conn: quinn::Connection, state: Arc<RelayState>) -> anyhow::Result<()> {
     loop {
