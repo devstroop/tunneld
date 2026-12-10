@@ -1,0 +1,56 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  build:
+    name: Build and release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --workspace --release
+      - name: Generate SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: sbom.spdx.json
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+      - name: Sign artifacts
+        run: |
+          set -euo pipefail
+          for f in \
+            target/release/tunneld-origin \
+            target/release/tunneld-edge \
+            target/release/tunneld-client \
+            sbom.spdx.json; do
+            cosign sign-blob --yes "$f" \
+              --output-signature "$f.sig" \
+              --output-certificate "$f.pem"
+          done
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            target/release/tunneld-origin
+            target/release/tunneld-origin.sig
+            target/release/tunneld-origin.pem
+            target/release/tunneld-edge
+            target/release/tunneld-edge.sig
+            target/release/tunneld-edge.pem
+            target/release/tunneld-client
+            target/release/tunneld-client.sig
+            target/release/tunneld-client.pem
+            sbom.spdx.json
+            sbom.spdx.json.sig
+            sbom.spdx.json.pem
