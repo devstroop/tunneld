@@ -8,6 +8,10 @@ pub struct L3Config {
     pub cidr: String,
     pub mtu: u16,
     pub origin_ip: Option<IpAddr>,
+    /// CIDRs to route through the tunnel (split tunnel include). Empty = all.
+    pub include_routes: Vec<String>,
+    /// CIDRs to exclude from the tunnel (split tunnel exclude).
+    pub exclude_routes: Vec<String>,
 }
 
 impl Default for L3Config {
@@ -17,6 +21,8 @@ impl Default for L3Config {
             cidr: "10.0.0.0/24".into(),
             mtu: 1500,
             origin_ip: None,
+            include_routes: Vec::new(),
+            exclude_routes: Vec::new(),
         }
     }
 }
@@ -101,6 +107,37 @@ impl ClientIpAllocator {
     }
 }
 
+
+/// Split-tunnel decision: returns true if `ip` should be routed through the
+/// tunnel given include/exclude CIDR lists.
+pub fn split_tunnel_allowed(ip: IpAddr, includes: &[String], excludes: &[String]) -> bool {
+    // Excludes take precedence.
+    for e in excludes {
+        if cidr_contains(e, ip) {
+            return false;
+        }
+    }
+    if includes.is_empty() {
+        return true;
+    }
+    includes.iter().any(|i| cidr_contains(i, ip))
+}
+
+fn cidr_contains(cidr: &str, ip: IpAddr) -> bool {
+    // Normalize/validate up front and delegate to the shared route parser so
+    // split-tunnel decisions agree with the route table on malformed/boundary
+    // inputs instead of reimplementing prefix matching here.
+    let cidr = cidr.trim();
+    if cidr.is_empty() {
+        return false;
+    }
+    match crate::route::parse_cidr(cidr) {
+        Some((net, plen)) => crate::route::contains(net, plen, ip),
+        None => false,
+    }
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +154,18 @@ mod tests {
     fn from_cidr() {
         let a = ClientIpAllocator::from_cidr("192.168.5.0/24").unwrap();
         assert_eq!(a.gateway().to_string(), "192.168.5.1");
+    }
+
+    #[test]
+    fn split_tunnel_basic() {
+        use std::net::IpAddr;
+        let includes = vec!["10.0.0.0/8".to_string()];
+        let excludes = vec!["10.1.2.3/32".to_string()];
+        assert!(!split_tunnel_allowed("10.1.2.3".parse::<IpAddr>().unwrap(), &includes, &excludes));
+        assert!(split_tunnel_allowed("10.5.0.1".parse::<IpAddr>().unwrap(), &includes, &excludes));
+        assert!(!split_tunnel_allowed("192.168.1.1".parse::<IpAddr>().unwrap(), &includes, &excludes));
+        // empty includes => all allowed (subject to excludes)
+        assert!(split_tunnel_allowed("192.168.1.1".parse::<IpAddr>().unwrap(), &[], &[]));
     }
 
     #[test]

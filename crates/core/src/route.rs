@@ -55,7 +55,7 @@ fn same_family(a: IpAddr, b: IpAddr) -> bool {
     a.is_ipv4() == b.is_ipv4()
 }
 
-fn contains(net: IpAddr, plen: u8, ip: IpAddr) -> bool {
+pub fn contains(net: IpAddr, plen: u8, ip: IpAddr) -> bool {
     match (net, ip) {
         (IpAddr::V4(n), IpAddr::V4(i)) => {
             if plen > 32 {
@@ -99,7 +99,7 @@ fn contains(net: IpAddr, plen: u8, ip: IpAddr) -> bool {
     }
 }
 
-fn parse_cidr(s: &str) -> Option<(IpAddr, u8)> {
+pub fn parse_cidr(s: &str) -> Option<(IpAddr, u8)> {
     if let Some((ip, plen)) = s.split_once('/') {
         let ip: IpAddr = ip.parse().ok()?;
         let plen: u8 = plen.parse().ok()?;
