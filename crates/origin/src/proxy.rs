@@ -446,9 +446,11 @@ pub async fn run_origin(
         }
     };
     if newly_started {
-        let hi = ingress.clone();
+        // Pass a weak reference so the spawned task does not keep the ingress
+        // instance alive (which would prevent pruning / leak tasks).
+        let weak = std::sync::Arc::downgrade(&ingress);
         tokio::spawn(async move {
-            crate::ingress::run_health_checks(hi).await;
+            crate::ingress::run_health_checks(weak).await;
         });
     }
     use quinn::crypto::rustls::QuicClientConfig;

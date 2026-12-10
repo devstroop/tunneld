@@ -183,6 +183,29 @@ impl IngressTable {
 /// `replace_ingress_table` when swapping tables so the previous counter is
 /// carried over automatically.
 pub type SharedIngress = Arc<ArcSwap<IngressTable>>;
+/// Weak reference to a [`SharedIngress`], used by background tasks so they do
+/// not keep the instance alive.
+pub type WeakIngress = std::sync::Weak<ArcSwap<IngressTable>>;
+
+/// Convert either a strong or weak ingress reference into a [`WeakIngress`].
+pub trait IntoWeakIngress {
+    fn into_weak_ingress(self) -> WeakIngress;
+}
+impl IntoWeakIngress for SharedIngress {
+    fn into_weak_ingress(self) -> WeakIngress {
+        Arc::downgrade(&self)
+    }
+}
+impl IntoWeakIngress for WeakIngress {
+    fn into_weak_ingress(self) -> WeakIngress {
+        self
+    }
+}
+impl IntoWeakIngress for &SharedIngress {
+    fn into_weak_ingress(self) -> WeakIngress {
+        Arc::downgrade(self)
+    }
+}
 
 /// Replace the table stored in `shared` while preserving the previous table's
 /// load-balancing counter.
@@ -216,7 +239,8 @@ pub fn replace_ingress_table(shared: &SharedIngress, mut new_table: IngressTable
     shared.store(Arc::new(new_table));
 }
 
-pub async fn run_health_checks(shared: SharedIngress) {
+pub async fn run_health_checks<I: IntoWeakIngress>(ingress: I) {
+    let weak = ingress.into_weak_ingress();
     use std::collections::{HashMap, HashSet};
     use std::time::Duration;
 
@@ -239,6 +263,10 @@ pub async fn run_health_checks(shared: SharedIngress) {
     let mut previous_arcs: HashSet<usize> = HashSet::new();
 
     loop {
+        let shared = match weak.upgrade() {
+            Some(s) => s,
+            None => return,
+        };
         let table = shared.load();
 
         // Collect the probe targets up front so we can probe them concurrently
@@ -339,6 +367,7 @@ pub async fn run_health_checks(shared: SharedIngress) {
         streaks.retain(|key, _| active_arcs.contains(key));
         arc_identities.retain(|key, _| active_arcs.contains(key));
 
+        drop(shared);
         tokio::time::sleep(Duration::from_secs(5)).await;
     }
 }
