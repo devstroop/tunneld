@@ -482,3 +482,6 @@ pub use tunneld_core::backpressure;
 pub use tunneld_core::circuit_breaker;
 pub use tunneld_core::drain;
 pub use tunneld_core::reconnect;
+
+// Quick tunnel helpers.
+pub use tunneld_core::quick_tunnel::*;

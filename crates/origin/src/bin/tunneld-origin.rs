@@ -46,6 +46,8 @@ struct Args {
     // client-access mode
     #[arg(short, long, default_value = "127.0.0.1:8080")]
     target: String,
+    #[arg(long)]
+    url: Option<String>,
     #[arg(short, long, default_value = "default")]
     account: String,
     #[arg(long)]
@@ -88,7 +90,7 @@ async fn main() -> anyhow::Result<()> {
         tunneld_core::metrics::record_build_info();
     }
 
-    let client_access_mode = args.dev_mode || args.service_token.is_some();
+    let client_access_mode = args.dev_mode || args.service_token.is_some() || args.url.is_some();
 
     let shutdown = signal_token();
 
@@ -329,7 +331,11 @@ async fn main() -> anyhow::Result<()> {
     drop(send);
     drop(recv);
 
-    let target = args.target.clone();
+    let target = if let Some(url) = &args.url {
+        origin_target_from_url(url)?
+    } else {
+        args.target.clone()
+    };
     loop {
         tokio::select! {
             _ = shutdown.cancelled() => { break; }
@@ -514,6 +520,74 @@ async fn register_transport(transport: &dyn TunnelTransport) -> anyhow::Result<(
     }
     let _resp: RegisterConnectionResponse = tunneld_proto::decode(&resp_env.payload)?;
     Ok(())
+}
+
+fn origin_target_from_url(url: &str) -> anyhow::Result<String> {
+    if url.contains("://") {
+        let parsed =
+            url::Url::parse(url).map_err(|e| anyhow::anyhow!("invalid --url {:?}: {}", url, e))?;
+        let host = parsed
+            .host_str()
+            .ok_or_else(|| anyhow::anyhow!("invalid --url {:?}: missing host", url))?;
+        let host = if matches!(parsed.host(), Some(url::Host::Ipv6(_))) {
+            format!("[{}]", host)
+        } else {
+            host.to_string()
+        };
+        let port = parsed
+            .port()
+            .or_else(|| parsed.port_or_known_default())
+            .unwrap_or(80);
+        Ok(format!("{}:{}", host, port))
+    } else {
+        let rest = url.split('/').next().unwrap_or(url);
+        if rest.is_empty() {
+            anyhow::bail!("invalid --url {:?}: missing host", url);
+        }
+        // Preserve schemeless host[:port] inputs (including bracketed IPv6).
+        if rest.starts_with('[') {
+            // Bracketed IPv6 literal: an explicit port appears as "]:<digits>".
+            if let Some(bracket) = rest.find(']') {
+                let after = &rest[bracket + 1..];
+                if after.starts_with(':') {
+                    if after.len() <= 1 {
+                        anyhow::bail!("invalid --url {:?}: missing port after ']'", url)
+                    }
+                    let port_str = &after[1..];
+                    if !port_str.chars().all(|c| c.is_ascii_digit()) {
+                        anyhow::bail!("invalid --url {:?}: port must be numeric", url)
+                    }
+                    match port_str.parse::<u16>() {
+                        Ok(port) if port >= 1 => return Ok(rest.to_string()),
+                        _ => {
+                            anyhow::bail!("invalid --url {:?}: port must be in 1..=65535", url)
+                        }
+                    }
+                }
+            }
+            Ok(format!("{}:80", rest))
+        } else if rest.matches(':').count() == 1 {
+            // A single colon indicates host:port; only treat a trailing numeric
+            // port as a port separator.
+            if let Some(idx) = rest.rfind(':') {
+                let (h, p) = rest.split_at(idx);
+                if !h.is_empty() && p[1..].chars().all(|c| c.is_ascii_digit()) {
+                    match p[1..].parse::<u16>() {
+                        Ok(port) if port >= 1 => return Ok(rest.to_string()),
+                        _ => {
+                            anyhow::bail!("invalid --url {:?}: port must be in 1..=65535", url)
+                        }
+                    }
+                }
+            }
+            anyhow::bail!("invalid --url {:?}: expected host:port", url)
+        } else if rest.contains(':') {
+            // Multiple colons => unbracketed IPv6 literal; append default port.
+            Ok(format!("{}:80", rest))
+        } else {
+            Ok(format!("{}:80", rest))
+        }
+    }
 }
 
 fn is_fallback_scheme(s: &str) -> bool {
