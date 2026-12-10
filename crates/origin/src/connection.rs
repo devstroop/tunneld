@@ -422,21 +422,9 @@ fn apply_remote_config(
             }
             if let Some(ing) = ingress {
                 let cfg = config.load();
-                let rules: Vec<crate::ingress::IngressRule> = cfg
-                    .ingress
-                    .iter()
-                    .map(|r| {
-                        let mut rule =
-                            crate::ingress::IngressRule::new(&r.hostname, &r.path, &r.service_url);
-                        rule.methods = r.methods.clone();
-                        rule.weight = if r.weight == 0 { 1 } else { r.weight };
-                        rule.health_check_path = r.health_check_path.clone();
-                        rule
-                    })
-                    .collect();
                 crate::ingress::replace_ingress_table(
                     ing,
-                    crate::ingress::IngressTable::from(rules),
+                    crate::ingress::IngressTable::from_config(cfg.as_ref()),
                 );
             }
             return Ok(());

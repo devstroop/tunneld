@@ -19,6 +19,27 @@ pub async fn handle_data_stream(
     ingress: SharedIngress,
 ) {
     let mut framed = Framed::new(stream, FrameCodec::new());
+    let _bp_guard = tunneld_core::backpressure::BackpressureGuard::new(
+        ingress.load().stream_limiter.clone(),
+    );
+    if !_bp_guard.acquired() {
+        let resp_head = HttpResponseHead {
+            status: 503,
+            headers: vec![],
+            has_body: true,
+        };
+        if send_head(&mut framed, resp_head).await.is_ok() {
+            let _ = send_chunk(
+                &mut framed,
+                BodyChunk {
+                    bytes: b"stream limit exceeded".to_vec(),
+                },
+            )
+            .await;
+            let _ = send_end(&mut framed).await;
+        }
+        return;
+    }
     // read request head
     let head: HttpRequestHead = match framed.next().await {
         Some(Ok(b)) => {
