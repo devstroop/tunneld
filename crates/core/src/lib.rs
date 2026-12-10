@@ -1,5 +1,6 @@
 //! Shared primitives for tunneld: transport trait, TLS, config, shutdown, metrics.
 
+pub mod audit;
 pub mod auth;
 pub mod config;
 pub mod dns;
@@ -30,6 +31,7 @@ pub use error::Context as ErrorContext;
 pub use error::{Context, CoreError, Error};
 
 // Re-export modules' primary types at crate root for convenience.
+pub use audit::*;
 pub use backpressure::*;
 pub use circuit_breaker::*;
 pub use drain::*;
