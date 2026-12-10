@@ -1,5 +1,8 @@
 //! Admin REST + WebSocket API + metrics for tunneld-edge.
 
+pub type EdgeConnectionMap =
+    Arc<dashmap::DashMap<[u8; 16], Arc<dyn tunneld_core::TunnelTransport + Send + Sync>>>;
+
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, FromRequestParts, Path, Query};
 use axum::http::{HeaderMap, StatusCode};
@@ -72,9 +75,7 @@ pub struct Registry {
     /// for existence checks when `inner` is not populated (production http-proxy
     /// path). `None` in the standalone admin/QUIC path, where `inner` is the
     /// source of truth.
-    pub edge_connections: Option<
-        Arc<dashmap::DashMap<[u8; 16], Arc<dyn tunneld_core::TunnelTransport + Send + Sync>>>,
-    >,
+    pub edge_connections: Option<EdgeConnectionMap>,
     /// Shared unified origin connection registry, used for existence checks when
     /// `inner` is not populated.
     pub edge_registry: Option<Arc<crate::registry::EdgeRegistry>>,
@@ -404,6 +405,7 @@ pub struct AdminState {
 static ADMIN_STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
 #[derive(Clone)]
+
 pub struct AdminConfig {
     pub listen: SocketAddr,
     pub admin_token: Option<String>,

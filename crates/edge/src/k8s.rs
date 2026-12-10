@@ -141,11 +141,12 @@ impl K8sConfig {
         if let Some(v) = &self.admin_address {
             candidates.push(v.clone());
         }
-        for nested in [&self.edge_admin, &self.edge, &self.admin] {
-            if let Some(cfg) = nested {
-                if let Some(v) = &cfg.url {
-                    candidates.push(v.clone());
-                }
+        for cfg in [&self.edge_admin, &self.edge, &self.admin]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(v) = &cfg.url {
+                candidates.push(v.clone());
             }
         }
         candidates
@@ -174,11 +175,12 @@ impl K8sConfig {
         if let Some(v) = &self.token {
             candidates.push(v.clone());
         }
-        for nested in [&self.edge_admin, &self.edge, &self.admin] {
-            if let Some(cfg) = nested {
-                if let Some(v) = &cfg.token {
-                    candidates.push(v.clone());
-                }
+        for cfg in [&self.edge_admin, &self.edge, &self.admin]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(v) = &cfg.token {
+                candidates.push(v.clone());
             }
         }
         candidates

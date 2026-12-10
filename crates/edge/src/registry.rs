@@ -42,8 +42,11 @@ impl TunnelKey {
                     return None;
                 }
                 let mut out = [0u8; 16];
-                for i in 0..16 {
-                    let byte = u8::from_str_radix(s.get(i * 2..i * 2 + 2)?, 16).ok()?;
+                for (i, chunk) in s.as_bytes().chunks(2).enumerate() {
+                    if i >= 16 {
+                        break;
+                    }
+                    let byte = u8::from_str_radix(std::str::from_utf8(chunk).ok()?, 16).ok()?;
                     out[i] = byte;
                 }
                 Some(out)

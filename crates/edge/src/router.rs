@@ -71,10 +71,9 @@ pub fn resolve_tenant_tunnel_for_host(
 }
 
 /// Resolve both the target tunnel ID and its active transport for `host`.
-pub fn resolve_transport_for_host(
-    state: &EdgeState,
-    host: &str,
-) -> Option<([u8; 16], Option<Arc<dyn TunnelTransport + Send + Sync>>)> {
+pub type ResolvedTransport = ([u8; 16], Option<Arc<dyn TunnelTransport + Send + Sync>>);
+
+pub fn resolve_transport_for_host(state: &EdgeState, host: &str) -> Option<ResolvedTransport> {
     let tunnel_id = resolve_tunnel_for_host(state, host)?;
     let transport = state.connections.get(&tunnel_id).map(|c| c.value().clone());
     Some((tunnel_id, transport))
