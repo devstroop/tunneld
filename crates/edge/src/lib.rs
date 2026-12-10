@@ -84,7 +84,7 @@ struct SessionTable {
 }
 
 fn _install_crypto() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    tunneld_core::tls::install_crypto();
 }
 
 #[cfg(feature = "dev-tls")]

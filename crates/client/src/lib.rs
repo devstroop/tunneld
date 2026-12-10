@@ -31,7 +31,7 @@ pub mod error;
 pub use error::*;
 
 fn _install_crypto() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    tunneld_core::tls::install_crypto();
 }
 
 pub async fn run(edge: SocketAddr, listen: SocketAddr, target: String, use_ws: bool) -> Result<()> {
