@@ -43,6 +43,31 @@ pub struct OriginConfig {
     pub remotely_managed: bool,
     #[serde(default)]
     pub local_target: Option<String>,
+    // Stream/backpressure limits. The shared `max_streams` alias resolves to
+    // the per-connection field; `max_streams_per_tunnel` is configured
+    // separately via its own keys.
+    #[serde(
+        default,
+        alias = "max_streams",
+        alias = "max-streams",
+        alias = "max_concurrent_streams",
+        alias = "max-concurrent-streams",
+        alias = "max_streams_per_connection",
+        alias = "max-streams-per-connection",
+        alias = "streams_per_connection",
+        alias = "streams-per-connection"
+    )]
+    pub max_streams_per_connection: Option<usize>,
+    #[serde(
+        default,
+        alias = "max_streams_per_tunnel",
+        alias = "max-streams-per-tunnel",
+        alias = "max_tunnel_streams",
+        alias = "max-tunnel-streams",
+        alias = "streams_per_tunnel",
+        alias = "streams-per-tunnel"
+    )]
+    pub max_streams_per_tunnel: Option<usize>,
     #[serde(default)]
     pub route: Option<String>,
     #[serde(default)]
@@ -133,6 +158,37 @@ fn default_ha() -> u8 {
     4
 }
 
+impl OriginConfig {
+    /// Resolve the effective stream/backpressure limit from the configured
+    /// per-connection and per-tunnel values. Per-connection takes precedence
+    /// when both are set; defaults to 4096 when neither is configured.
+    pub fn stream_limit(&self) -> usize {
+        self.max_streams_per_connection
+            .or(self.max_streams_per_tunnel)
+            .unwrap_or(4096)
+    }
+
+    /// Alias for [`OriginConfig::stream_limit`].
+    pub fn resolved_stream_limit(&self) -> usize {
+        self.stream_limit()
+    }
+
+    /// Alias for [`OriginConfig::stream_limit`].
+    pub fn effective_stream_limit(&self) -> usize {
+        self.stream_limit()
+    }
+
+    /// Alias for [`OriginConfig::stream_limit`].
+    pub fn max_streams(&self) -> usize {
+        self.stream_limit()
+    }
+
+    /// Alias for [`OriginConfig::stream_limit`].
+    pub fn max_streams_limit(&self) -> usize {
+        self.stream_limit()
+    }
+}
+
 impl Default for OriginConfig {
     fn default() -> Self {
         Self {
@@ -145,6 +201,8 @@ impl Default for OriginConfig {
             applied_version: 0,
             remotely_managed: false,
             local_target: None,
+            max_streams_per_connection: None,
+            max_streams_per_tunnel: None,
             route: None,
             ingress: Vec::new(),
             l3_enabled: false,
@@ -210,6 +268,31 @@ pub struct EdgeConfig {
     pub service_token_hash: Option<String>,
     #[serde(default, alias = "max_connections", alias = "max-connections")]
     pub max_connections: Option<usize>,
+    // Stream/backpressure limits. The shared `max_streams` alias resolves to
+    // the per-connection field; `max_streams_per_tunnel` is configured
+    // separately via its own keys.
+    #[serde(
+        default,
+        alias = "max_streams",
+        alias = "max-streams",
+        alias = "max_concurrent_streams",
+        alias = "max-concurrent-streams",
+        alias = "max_streams_per_connection",
+        alias = "max-streams-per-connection",
+        alias = "streams_per_connection",
+        alias = "streams-per-connection"
+    )]
+    pub max_streams_per_connection: Option<usize>,
+    #[serde(
+        default,
+        alias = "max_streams_per_tunnel",
+        alias = "max-streams-per-tunnel",
+        alias = "max_tunnel_streams",
+        alias = "max-tunnel-streams",
+        alias = "streams_per_tunnel",
+        alias = "streams-per-tunnel"
+    )]
+    pub max_streams_per_tunnel: Option<usize>,
     // Multi-tenant / per-tenant limits and quotas.
     #[serde(
         default,
@@ -552,6 +635,37 @@ where
     }
     pub fn reload(&self) -> anyhow::Result<()> {
         try_reload(&self.store, &self.path)
+    }
+}
+
+impl EdgeConfig {
+    /// Resolve the effective stream/backpressure limit from the configured
+    /// per-connection and per-tunnel values. Per-connection takes precedence
+    /// when both are set; defaults to 4096 when neither is configured.
+    pub fn stream_limit(&self) -> usize {
+        self.max_streams_per_connection
+            .or(self.max_streams_per_tunnel)
+            .unwrap_or(4096)
+    }
+
+    /// Alias for [`EdgeConfig::stream_limit`].
+    pub fn resolved_stream_limit(&self) -> usize {
+        self.stream_limit()
+    }
+
+    /// Alias for [`EdgeConfig::stream_limit`].
+    pub fn effective_stream_limit(&self) -> usize {
+        self.stream_limit()
+    }
+
+    /// Alias for [`EdgeConfig::stream_limit`].
+    pub fn max_streams(&self) -> usize {
+        self.stream_limit()
+    }
+
+    /// Alias for [`EdgeConfig::stream_limit`].
+    pub fn max_streams_limit(&self) -> usize {
+        self.stream_limit()
     }
 }
 
