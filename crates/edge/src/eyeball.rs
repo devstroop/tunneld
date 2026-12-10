@@ -120,6 +120,119 @@ async fn handle_request_inner(
         }
     }
 
+    // Zero-Trust IdP/JWT policy engine (edge eyeball).
+    // Extract bearer token (if any) for JWT validation.
+    let bearer_token = req
+        .headers()
+        .get(hyper::header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .map(|s| s.to_string());
+
+    // IdP JWT policy (if configured).
+    let mut jwt_claims: Option<tunneld_core::jwt::JwtClaims> = None;
+    let mut state_policy_present = false;
+    match state.jwt_policy.lock() {
+        Ok(guard) => {
+            if let Some(jp) = guard.as_ref() {
+                state_policy_present = true;
+                match &bearer_token {
+                    Some(t) => match jp.validate(t) {
+                        Ok(c) => {
+                            jwt_claims = Some(c);
+                        }
+                        Err(_) => {
+                            state.audit_log.record(
+                                "jwt-policy",
+                                "deny",
+                                &host,
+                                Some("invalid jwt".into()),
+                            );
+                            return Ok(error_response(StatusCode::UNAUTHORIZED));
+                        }
+                    },
+                    None => {
+                        state.audit_log.record(
+                            "jwt-policy",
+                            "deny",
+                            &host,
+                            Some("missing bearer token".into()),
+                        );
+                        return Ok(error_response(StatusCode::UNAUTHORIZED));
+                    }
+                }
+            }
+        }
+        Err(_) => {
+            // Fail closed: a poisoned mutex must not bypass JWT enforcement.
+            state.audit_log.record(
+                "jwt-policy",
+                "deny",
+                &host,
+                Some("jwt policy lock poisoned".into()),
+            );
+            return Ok(error_response(StatusCode::UNAUTHORIZED));
+        }
+    }
+
+    // Fallback: if no state.jwt_policy is configured, enforce via
+    // policy_engine.jwt (if set) so a single JWT policy feeds both paths.
+    if !state_policy_present {
+        if let Some(jp) = &state.policy_engine.jwt {
+            match &bearer_token {
+                Some(t) => match jp.validate(t) {
+                    Ok(c) => jwt_claims = Some(c),
+                    Err(_) => {
+                        state.audit_log.record(
+                            "jwt-policy",
+                            "deny",
+                            &host,
+                            Some("invalid jwt".into()),
+                        );
+                        return Ok(error_response(StatusCode::UNAUTHORIZED));
+                    }
+                },
+                None => {
+                    state.audit_log.record(
+                        "jwt-policy",
+                        "deny",
+                        &host,
+                        Some("missing bearer token".into()),
+                    );
+                    return Ok(error_response(StatusCode::UNAUTHORIZED));
+                }
+            }
+        }
+    }
+
+    // Policy hooks.
+    {
+        let headers: Vec<(String, String)> = req
+            .headers()
+            .iter()
+            .filter_map(|(k, v)| Some((k.to_string(), v.to_str().ok()?.to_string())))
+            .collect();
+        let ctx = crate::policy::PolicyContext {
+            method: req.method().to_string(),
+            host: host.clone(),
+            path: req.uri().path().to_string(),
+            headers,
+            claims: jwt_claims,
+            client_cert_subject: None,
+            token: bearer_token.clone(),
+        };
+        let decision = state.policy_engine.evaluate(&ctx);
+        if !decision.allow {
+            state.audit_log.record(
+                "policy-engine",
+                "deny",
+                &host,
+                decision.reason.clone(),
+            );
+            return Ok(error_response(StatusCode::FORBIDDEN));
+        }
+    }
+
     let (parts, body) = req.into_parts();
     let collected =
         match tokio::time::timeout(std::time::Duration::from_secs(30), body.collect()).await {
@@ -310,3 +423,7 @@ fn error_response(
     *r.status_mut() = status;
     r
 }
+
+// Re-exports for convenience.
+pub use crate::policy::*;
+pub use tunneld_core::jwt::*;
