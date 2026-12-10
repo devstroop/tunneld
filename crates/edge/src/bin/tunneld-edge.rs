@@ -250,7 +250,7 @@ async fn main() -> anyhow::Result<()> {
     };
     let admin_registry_for_admin = admin_registry.clone();
     let shutdown_admin = shutdown.clone();
-    let mut admin_task = tokio::spawn(async move {
+    let admin_task = tokio::spawn(async move {
         admin::serve_admin_with_shutdown(admin_cfg, admin_registry_for_admin, shutdown_admin).await
     });
 
@@ -468,10 +468,12 @@ async fn main() -> anyhow::Result<()> {
     });
 
     // Observe admin + quic + tcp without coupling.
+    let mut admin_task = Some(admin_task);
     let mut quic_handle = Some(quic_handle);
     let mut tcp_handle = Some(tcp_handle);
     tokio::select! {
-        res = &mut admin_task => {
+        res = admin_task.as_mut().unwrap(), if admin_task.is_some() => {
+            admin_task = None;
             match res {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => tracing::error!(%e, "admin server failed"),
@@ -489,7 +491,9 @@ async fn main() -> anyhow::Result<()> {
         _ = shutdown.cancelled() => {}
     }
     shutdown.cancel();
-    let _ = admin_task.await;
+    if let Some(h) = admin_task {
+        let _ = h.await;
+    }
     if let Some(h) = quic_handle {
         let _ = h.await;
     }
