@@ -164,9 +164,11 @@ async fn main() -> anyhow::Result<()> {
         // The origin remains registered with the edge until a shutdown signal.
         // Supervise the management server alongside the shutdown token so an
         // early management failure is surfaced instead of being swallowed.
+        let mut mgmt_done = false;
         tokio::select! {
             _ = shutdown.cancelled() => {}
             res = &mut mgmt_task => {
+                mgmt_done = true;
                 match res {
                     Ok(Ok(())) => {}
                     Ok(Err(e)) => tracing::error!(%e, "management server failed"),
@@ -177,7 +179,9 @@ async fn main() -> anyhow::Result<()> {
         }
         transport.close("shutdown").await;
         shutdown.cancel();
-        let _ = mgmt_task.await;
+        if !mgmt_done {
+            let _ = mgmt_task.await;
+        }
         return Ok(());
     }
 

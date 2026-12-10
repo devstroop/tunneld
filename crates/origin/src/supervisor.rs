@@ -1,6 +1,75 @@
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-use tunneld_core::config::{OriginConfig, SharedConfig};
+use tracing::info;
+
+use tunneld_core::config::{watch_config, OriginConfig, SharedConfig};
+
+use crate::connection::OriginConnection;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnState {
+    Connecting,
+    Connected,
+    Draining,
+    Disconnected,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ConnTracker {
+    inner: Arc<Mutex<BTreeMap<u8, ConnState>>>,
+}
+
+impl ConnTracker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set_state(&self, conn_index: u8, state: ConnState) {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.insert(conn_index, state);
+    }
+
+    pub fn get_state(&self, conn_index: u8) -> Option<ConnState> {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.get(&conn_index).copied()
+    }
+
+    pub fn remove(&self, conn_index: u8) {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.remove(&conn_index);
+    }
+
+    pub fn snapshot(&self) -> BTreeMap<u8, ConnState> {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.clone()
+    }
+
+    pub fn connected_count(&self) -> usize {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.values()
+            .filter(|s| matches!(s, ConnState::Connected | ConnState::Connecting))
+            .count()
+    }
+}
+
+/// Compute `(to_spawn, to_drain)` connection indices to reconcile `current`
+/// active indices toward `target_ha` (clamped to at least 1).
+pub fn compute_reconcile_actions(current: &[u8], target_ha: u8) -> (Vec<u8>, Vec<u8>) {
+    let target = target_ha.max(1);
+    let mut to_spawn = Vec::new();
+    for idx in 0..target {
+        if !current.contains(&idx) {
+            to_spawn.push(idx);
+        }
+    }
+    let mut to_drain: Vec<u8> = current.iter().copied().filter(|&idx| idx >= target).collect();
+    to_drain.sort_unstable();
+    (to_spawn, to_drain)
+}
 
 pub struct OriginSupervisor {
     pub config: SharedConfig<OriginConfig>,
@@ -20,81 +89,108 @@ impl OriginSupervisor {
             config,
             config_path: None,
             edge_addr,
-            server_name: "localhost".into(),
+            server_name: "localhost".to_string(),
             token,
         }
     }
 
-    pub async fn run(&self) -> anyhow::Result<()> {
-        // spawn config watcher if path provided (CLI arg takes precedence, then loaded config)
-        let watch_path = self.config_path.clone().or_else(|| {
-            self.config
-                .load()
-                .config_path
-                .clone()
-                .map(std::path::PathBuf::from)
+    pub fn with_config_path(mut self, path: impl Into<PathBuf>) -> Self {
+        self.config_path = Some(path.into());
+        self
+    }
+
+    pub fn with_server_name(mut self, name: impl Into<String>) -> Self {
+        self.server_name = name.into();
+        self
+    }
+
+    fn spawn_conn(
+        &self,
+        conn_index: u8,
+        tracker: &ConnTracker,
+    ) -> (CancellationToken, JoinHandle<()>) {
+        let cfg = Arc::clone(&self.config);
+        let addr = self.edge_addr.clone();
+        let sname = self.server_name.clone();
+        let child_tok = self.token.child_token();
+        let tok_run = child_tok.clone();
+        let tracker = tracker.clone();
+        tracker.set_state(conn_index, ConnState::Connecting);
+        let handle = tokio::spawn(async move {
+            let conn = OriginConnection {
+                edge_addr: addr,
+                server_name: sname,
+                conn_index,
+                config: cfg,
+                token: tok_run,
+            };
+            conn.run_with_tracker(Some(tracker.clone())).await;
+            tracker.set_state(conn_index, ConnState::Disconnected);
         });
-        if let Some(path) = watch_path {
-            let store = self.config.clone();
-            let token = self.token.clone();
-            let p = path.clone();
+        (child_tok, handle)
+    }
+
+    pub async fn run(self) -> anyhow::Result<()> {
+        if let Some(ref path) = self.config_path {
+            let cfg_clone = Arc::clone(&self.config);
+            let tok = self.token.clone();
+            let path = path.clone();
             tokio::spawn(async move {
-                tunneld_core::config::watch_config_file::<OriginConfig>(p, store, token).await;
+                watch_config(path, cfg_clone, tok).await;
             });
         }
 
-        // validate the effective edge address (config overrides CLI) up front.
-        let cfg = self.config.load();
-        let effective = if cfg.edge_url.is_empty() {
-            self.edge_addr.clone()
-        } else {
-            cfg.edge_url.clone()
-        };
-        let _ = crate::connection::resolve_edge_addr(&effective).await?;
+        let tracker = ConnTracker::new();
+        let mut active: HashMap<u8, (CancellationToken, JoinHandle<()>)> = HashMap::new();
 
-        // NOTE: ha_connections is evaluated once at startup; changing it via
-        // hot-reload requires a process restart to reconcile the connection set.
-        // initial connection count
-        let mut handles = Vec::new();
-        let n = self.config.load().ha_connections as usize;
-        for i in 0..n {
-            let cfg = self.config.clone();
-            let token = self.token.clone();
-            let edge_addr = self.edge_addr.clone();
-            let server_name = self.server_name.clone();
-            let idx = i as u8;
-            let handle = tokio::spawn(async move {
-                let conn = crate::connection::OriginConnection {
-                    edge_addr,
-                    server_name,
-                    conn_index: idx,
-                    config: cfg,
-                    token: token.clone(),
-                };
-                conn.run().await;
-            });
-            handles.push(handle);
-            // stagger
-            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            if self.token.is_cancelled() {
-                break;
+        // Initial spawn + periodic reconciliation against config.ha_connections.
+        let mut interval = tokio::time::interval(Duration::from_millis(500));
+        loop {
+            tokio::select! {
+                _ = self.token.cancelled() => {
+                    break;
+                }
+                _ = interval.tick() => {
+                    // Prune finished tasks.
+                    let finished: Vec<u8> = active
+                        .iter()
+                        .filter_map(|(&idx, (_, h))| if h.is_finished() { Some(idx) } else { None })
+                        .collect();
+                    for idx in finished {
+                        if let Some((_, h)) = active.remove(&idx) {
+                            let _ = h.await;
+                        }
+                        tracker.remove(idx);
+                    }
+
+                    let current: Vec<u8> = active.keys().copied().collect();
+                    let target = self.config.load().ha_connections;
+                    let (to_spawn, to_drain) = compute_reconcile_actions(&current, target);
+
+                    for idx in to_spawn {
+                        info!(conn_index = idx, target_ha = target.max(1), "spawning HA origin connection");
+                        let entry = self.spawn_conn(idx, &tracker);
+                        active.insert(idx, entry);
+                    }
+                    for idx in to_drain {
+                        info!(conn_index = idx, target_ha = target.max(1), "draining excess HA origin connection");
+                        tracker.set_state(idx, ConnState::Draining);
+                        if let Some((tok, h)) = active.remove(&idx) {
+                            tok.cancel();
+                            let _ = h.await;
+                        }
+                        tracker.remove(idx);
+                    }
+                }
             }
         }
 
-        // wait for shutdown
-        self.token.cancelled().await;
-
-        // drain: wait for connection tasks to finish (they observe token), with timeout
-        let drain = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            for h in handles {
-                let _ = h.await;
-            }
-        })
-        .await;
-        if drain.is_err() {
-            tracing::warn!("origin supervisor drain timed out");
+        for (idx, (tok, h)) in active {
+            tracker.set_state(idx, ConnState::Draining);
+            tok.cancel();
+            let _ = h.await;
+            tracker.set_state(idx, ConnState::Disconnected);
         }
-        tracing::info!("origin supervisor drained");
         Ok(())
     }
 }
@@ -107,4 +203,48 @@ pub async fn spawn_connections(
 ) -> anyhow::Result<()> {
     let sup = OriginSupervisor::new(config, edge_addr, token);
     sup.run().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conn_tracker_lifecycle_and_counts() {
+        let tracker = ConnTracker::new();
+        tracker.set_state(0, ConnState::Connecting);
+        tracker.set_state(1, ConnState::Connected);
+        assert_eq!(tracker.connected_count(), 2);
+        assert_eq!(tracker.get_state(0), Some(ConnState::Connecting));
+
+        tracker.set_state(0, ConnState::Draining);
+        assert_eq!(tracker.connected_count(), 1);
+
+        tracker.set_state(1, ConnState::Disconnected);
+        assert_eq!(tracker.connected_count(), 0);
+        assert_eq!(tracker.snapshot().len(), 2);
+    }
+
+    #[test]
+    fn reconcile_actions_scale_up_down_and_clamp_zero() {
+        // Initial 0 -> target 3 spawns 0,1,2
+        let (spawn, drain) = compute_reconcile_actions(&[], 3);
+        assert_eq!(spawn, vec![0, 1, 2]);
+        assert!(drain.is_empty());
+
+        // Scale up 2 -> 4 spawns 2,3
+        let (spawn, drain) = compute_reconcile_actions(&[0, 1], 4);
+        assert_eq!(spawn, vec![2, 3]);
+        assert!(drain.is_empty());
+
+        // Scale down 4 -> 1 drains 1,2,3
+        let (spawn, drain) = compute_reconcile_actions(&[0, 1, 2, 3], 1);
+        assert!(spawn.is_empty());
+        assert_eq!(drain, vec![1, 2, 3]);
+
+        // Clamp 0 -> 1 keeps index 0
+        let (spawn, drain) = compute_reconcile_actions(&[0], 0);
+        assert!(spawn.is_empty());
+        assert!(drain.is_empty());
+    }
 }

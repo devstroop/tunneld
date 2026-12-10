@@ -20,6 +20,10 @@ pub struct OriginConnection {
 
 impl OriginConnection {
     pub async fn run(&self) {
+        self.run_with_tracker(None).await;
+    }
+
+    pub async fn run_with_tracker(&self, tracker: Option<crate::supervisor::ConnTracker>) {
         let mut backoff = tunneld_core::reconnect::Backoff::new(
             std::time::Duration::from_secs(1),
             std::time::Duration::from_secs(30),
@@ -34,6 +38,9 @@ impl OriginConnection {
                 return;
             }
             if !circuit.allow_request() {
+                if let Some(ref t) = tracker {
+                    t.set_state(self.conn_index, crate::supervisor::ConnState::Disconnected);
+                }
                 tracing::warn!(
                     conn_index = self.conn_index,
                     "circuit breaker open; waiting"
@@ -44,13 +51,22 @@ impl OriginConnection {
                 }
                 continue;
             }
-            match self.connect_once().await {
+            if let Some(ref t) = tracker {
+                t.set_state(self.conn_index, crate::supervisor::ConnState::Connecting);
+            }
+            match self.connect_once(tracker.as_ref()).await {
                 Ok(()) => {
                     circuit.record_success();
                     backoff.reset();
+                    if let Some(ref t) = tracker {
+                        t.set_state(self.conn_index, crate::supervisor::ConnState::Disconnected);
+                    }
                 }
                 Err(e) => {
                     circuit.record_failure();
+                    if let Some(ref t) = tracker {
+                        t.set_state(self.conn_index, crate::supervisor::ConnState::Disconnected);
+                    }
                     tracing::warn!(error = %e, conn_index = self.conn_index, "connection failed");
                     let sleep = backoff.next_backoff();
                     tokio::select! {
@@ -65,7 +81,10 @@ impl OriginConnection {
         }
     }
 
-    async fn connect_once(&self) -> anyhow::Result<()> {
+    async fn connect_once(
+        &self,
+        tracker: Option<&crate::supervisor::ConnTracker>,
+    ) -> anyhow::Result<()> {
         let cfg = self.config.load();
         let client_config = if cfg.dev_mode {
             #[cfg(feature = "dev-tls")]
@@ -144,6 +163,9 @@ impl OriginConnection {
             });
         }
         tracing::info!(conn_index = self.conn_index, "registered with edge");
+        if let Some(t) = tracker {
+            t.set_state(self.conn_index, crate::supervisor::ConnState::Connected);
+        }
 
         // control loop: handle incoming streams from edge + shutdown
         let conn_clone = conn.clone();
