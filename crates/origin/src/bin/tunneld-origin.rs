@@ -77,7 +77,7 @@ async fn main() -> anyhow::Result<()> {
         .log_sample_rate
         .or_else(tunneld_core::tracing_init::sample_rate_from_env);
     tunneld_core::tracing_init::init_with_options(json_logs, sample_rate, None);
-
+    tunneld_core::tls::install_crypto();
     // metrics
     if tunneld_core::metrics::install_prometheus().await.is_some() {
         tunneld_core::metrics::record_build_info();

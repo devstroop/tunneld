@@ -82,10 +82,10 @@ pub fn install_crypto() {
         // A provider is already installed; rustls does not allow replacing it.
         // Warn if its post-quantum capability does not match the requested
         // setting so the mismatch is not completely silent.
-        let installed_pq = existing
-            .kx_groups
-            .iter()
-            .any(|g| format!("{:?}", g.name()).contains("MLKEM") || format!("{:?}", g.name()).contains("Kyber"));
+        let installed_pq = existing.kx_groups.iter().any(|g| {
+            format!("{:?}", g.name()).contains("MLKEM")
+                || format!("{:?}", g.name()).contains("Kyber")
+        });
         if installed_pq != pq {
             tracing::warn!(
                 requested_pq = pq,
@@ -408,14 +408,12 @@ pub fn load_certified_key(
     let key_der = key;
     // Reuse the provider installed by install_crypto() above so that key
     // parsing cannot diverge from the active crypto provider. If, for some
-    // reason, no default is installed (e.g. install failed), construct one
-    // and install it as the default so subsequent calls agree rather than
-    // silently diverging.
+    // reason, no default is installed (e.g. install failed or lost a race),
+    // try installing once more before failing so library/test callers that
+    // have not explicitly installed a provider still succeed.
     let provider = match rustls::crypto::CryptoProvider::get_default().cloned() {
         Some(p) => p,
         None => {
-            // Ensure a provider is installed; fail fast rather than
-            // constructing a divergent instance if installation is impossible.
             install_crypto();
             rustls::crypto::CryptoProvider::get_default()
                 .cloned()

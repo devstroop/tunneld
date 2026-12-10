@@ -42,7 +42,7 @@ async fn main() -> anyhow::Result<()> {
         .log_sample_rate
         .or_else(tunneld_core::tracing_init::sample_rate_from_env);
     tunneld_core::tracing_init::init_with_options(json_logs, sample_rate, None);
-
+    tunneld_core::tls::install_crypto();
     let cfg: ClientConfig =
         match tunneld_core::config::load_toml(std::path::Path::new(&args.config)) {
             Ok(c) => c,
