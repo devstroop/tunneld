@@ -14,6 +14,16 @@ pub mod circuit_breaker;
 pub mod drain;
 pub mod error;
 pub mod l3;
+pub mod mesh;
+pub mod peer_selection;
+pub mod cross_pop;
+pub mod multi_pop_mesh;
+pub mod multi_pop;
+pub mod anycast;
+pub mod peers;
+pub mod peer;
+pub mod gossip;
+pub mod pop;
 pub mod metrics;
 pub mod reconnect;
 pub mod route;
@@ -41,6 +51,7 @@ pub use circuit_breaker::*;
 pub use drain::*;
 pub use jwt::*;
 pub use reconnect::*;
+pub use mesh::*;
 
 /// Strip a port (if any) from a host string, preserving bracketed IPv6 literals.
 pub fn strip_port(host: &str) -> &str {
