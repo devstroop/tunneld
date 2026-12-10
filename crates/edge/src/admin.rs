@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashSet;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
@@ -380,75 +380,11 @@ impl Registry {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct AuditEntry {
-    pub id: u64,
-    pub timestamp_secs: u64,
-    pub actor: String,
-    pub action: String,
-    pub target: String,
-    pub detail: Option<String>,
-}
-
-#[derive(Clone)]
-pub struct AuditLog {
-    entries: Arc<std::sync::Mutex<Vec<AuditEntry>>>,
-    next_id: Arc<AtomicU64>,
-    max_entries: usize,
-}
-
-impl Default for AuditLog {
-    fn default() -> Self {
-        Self::new(512)
-    }
-}
-
-impl AuditLog {
-    pub fn new(max_entries: usize) -> Self {
-        Self {
-            entries: Arc::new(std::sync::Mutex::new(Vec::new())),
-            next_id: Arc::new(AtomicU64::new(1)),
-            max_entries: max_entries.max(1),
-        }
-    }
-
-    pub fn record(
-        &self,
-        actor: impl Into<String>,
-        action: impl Into<String>,
-        target: impl Into<String>,
-        detail: Option<String>,
-    ) -> AuditEntry {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let entry = AuditEntry {
-            id: self.next_id.fetch_add(1, Ordering::Relaxed),
-            timestamp_secs: now,
-            actor: actor.into(),
-            action: action.into(),
-            target: target.into(),
-            detail,
-        };
-        let mut g = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        g.push(entry.clone());
-        if g.len() > self.max_entries {
-            let overflow = g.len() - self.max_entries;
-            g.drain(0..overflow);
-        }
-        entry
-    }
-
-    pub fn list(&self, limit: Option<usize>) -> Vec<AuditEntry> {
-        let g = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        let mut out: Vec<AuditEntry> = g.iter().rev().cloned().collect();
-        if let Some(n) = limit {
-            out.truncate(n);
-        }
-        out
-    }
-}
+pub use tunneld_core::audit::{
+    AuditBackend, AuditEntry, AuditLog, AuditLogBackend, AuditLogStore, AuditRepository,
+    AuditStore, ExternalAuditStore, FileAuditStore, FileBackedAuditStore, InMemoryAuditStore,
+    JsonFileAuditStore, JsonlAuditStore, MemAuditStore, MemoryAuditStore, PersistentAuditStore,
+};
 
 #[derive(Clone)]
 pub struct AdminState {
@@ -1244,9 +1180,9 @@ async fn drain_tunnel_handler(
             .into_response();
     }
     let entry = state.audit_log.record(
-        actor,
+        &actor,
         "tunnel.drain",
-        id.clone(),
+        &id,
         Some("marked draining via admin API".to_string()),
     );
     Json(json!({
@@ -1299,7 +1235,7 @@ async fn post_cordon_handler(
     } else {
         "edge.uncordon"
     };
-    let entry = state.audit_log.record(actor, action, "edge", req.reason);
+    let entry = state.audit_log.record(&actor, action, "edge", req.reason);
     Json(json!({
         "cordoned": cordoned,
         "previous": prev,
