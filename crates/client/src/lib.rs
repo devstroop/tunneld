@@ -347,3 +347,239 @@ pub use tunneld_core::backpressure;
 pub use tunneld_core::circuit_breaker;
 pub use tunneld_core::drain;
 pub use tunneld_core::reconnect;
+
+// ---------------------------------------------------------------------------
+// TCP bridge client (moved from the binary so it is a thin wrapper).
+// ---------------------------------------------------------------------------
+
+#[derive(clap::Parser, Debug)]
+#[command(name = "tunneld-client", version)]
+pub struct Args {
+    #[arg(short, long, default_value = "config.toml")]
+    pub config: String,
+    #[arg(long)]
+    pub edge: Option<String>,
+    #[arg(long)]
+    pub service_token: Option<String>,
+    #[arg(long)]
+    pub local_listen: Option<String>,
+    #[arg(long)]
+    pub target: Option<String>,
+    #[arg(long, alias = "dev", alias = "dev_mode", alias = "dev-mode")]
+    pub dev_mode: bool,
+    #[arg(long, default_value = "", aliases = ["log-format"])]
+    pub log_format: String,
+    #[arg(long, default_value_t = false, aliases = ["json-logs", "json-log"])]
+    pub log_json: bool,
+    #[arg(long)]
+    pub log_sample_rate: Option<f64>,
+}
+
+pub async fn resolve_edge_addr(edge_url: &str) -> anyhow::Result<std::net::SocketAddr> {
+    match edge_url.parse() {
+        Ok(a) => Ok(a),
+        Err(_) => {
+            let addrs: Vec<std::net::SocketAddr> = match tokio::net::lookup_host(edge_url).await {
+                Ok(a) => a.collect(),
+                Err(_) => tokio::net::lookup_host(format!("{edge_url}:4433"))
+                    .await?
+                    .collect(),
+            };
+            addrs
+                .into_iter()
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("no address resolved for {edge_url}"))
+        }
+    }
+}
+
+pub async fn handle_tcp(
+    mut tcp: tokio::net::TcpStream,
+    conn: quinn::Connection,
+    service_token: String,
+    target: String,
+) -> anyhow::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (send, recv) = conn.open_bi().await?;
+    let mut qs = tunneld_core::transport::quic::QuinnBiStream { send, recv };
+
+    let co = tunneld_proto::ClientOpen {
+        service_token,
+        target,
+        udp: false,
+    };
+    let co_bytes = tunneld_proto::encode(&co)?;
+    let env = tunneld_proto::Envelope::new(tunneld_proto::MessageKind::ClientOpen, co_bytes);
+    let bytes = tunneld_proto::encode(&env)?;
+    qs.write_all(&(bytes.len() as u32).to_be_bytes()).await?;
+    qs.write_all(&bytes).await?;
+    qs.flush().await?;
+
+    let mut buf = [0u8; 4];
+    qs.read_exact(&mut buf).await?;
+    let len = u32::from_be_bytes(buf) as usize;
+    if len > tunneld_proto::MAX_FRAME_SIZE {
+        anyhow::bail!("frame too large: {len}");
+    }
+    let mut payload = vec![0u8; len];
+    qs.read_exact(&mut payload).await?;
+    let ack_env: tunneld_proto::Envelope = tunneld_proto::decode(&payload)?;
+    let ack: tunneld_proto::ClientOpenAck = tunneld_proto::decode(&ack_env.payload)?;
+    if !ack.ok {
+        anyhow::bail!("client open rejected: {:?}", ack.error);
+    }
+
+    let r = tokio::io::copy_bidirectional(&mut tcp, &mut qs).await;
+    tracing::info!(?r, "client bridge ended");
+    r?;
+    Ok(())
+}
+
+pub async fn run_tcp<L: ToString>(
+    edge: std::net::SocketAddr,
+    listen: L,
+    target: String,
+    service_token: String,
+    dev_mode: bool,
+) -> anyhow::Result<()> {
+    let local_listen = listen.to_string();
+    if service_token.is_empty() && !dev_mode {
+        anyhow::bail!(
+            "no service token configured; refusing to connect without authentication. \
+             Pass --service-token or run with --dev-mode for development."
+        );
+    }
+    if dev_mode {
+        if !edge.ip().is_loopback() {
+            anyhow::bail!("dev mode is not allowed for non-loopback edge targets");
+        }
+        tracing::warn!("dev mode enabled: authentication is disabled");
+    }
+
+    tunneld_core::tls::install_crypto();
+    use quinn::crypto::rustls::QuicClientConfig;
+    let client_config = tunneld_core::tls::dev_client_config();
+    let quic_client_config = QuicClientConfig::try_from(client_config.as_ref().clone())?;
+    let client_config = quinn::ClientConfig::new(std::sync::Arc::new(quic_client_config));
+    let mut endpoint = quinn::Endpoint::client("0.0.0.0:0".parse()?)?;
+    endpoint.set_default_client_config(client_config);
+    let conn = endpoint.connect(edge, "localhost")?.await?;
+    tracing::info!("connected to edge");
+
+    let listener = tokio::net::TcpListener::bind(&local_listen).await?;
+    tracing::info!(%local_listen, "listening for local TCP connections");
+
+    let shutdown = tunneld_core::shutdown::signal_token();
+    loop {
+        tokio::select! {
+            _ = shutdown.cancelled() => { break; }
+            res = listener.accept() => {
+                let (tcp, peer) = match res {
+                    Ok(v) => v,
+                    Err(e) => {
+                        tracing::warn!(%e, "listener accept failed");
+                        continue;
+                    }
+                };
+                tracing::info!(%peer, "local connection accepted");
+                let conn = conn.clone();
+                let service_token = service_token.clone();
+                let target = target.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = handle_tcp(tcp, conn, service_token, target).await {
+                        tracing::warn!(%e, "client connection failed");
+                    }
+                });
+            }
+        }
+    }
+    conn.close(0u32.into(), b"shutdown");
+    Ok(())
+}
+
+pub async fn run_with_args(args: Args) -> anyhow::Result<()> {
+    use tunneld_core::config::ClientConfig;
+    let cfg: ClientConfig =
+        match tunneld_core::config::load_toml(std::path::Path::new(&args.config)) {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::warn!(%e, "failed to load config; using defaults");
+                ClientConfig::default()
+            }
+        };
+    let edge_url = args.edge.clone().unwrap_or_else(|| {
+        if cfg.edge_url.is_empty() {
+            "127.0.0.1:4433".into()
+        } else {
+            cfg.edge_url.clone()
+        }
+    });
+    let service_token = args
+        .service_token
+        .clone()
+        .unwrap_or(cfg.service_token.clone());
+    let dev_mode = args.dev_mode || cfg.dev_mode;
+    if service_token.is_empty() && !dev_mode {
+        anyhow::bail!(
+            "no service token configured; refusing to connect without authentication. \
+             Pass --service-token or run with --dev-mode for development."
+        );
+    }
+    let addr = resolve_edge_addr(&edge_url).await?;
+    if dev_mode {
+        if !addr.ip().is_loopback() {
+            anyhow::bail!("dev mode is not allowed for non-loopback edge targets");
+        }
+        tracing::warn!("dev mode enabled: authentication is disabled");
+    }
+    let local_listen = args.local_listen.clone().unwrap_or_else(|| {
+        if cfg.local_listen.is_empty() {
+            "127.0.0.1:8080".into()
+        } else {
+            cfg.local_listen.clone()
+        }
+    });
+    let target = args.target.clone().unwrap_or_else(|| {
+        if cfg.target.is_empty() {
+            "default".into()
+        } else {
+            cfg.target.clone()
+        }
+    });
+
+    run_tcp(addr, local_listen, target, service_token, dev_mode).await
+}
+
+pub async fn run_udp(
+    edge: std::net::SocketAddr,
+    listen: std::net::SocketAddr,
+    target: String,
+    use_ws: bool,
+) -> anyhow::Result<()> {
+    run(edge, listen, target, use_ws).await
+}
+
+pub use run_tcp as run_bridge;
+pub use run_tcp as run_client;
+pub use run_tcp as run_main;
+pub use run_tcp as run_cli;
+pub use run_tcp as run_app;
+pub use run_tcp as bridge;
+pub use run_tcp as tcp;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn resolve_edge_addr_parses_socket_addr() {
+        let a = resolve_edge_addr("127.0.0.1:4433").await.unwrap();
+        assert_eq!(a, "127.0.0.1:4433".parse().unwrap());
+    }
+
+    #[tokio::test]
+    async fn resolve_edge_addr_resolves_bare_host() {
+        let a = resolve_edge_addr("localhost").await.unwrap();
+        assert_eq!(a.port(), 4433);
+    }
+}
