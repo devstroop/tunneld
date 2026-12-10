@@ -17,7 +17,7 @@ use tunneld_core::TunnelTransport;
 use tunneld_edge::admin::{self as admin, AdminConfig, ConnectionInfo, Registry as AdminRegistry};
 use tunneld_proto::{
     self, ClientOpen, ClientOpenAck, Envelope, MessageKind, RegisterConnection,
-    RegisterConnectionResponse,
+    RegisterConnectionResponse, SendLocalConfiguration,
 };
 use uuid::Uuid;
 
@@ -510,12 +510,17 @@ async fn handle_conn(
     expected: Option<String>,
     dev_mode: bool,
 ) {
+    // Track the tunnel id registered on each connection so that
+    // SendLocalConfiguration messages arriving on a separate stream can be
+    // keyed by the real tunnel id instead of a shared nil key.
+    let tunnel_ids: Arc<DashMap<usize, [u8; 16]>> = Arc::new(DashMap::new());
     loop {
         match conn.accept_bi().await {
             Ok((send, recv)) => {
                 let conn = conn.clone();
                 let registry = registry.clone();
                 let admin_registry = admin_registry.clone();
+                let tunnel_ids = tunnel_ids.clone();
                 tokio::spawn(handle_stream(
                     conn,
                     send,
@@ -524,6 +529,7 @@ async fn handle_conn(
                     admin_registry,
                     expected.clone(),
                     dev_mode,
+                    tunnel_ids,
                 ));
             }
             Err(e) => {
@@ -542,6 +548,7 @@ async fn handle_stream(
     admin_registry: AdminRegistry,
     expected: Option<String>,
     dev_mode: bool,
+    tunnel_ids: Arc<DashMap<usize, [u8; 16]>>,
 ) -> anyhow::Result<()> {
     let request_id = uuid::Uuid::new_v4().to_string();
     tracing::debug!(request_id = %request_id, "handling stream");
@@ -607,6 +614,7 @@ async fn handle_stream(
                 keys.push(tunneld_core::auth::hex_encode(&reg.tunnel_id));
             }
             registry.register(keys, conn.clone()).await;
+            tunnel_ids.insert(conn.stable_id(), reg.tunnel_id);
 
             // management / observability: register into admin registry
             let conn_uuid_str = Uuid::new_v4().to_string();
@@ -627,9 +635,12 @@ async fn handle_stream(
             let tid = reg.tunnel_id;
             let cuuid = conn_uuid_str.clone();
             let conn_for_watch = conn.clone();
+            let tunnel_ids_for_watch = tunnel_ids.clone();
             tokio::spawn(async move {
                 conn_for_watch.closed().await;
                 admin_reg.unregister_connection(tid, &cuuid);
+                admin_reg.remove_local_configuration(tid);
+                tunnel_ids_for_watch.remove(&conn_for_watch.stable_id());
             });
 
             let resp = RegisterConnectionResponse {
@@ -644,6 +655,74 @@ async fn handle_stream(
             send.write_all(&(bytes.len() as u32).to_be_bytes()).await?;
             send.write_all(&bytes).await?;
             send.flush().await?;
+            // Handle follow-up control messages on the registration stream.
+            loop {
+                let mut buf4 = [0u8; 4];
+                if recv.read_exact(&mut buf4).await.is_err() {
+                    break;
+                }
+                let len = u32::from_be_bytes(buf4) as usize;
+                if len > tunneld_proto::MAX_FRAME_SIZE {
+                    break;
+                }
+                let mut payload = vec![0u8; len];
+                if recv.read_exact(&mut payload).await.is_err() {
+                    break;
+                }
+                let env: Envelope = match tunneld_proto::decode(&payload) {
+                    Ok(e) => e,
+                    Err(_) => break,
+                };
+                match env.kind {
+                    MessageKind::SendLocalConfiguration => {
+                        match tunneld_proto::decode::<SendLocalConfiguration>(&env.payload) {
+                            Ok(slc) => {
+                                admin_registry.store_local_configuration(reg.tunnel_id, slc);
+                            }
+                            Err(e) => {
+                                tracing::warn!(%e, "failed to decode SendLocalConfiguration");
+                            }
+                        }
+                    }
+                    MessageKind::Heartbeat => {
+                        let ack = Envelope::new(MessageKind::HeartbeatAck, vec![]);
+                        if let Ok(bytes) = tunneld_proto::encode(&ack) {
+                            let _ = send.write_all(&(bytes.len() as u32).to_be_bytes()).await;
+                            let _ = send.write_all(&bytes).await;
+                            let _ = send.flush().await;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        MessageKind::Heartbeat => {
+            let ack = Envelope::new(MessageKind::HeartbeatAck, vec![]);
+            if let Ok(bytes) = tunneld_proto::encode(&ack) {
+                let _ = send.write_all(&(bytes.len() as u32).to_be_bytes()).await;
+                let _ = send.write_all(&bytes).await;
+                let _ = send.flush().await;
+            }
+            let _ = send.finish();
+            return Ok(());
+        }
+        MessageKind::SendLocalConfiguration => {
+            match tunneld_proto::decode::<SendLocalConfiguration>(&env.payload) {
+                Ok(slc) => {
+                    if let Some(entry) = tunnel_ids.get(&conn.stable_id()) {
+                        admin_registry.store_local_configuration(*entry, slc);
+                    } else {
+                        tracing::warn!(
+                            "SendLocalConfiguration arrived before registration; skipping storage"
+                        );
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(%e, "failed to decode SendLocalConfiguration");
+                }
+            }
+            let _ = send.finish();
+            return Ok(());
         }
         MessageKind::ClientOpen => {
             tracing::info!("client open received");
