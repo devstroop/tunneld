@@ -1,6 +1,7 @@
 pub mod error;
 pub mod eyeball;
 pub mod k8s;
+pub mod policy;
 pub mod registry;
 pub mod router;
 pub mod server;
@@ -11,6 +12,7 @@ pub use admin::AuditEntry;
 pub use admin::AuditLog;
 pub use admin::Registry as AdminRegistry;
 pub use error::*;
+pub use policy::*;
 pub use registry::*;
 pub use server::*;
 pub use tcp_edge::spawn_edge;

@@ -28,26 +28,57 @@ impl RouteTable {
         self.routes.retain(|r| r.destination != destination);
     }
 
+    /// Add a route that targets a mesh peer (origin) identified by `gateway`.
+    /// Stored with `interface = Some("mesh")` so callers can distinguish mesh
+    /// routes from directly attached ones.
+    pub fn add_mesh_route(&mut self, destination: impl Into<String>, gateway: IpAddr, metric: u32) {
+        self.add_route(Route {
+            destination: destination.into(),
+            gateway: Some(gateway),
+            interface: Some("mesh".into()),
+            metric,
+        });
+    }
+
+    /// Returns the routes that target mesh peers.
+    pub fn mesh_routes(&self) -> Vec<&Route> {
+        self.routes
+            .iter()
+            .filter(|r| r.interface.as_deref() == Some("mesh"))
+            .collect()
+    }
+
+    /// Returns true if any mesh route covers `ip`.
+    pub fn is_mesh_destination(&self, ip: IpAddr) -> bool {
+        self.lookup(ip)
+            .map(|r| r.interface.as_deref() == Some("mesh"))
+            .unwrap_or(false)
+    }
+
     pub fn list(&self) -> &[Route] {
         &self.routes
     }
 
     pub fn lookup(&self, ip: IpAddr) -> Option<&Route> {
-        let mut best: Option<(u8, usize)> = None; // (prefix_len, index)
+        // Longest prefix wins; ties are broken by lower metric, then earlier
+        // insertion order (stable). This lets mesh routes with equal prefix
+        // lengths coexist deterministically.
+        let mut best: Option<(u8, u32, usize)> = None; // (prefix_len, metric, index)
         for (idx, r) in self.routes.iter().enumerate() {
             if let Some((net, plen)) = parse_cidr(&r.destination) {
                 if same_family(net, ip) && contains(net, plen, ip) {
                     match best {
-                        Some((best_plen, _)) if plen > best_plen => {
-                            best = Some((plen, idx));
+                        Some((best_plen, best_metric, _)) => {
+                            if plen > best_plen || (plen == best_plen && r.metric < best_metric) {
+                                best = Some((plen, r.metric, idx));
+                            }
                         }
-                        None => best = Some((plen, idx)),
-                        _ => {}
+                        None => best = Some((plen, r.metric, idx)),
                     }
                 }
             }
         }
-        best.map(|(_, idx)| &self.routes[idx])
+        best.map(|(_, _, idx)| &self.routes[idx])
     }
 }
 

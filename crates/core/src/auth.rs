@@ -350,3 +350,6 @@ pub fn verify_argon2(secret: &[u8], hash: &str) -> bool {
 pub fn verify_hash(secret: &[u8], hash: &str) -> bool {
     verify_secret_auto(secret, hash)
 }
+
+// Re-export JWT helpers for convenience.
+pub use crate::jwt::*;

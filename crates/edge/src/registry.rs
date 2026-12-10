@@ -684,6 +684,12 @@ pub struct EdgeState {
     pub tunnel_secret_hash_str: Arc<std::sync::Mutex<Option<String>>>,
     /// Expected access token hash for Zero Trust eyeball access (Argon2id/legacy).
     pub access_token_hash_str: Arc<std::sync::Mutex<Option<String>>>,
+    /// Zero-Trust IdP/JWT policy engine.
+    pub policy_engine: Arc<crate::policy::PolicyEngine>,
+    /// Optional JWT policy (IdP).
+    pub jwt_policy: Arc<std::sync::Mutex<Option<tunneld_core::jwt::JwtPolicy>>>,
+    /// Audit log for policy decisions.
+    pub audit_log: Arc<crate::admin::AuditLog>,
     /// Concurrent stream/request limiter for eyeball backpressure.
     pub stream_limiter: Arc<tunneld_core::backpressure::StreamLimiter>,
     /// Whether the edge is cordoned (reject new work).
@@ -732,6 +738,9 @@ impl EdgeState {
             default_tenant_max_connections: None,
             tunnel_secret_hash_str: Arc::new(std::sync::Mutex::new(None)),
             access_token_hash_str: Arc::new(std::sync::Mutex::new(None)),
+            policy_engine: Arc::new(crate::policy::PolicyEngine::new()),
+            jwt_policy: Arc::new(std::sync::Mutex::new(None)),
+            audit_log: Arc::new(crate::admin::AuditLog::default()),
             stream_limiter: Arc::new(tunneld_core::backpressure::StreamLimiter::new(4096)),
             cordoned,
             draining_tunnels,

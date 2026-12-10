@@ -8,8 +8,9 @@ pub mod supervisor;
 pub use connection::OriginConnection;
 pub use error::*;
 pub use ingress::{
-    replace_ingress_table, run_health_checks, spawn_health_checks, IngressRule, IngressTable,
-    IntoWeakIngress, SharedIngress, WeakIngress,
+    replace_ingress_table, run_health_checks, spawn_health_checks, CorsConfig, HeaderRewriteConfig,
+    IngressRule, IngressTable, IntoWeakIngress, JwtConfig, Middleware, RateLimitConfig,
+    SharedIngress, WeakIngress,
 };
 pub use origin_agent::OriginAgent;
 pub use proxy::{handle_data_stream, run_origin};
@@ -482,3 +483,6 @@ pub use tunneld_core::backpressure;
 pub use tunneld_core::circuit_breaker;
 pub use tunneld_core::drain;
 pub use tunneld_core::reconnect;
+
+// Quick tunnel helpers.
+pub use tunneld_core::quick_tunnel::*;

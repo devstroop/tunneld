@@ -257,11 +257,11 @@ impl SniCertResolver {
     }
 
     pub fn set_dir(&self, dir: std::path::PathBuf) {
-        *self.dir.write().unwrap() = Some(dir);
+        *self.dir.write().unwrap_or_else(|e| e.into_inner()) = Some(dir);
     }
 
     pub fn insert(&self, names: &[String], key: Arc<rustls::sign::CertifiedKey>) {
-        let mut g = self.inner.write().unwrap();
+        let mut g = self.inner.write().unwrap_or_else(|e| e.into_inner());
         for n in names {
             g.hosts.insert(n.to_lowercase(), key.clone());
         }
@@ -333,7 +333,7 @@ impl SniCertResolver {
             }
         }
         // ensure default
-        let g = self.inner.read().unwrap();
+        let g = self.inner.read().unwrap_or_else(|e| e.into_inner());
         if g.default.is_none() {
             // generate self-signed? leave None; resolver returns None -> handshake fails. Better generate dev default if dev-tls.
             #[cfg(feature = "dev-tls")]
@@ -345,11 +345,11 @@ impl SniCertResolver {
     }
 
     pub fn reload(&self) -> anyhow::Result<usize> {
-        let dir = self.dir.read().unwrap().clone();
+        let dir = self.dir.read().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(d) = dir {
             // reset
             {
-                let mut g = self.inner.write().unwrap();
+                let mut g = self.inner.write().unwrap_or_else(|e| e.into_inner());
                 g.hosts.clear();
                 g.default = None;
             }
@@ -360,7 +360,7 @@ impl SniCertResolver {
     }
 
     pub fn default_key(&self, key: Arc<rustls::sign::CertifiedKey>) {
-        let mut g = self.inner.write().unwrap();
+        let mut g = self.inner.write().unwrap_or_else(|e| e.into_inner());
         if g.default.is_none() {
             g.default = Some(key);
         }
@@ -388,7 +388,7 @@ impl ResolvesServerCert for SniCertResolver {
             .server_name()
             .map(|s| s.to_lowercase())
             .unwrap_or_default();
-        let g = self.inner.read().unwrap();
+        let g = self.inner.read().unwrap_or_else(|e| e.into_inner());
         // exact
         if let Some(k) = g.hosts.get(&host) {
             return Some(k.clone());
@@ -508,4 +508,315 @@ pub fn make_client_config(
     min_version: Option<&str>,
 ) -> anyhow::Result<Arc<ClientConfig>> {
     client_config_with_ca(ca_path, min_version)
+}
+
+// ---------------------------------------------------------------------------
+// mTLS client certificate (with rotation) support
+// ---------------------------------------------------------------------------
+
+use rustls::client::ResolvesClientCert;
+use std::sync::RwLock as TlsRwLock;
+
+/// A dynamically reloadable client-certificate resolver for mTLS.
+#[derive(Default)]
+pub struct ClientCertResolver {
+    inner: TlsRwLock<Option<Arc<rustls::sign::CertifiedKey>>>,
+    cert_path: TlsRwLock<Option<std::path::PathBuf>>,
+    key_path: TlsRwLock<Option<std::path::PathBuf>>,
+}
+
+impl std::fmt::Debug for ClientCertResolver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientCertResolver").finish()
+    }
+}
+
+impl ClientCertResolver {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_paths(cert_path: std::path::PathBuf, key_path: std::path::PathBuf) -> Self {
+        let r = Self::new();
+        *r.cert_path.write().unwrap_or_else(|e| e.into_inner()) = Some(cert_path);
+        *r.key_path.write().unwrap_or_else(|e| e.into_inner()) = Some(key_path);
+        r
+    }
+
+    pub fn set_paths(&self, cert_path: std::path::PathBuf, key_path: std::path::PathBuf) {
+        *self.cert_path.write().unwrap_or_else(|e| e.into_inner()) = Some(cert_path);
+        *self.key_path.write().unwrap_or_else(|e| e.into_inner()) = Some(key_path);
+    }
+
+    pub fn cert_path(&self) -> Option<std::path::PathBuf> {
+        self.cert_path
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn key_path(&self) -> Option<std::path::PathBuf> {
+        self.key_path
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn load(
+        &self,
+        cert_path: &std::path::Path,
+        key_path: &std::path::Path,
+    ) -> anyhow::Result<()> {
+        let key = load_certified_key(cert_path, key_path)?;
+        *self.inner.write().unwrap_or_else(|e| e.into_inner()) = Some(key);
+        *self.cert_path.write().unwrap_or_else(|e| e.into_inner()) = Some(cert_path.to_path_buf());
+        *self.key_path.write().unwrap_or_else(|e| e.into_inner()) = Some(key_path.to_path_buf());
+        Ok(())
+    }
+
+    pub fn load_cert(
+        &self,
+        cert_path: &std::path::Path,
+        key_path: &std::path::Path,
+    ) -> anyhow::Result<()> {
+        self.load(cert_path, key_path)
+    }
+
+    pub fn reload(&self) -> anyhow::Result<usize> {
+        let (cp, kp) = {
+            let c = self
+                .cert_path
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            let k = self
+                .key_path
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            (c, k)
+        };
+        if let (Some(c), Some(k)) = (cp, kp) {
+            let key = load_certified_key(&c, &k)?;
+            *self.inner.write().unwrap_or_else(|e| e.into_inner()) = Some(key);
+            Ok(1)
+        } else {
+            Ok(0)
+        }
+    }
+
+    pub fn rotate(
+        &self,
+        cert_path: &std::path::Path,
+        key_path: &std::path::Path,
+    ) -> anyhow::Result<()> {
+        self.load(cert_path, key_path)
+    }
+
+    pub fn rotate_cert(
+        &self,
+        cert_path: &std::path::Path,
+        key_path: &std::path::Path,
+    ) -> anyhow::Result<()> {
+        self.load(cert_path, key_path)
+    }
+
+    pub fn set_cert(&self, key: Arc<rustls::sign::CertifiedKey>) {
+        *self.inner.write().unwrap_or_else(|e| e.into_inner()) = Some(key);
+    }
+
+    pub fn current(&self) -> Option<Arc<rustls::sign::CertifiedKey>> {
+        self.inner.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn has_certs(&self) -> bool {
+        self.inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    }
+}
+
+impl ResolvesClientCert for ClientCertResolver {
+    fn resolve(
+        &self,
+        _root_hint_subjects: &[&[u8]],
+        _sigschemes: &[rustls::SignatureScheme],
+    ) -> Option<Arc<rustls::sign::CertifiedKey>> {
+        self.inner.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn has_certs(&self) -> bool {
+        self.inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    }
+}
+
+// Aliases for resolver
+pub type MtlsClientCertResolver = ClientCertResolver;
+pub type ClientCertificateResolver = ClientCertResolver;
+pub type RotatableClientCertResolver = ClientCertResolver;
+pub type ReloadableClientCertResolver = ClientCertResolver;
+
+/// Build a client config that presents a client certificate (mTLS) to the server.
+pub fn client_config_with_mtls(
+    ca_path: Option<&std::path::Path>,
+    client_cert_path: &std::path::Path,
+    client_key_path: &std::path::Path,
+    min_version: Option<&str>,
+) -> anyhow::Result<Arc<ClientConfig>> {
+    client_config_with_client_cert(ca_path, client_cert_path, client_key_path, min_version)
+}
+
+pub fn client_config_with_client_cert(
+    ca_path: Option<&std::path::Path>,
+    client_cert_path: &std::path::Path,
+    client_key_path: &std::path::Path,
+    min_version: Option<&str>,
+) -> anyhow::Result<Arc<ClientConfig>> {
+    install_crypto();
+    let mut roots = rustls::RootCertStore::empty();
+    if let Some(p) = ca_path {
+        let data = std::fs::read(p)?;
+        let mut reader = std::io::BufReader::new(data.as_slice());
+        let certs = rustls_pemfile::certs(&mut reader).collect::<Result<Vec<_>, _>>()?;
+        for c in certs {
+            roots.add(c)?;
+        }
+    } else {
+        #[cfg(feature = "webpki-roots")]
+        {
+            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        }
+    }
+    if roots.is_empty() {
+        return Err(anyhow::anyhow!(
+            "no CA roots configured: provide a ca_path or enable the webpki-roots feature"
+        ));
+    }
+    // read client cert chain + key
+    let cert_file = std::fs::File::open(client_cert_path)?;
+    let mut reader = std::io::BufReader::new(cert_file);
+    let cert_chain: Vec<CertificateDer<'static>> =
+        rustls_pemfile::certs(&mut reader).collect::<Result<Vec<_>, _>>()?;
+    let key_file = std::fs::File::open(client_key_path)?;
+    let mut reader = std::io::BufReader::new(key_file);
+    let key = rustls_pemfile::private_key(&mut reader)?
+        .ok_or_else(|| anyhow::anyhow!("no private key found"))?;
+    let versions = supported_versions(min_version);
+    let mut cfg = ClientConfig::builder_with_protocol_versions(&versions)
+        .with_root_certificates(roots)
+        .with_client_auth_cert(cert_chain, key)
+        .map_err(|e| anyhow::anyhow!("client auth cert: {e}"))?;
+    cfg.alpn_protocols = vec![b"tunneld/1".to_vec()];
+    Ok(Arc::new(cfg))
+}
+
+/// Dynamic (rotatable) client config using a [`ClientCertResolver`].
+pub fn client_config_with_cert_resolver(
+    ca_path: Option<&std::path::Path>,
+    resolver: Arc<ClientCertResolver>,
+    min_version: Option<&str>,
+) -> anyhow::Result<Arc<ClientConfig>> {
+    install_crypto();
+    let mut roots = rustls::RootCertStore::empty();
+    if let Some(p) = ca_path {
+        let data = std::fs::read(p)?;
+        let mut reader = std::io::BufReader::new(data.as_slice());
+        let certs = rustls_pemfile::certs(&mut reader).collect::<Result<Vec<_>, _>>()?;
+        for c in certs {
+            roots.add(c)?;
+        }
+    } else {
+        #[cfg(feature = "webpki-roots")]
+        {
+            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        }
+    }
+    if roots.is_empty() {
+        return Err(anyhow::anyhow!(
+            "no CA roots configured: provide a ca_path or enable the webpki-roots feature"
+        ));
+    }
+    let versions = supported_versions(min_version);
+    let mut cfg = ClientConfig::builder_with_protocol_versions(&versions)
+        .with_root_certificates(roots)
+        .with_client_cert_resolver(resolver);
+    cfg.alpn_protocols = vec![b"tunneld/1".to_vec()];
+    Ok(Arc::new(cfg))
+}
+
+// Aliases
+pub fn mtls_client_config(
+    ca_path: Option<&std::path::Path>,
+    client_cert_path: &std::path::Path,
+    client_key_path: &std::path::Path,
+    min_version: Option<&str>,
+) -> anyhow::Result<Arc<ClientConfig>> {
+    client_config_with_mtls(ca_path, client_cert_path, client_key_path, min_version)
+}
+pub fn client_config_mtls(
+    ca_path: Option<&std::path::Path>,
+    client_cert_path: &std::path::Path,
+    client_key_path: &std::path::Path,
+    min_version: Option<&str>,
+) -> anyhow::Result<Arc<ClientConfig>> {
+    client_config_with_mtls(ca_path, client_cert_path, client_key_path, min_version)
+}
+pub fn client_config_with_cert(
+    ca_path: Option<&std::path::Path>,
+    client_cert_path: &std::path::Path,
+    client_key_path: &std::path::Path,
+    min_version: Option<&str>,
+) -> anyhow::Result<Arc<ClientConfig>> {
+    client_config_with_mtls(ca_path, client_cert_path, client_key_path, min_version)
+}
+pub fn prod_client_config_with_mtls(
+    ca_path: Option<&std::path::Path>,
+    client_cert_path: &std::path::Path,
+    client_key_path: &std::path::Path,
+    min_version: Option<&str>,
+) -> anyhow::Result<Arc<ClientConfig>> {
+    client_config_with_mtls(ca_path, client_cert_path, client_key_path, min_version)
+}
+pub fn build_client_config_with_mtls(
+    ca_path: Option<&std::path::Path>,
+    client_cert_path: &std::path::Path,
+    client_key_path: &std::path::Path,
+    min_version: Option<&str>,
+) -> anyhow::Result<Arc<ClientConfig>> {
+    client_config_with_mtls(ca_path, client_cert_path, client_key_path, min_version)
+}
+pub fn make_client_config_with_mtls(
+    ca_path: Option<&std::path::Path>,
+    client_cert_path: &std::path::Path,
+    client_key_path: &std::path::Path,
+    min_version: Option<&str>,
+) -> anyhow::Result<Arc<ClientConfig>> {
+    client_config_with_mtls(ca_path, client_cert_path, client_key_path, min_version)
+}
+
+// Rotation helpers
+pub fn reload_client_cert(resolver: &ClientCertResolver) -> anyhow::Result<usize> {
+    resolver.reload()
+}
+pub fn rotate_client_cert(
+    resolver: &ClientCertResolver,
+    cert_path: &std::path::Path,
+    key_path: &std::path::Path,
+) -> anyhow::Result<()> {
+    resolver.rotate(cert_path, key_path)
+}
+
+#[cfg(test)]
+mod mtls_tests {
+    use super::*;
+    #[test]
+    fn resolver_reload_no_paths() {
+        let r = ClientCertResolver::new();
+        assert!(!r.has_certs());
+        assert_eq!(r.reload().unwrap(), 0);
+    }
 }

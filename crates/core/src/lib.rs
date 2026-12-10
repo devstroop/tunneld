@@ -1,8 +1,12 @@
 //! Shared primitives for tunneld: transport trait, TLS, config, shutdown, metrics.
 
+pub mod audit;
 pub mod auth;
 pub mod config;
 pub mod dns;
+pub mod jwt;
+pub use dns::*;
+pub mod quick_tunnel;
 pub mod validation;
 pub use tunneld_proto::packet;
 pub mod backpressure;
@@ -24,15 +28,18 @@ pub use transport::TunnelTransport;
 
 pub use transport::http2::Http2Transport;
 pub use transport::quic::QuinnTransport;
+pub use transport::racing::*;
 pub use transport::yamux::YamuxTransport;
 
 pub use error::Context as ErrorContext;
 pub use error::{Context, CoreError, Error};
 
 // Re-export modules' primary types at crate root for convenience.
+pub use audit::*;
 pub use backpressure::*;
 pub use circuit_breaker::*;
 pub use drain::*;
+pub use jwt::*;
 pub use reconnect::*;
 
 /// Strip a port (if any) from a host string, preserving bracketed IPv6 literals.

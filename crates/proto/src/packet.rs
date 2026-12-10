@@ -516,6 +516,109 @@ pub fn make_ttl_exceeded(original: &IpPacket, router_ip: IpAddr) -> IpPacket {
     }
 }
 
+/// Handle an incoming IP packet for ICMP: reply to echo requests and emit
+/// TTL-exceeded messages when the TTL has expired. Returns `None` when no ICMP
+/// response is required.
+pub fn handle_icmp(packet: &IpPacket, router_ip: IpAddr) -> Option<IpPacket> {
+    let payload = match packet {
+        IpPacket::V4 { payload, .. } => payload.clone(),
+        IpPacket::V6 { payload, .. } => payload.clone(),
+    };
+
+    // Expired TTL for packets that would be forwarded (not addressed to the
+    // router itself) takes precedence over echo handling, so a TTL-exhausted
+    // echo request yields a time-exceeded rather than an echo reply.
+    if packet.dst() != router_ip && packet.ttl() <= 1 {
+        return Some(make_ttl_exceeded(packet, router_ip));
+    }
+
+    // Echo request -> echo reply.
+    if (packet.is_ipv4() && packet.protocol() == IPPROTO_ICMP)
+        || (!packet.is_ipv4() && packet.protocol() == IPPROTO_ICMPV6)
+    {
+        if let Ok(icmp) = IcmpMessage::parse(&payload) {
+            if is_echo_request(&icmp, packet.is_ipv4()) {
+                if packet.is_ipv4() {
+                    let src = match packet.dst() {
+                        IpAddr::V4(v) => v,
+                        _ => Ipv4Addr::UNSPECIFIED,
+                    };
+                    let dst = match packet.src() {
+                        IpAddr::V4(v) => v,
+                        _ => Ipv4Addr::UNSPECIFIED,
+                    };
+                    let reply_icmp = make_echo_reply(&icmp, true);
+                    let header = Ipv4Header {
+                        version: 4,
+                        ihl: 5,
+                        dscp_ecn: 0,
+                        total_len: 0,
+                        id: 0,
+                        flags: 0,
+                        frag_offset: 0,
+                        ttl: 64,
+                        protocol: IPPROTO_ICMP,
+                        checksum: 0,
+                        src,
+                        dst,
+                        options: vec![],
+                    };
+                    return Some(IpPacket::V4 {
+                        header,
+                        payload: reply_icmp.to_bytes(),
+                    });
+                } else {
+                    let src = match packet.dst() {
+                        IpAddr::V6(v) => v,
+                        _ => Ipv6Addr::UNSPECIFIED,
+                    };
+                    let dst = match packet.src() {
+                        IpAddr::V6(v) => v,
+                        _ => Ipv6Addr::UNSPECIFIED,
+                    };
+                    let reply_icmp = make_echo_reply_ipv6(&icmp, src, dst);
+                    let header = Ipv6Header {
+                        version: 6,
+                        traffic_class: 0,
+                        flow_label: 0,
+                        payload_len: 0,
+                        next_header: IPPROTO_ICMPV6,
+                        hop_limit: 64,
+                        src,
+                        dst,
+                    };
+                    return Some(IpPacket::V6 {
+                        header,
+                        payload: reply_icmp.to_bytes(),
+                    });
+                }
+            }
+        }
+    }
+
+    None
+}
+
+/// Alias for [`handle_icmp`].
+pub fn handle_icmp_packet(packet: &IpPacket, router_ip: IpAddr) -> Option<IpPacket> {
+    handle_icmp(packet, router_ip)
+}
+
+/// Alias for [`handle_icmp`].
+pub fn process_icmp(packet: &IpPacket, router_ip: IpAddr) -> Option<IpPacket> {
+    handle_icmp(packet, router_ip)
+}
+
+/// Alias for [`handle_icmp`].
+pub fn icmp_handle(packet: &IpPacket, router_ip: IpAddr) -> Option<IpPacket> {
+    handle_icmp(packet, router_ip)
+}
+
+/// Alias for [`handle_icmp`].
+pub fn handle_packet(packet: &IpPacket, router_ip: IpAddr) -> Option<IpPacket> {
+    handle_icmp(packet, router_ip)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

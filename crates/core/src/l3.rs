@@ -122,6 +122,46 @@ pub fn split_tunnel_allowed(ip: IpAddr, includes: &[String], excludes: &[String]
     includes.iter().any(|i| cidr_contains(i, ip))
 }
 
+/// Handle ICMP for an IP packet, delegating to the proto packet helpers.
+pub fn handle_icmp(
+    packet: &tunneld_proto::packet::IpPacket,
+    router_ip: IpAddr,
+) -> Option<tunneld_proto::packet::IpPacket> {
+    tunneld_proto::packet::handle_icmp(packet, router_ip)
+}
+
+/// Alias for [`handle_icmp`].
+pub fn handle_icmp_packet(
+    packet: &tunneld_proto::packet::IpPacket,
+    router_ip: IpAddr,
+) -> Option<tunneld_proto::packet::IpPacket> {
+    handle_icmp(packet, router_ip)
+}
+
+/// Alias for [`handle_icmp`].
+pub fn process_icmp(
+    packet: &tunneld_proto::packet::IpPacket,
+    router_ip: IpAddr,
+) -> Option<tunneld_proto::packet::IpPacket> {
+    handle_icmp(packet, router_ip)
+}
+
+/// Alias for [`handle_icmp`].
+pub fn icmp_handle(
+    packet: &tunneld_proto::packet::IpPacket,
+    router_ip: IpAddr,
+) -> Option<tunneld_proto::packet::IpPacket> {
+    handle_icmp(packet, router_ip)
+}
+
+/// Alias for [`handle_icmp`].
+pub fn handle_packet(
+    packet: &tunneld_proto::packet::IpPacket,
+    router_ip: IpAddr,
+) -> Option<tunneld_proto::packet::IpPacket> {
+    handle_icmp(packet, router_ip)
+}
+
 fn cidr_contains(cidr: &str, ip: IpAddr) -> bool {
     // Normalize/validate up front and delegate to the shared route parser so
     // split-tunnel decisions agree with the route table on malformed/boundary

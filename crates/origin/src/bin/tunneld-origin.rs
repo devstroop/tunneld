@@ -16,6 +16,7 @@ use tunneld_core::transport::http2::Http2Transport;
 use tunneld_core::transport::quic::QuinnBiStream;
 use tunneld_core::transport::quic::QuinnTransport;
 use tunneld_core::transport::yamux::YamuxTransport;
+use tunneld_core::transport::Transport;
 use tunneld_core::TunnelTransport;
 use tunneld_proto::{
     self, ConnectionOptions, Envelope, MessageKind, RegisterConnection, RegisterConnectionResponse,
@@ -46,6 +47,8 @@ struct Args {
     // client-access mode
     #[arg(short, long, default_value = "127.0.0.1:8080")]
     target: String,
+    #[arg(long)]
+    url: Option<String>,
     #[arg(short, long, default_value = "default")]
     account: String,
     #[arg(long)]
@@ -88,7 +91,7 @@ async fn main() -> anyhow::Result<()> {
         tunneld_core::metrics::record_build_info();
     }
 
-    let client_access_mode = args.dev_mode || args.service_token.is_some();
+    let client_access_mode = args.dev_mode || args.service_token.is_some() || args.url.is_some();
 
     let shutdown = signal_token();
 
@@ -124,49 +127,93 @@ async fn main() -> anyhow::Result<()> {
             async move { serve_management_with_shutdown(mgmt_cfg, shutdown_for_mgmt).await },
         );
 
+    if args.edge.starts_with("ws://") || args.edge.starts_with("wss://") {
+        anyhow::bail!("websocket transport is not supported");
+    }
+
     // Fallback transport path (yamux over TCP/TLS) for non-QUIC edge URLs.
     if is_fallback_scheme(&args.edge) {
-        let (prefer_quic, addr, server_name) = parse_target(&args.edge)?;
-        tracing::info!(%addr, prefer_quic, %server_name, "origin starting (fallback)");
+        let (_prefer_quic, addr, server_name) = parse_target(&args.edge)?;
+        tracing::info!(%addr, %server_name, "origin starting (fallback)");
 
-        let http2 = args.edge.starts_with("http2://") || args.edge.starts_with("h2://");
-        let client_config = if http2 {
-            tunneld_core::tls::dev_http2_client_config()
-        } else {
-            dev_client_config()
-        };
-        let transport: Box<dyn TunnelTransport> = if http2 {
-            Box::new(Http2Transport::connect_tcp(addr, client_config.clone(), &server_name).await?)
-        } else if !prefer_quic {
-            Box::new(YamuxTransport::connect_tcp(addr, client_config.clone(), &server_name).await?)
-        } else {
-            let quic_client_config = Arc::new(
-                QuicClientConfig::try_from(client_config.as_ref().clone())
-                    .map_err(|e| anyhow::anyhow!("{}", e))?,
-            );
-            match timeout(
-                Duration::from_secs(3),
-                connect_quic(addr, quic_client_config.clone(), server_name.clone()),
-            )
-            .await
-            {
-                Ok(Ok(conn)) => Box::new(QuinnTransport { conn }),
-                Ok(Err(e)) => {
-                    tracing::warn!(%e, "QUIC connect failed; falling back to TCP");
-                    Box::new(
-                        YamuxTransport::connect_tcp(addr, client_config.clone(), &server_name)
-                            .await?,
-                    )
+        let candidates = tunneld_core::transport::transport_order(&args.edge);
+        type TransportFuture = std::pin::Pin<
+            Box<dyn std::future::Future<Output = anyhow::Result<Box<dyn TunnelTransport>>> + Send>,
+        >;
+        let mut futs: Vec<TransportFuture> = Vec::new();
+        for c in candidates {
+            match c {
+                Transport::Quic | Transport::QUIC => {
+                    let client_config = dev_client_config();
+                    let quic_client_config = Arc::new(
+                        QuicClientConfig::try_from(client_config.as_ref().clone())
+                            .map_err(|e| anyhow::anyhow!("{}", e))?,
+                    );
+                    let addr_q = addr;
+                    let sn = server_name.clone();
+                    futs.push(Box::pin(async move {
+                        let conn = timeout(
+                            Duration::from_secs(3),
+                            connect_quic(addr_q, quic_client_config, sn),
+                        )
+                        .await??;
+                        Ok(Box::new(QuinnTransport { conn }) as Box<dyn TunnelTransport>)
+                    }));
                 }
-                Err(_) => {
-                    tracing::warn!("QUIC connect timed out; falling back to TCP");
-                    Box::new(
-                        YamuxTransport::connect_tcp(addr, client_config.clone(), &server_name)
-                            .await?,
-                    )
+                Transport::Http2
+                | Transport::H2
+                | Transport::HTTP2
+                | Transport::Http
+                | Transport::Https => {
+                    let cfg = tunneld_core::tls::dev_http2_client_config();
+                    let addr_h = addr;
+                    let sn = server_name.clone();
+                    futs.push(Box::pin(async move {
+                        let t = timeout(
+                            Duration::from_secs(3),
+                            Http2Transport::connect_tcp(addr_h, cfg, &sn),
+                        )
+                        .await??;
+                        Ok(Box::new(t) as Box<dyn TunnelTransport>)
+                    }));
+                }
+                Transport::Yamux
+                | Transport::Tcp
+                | Transport::TCP
+                | Transport::Tls
+                | Transport::TLS => {
+                    let cfg = dev_client_config();
+                    let addr_y = addr;
+                    let sn = server_name.clone();
+                    futs.push(Box::pin(async move {
+                        let t = timeout(
+                            Duration::from_secs(3),
+                            YamuxTransport::connect_tcp(addr_y, cfg, &sn),
+                        )
+                        .await??;
+                        Ok(Box::new(t) as Box<dyn TunnelTransport>)
+                    }));
+                }
+                Transport::Ws
+                | Transport::WS
+                | Transport::Wss
+                | Transport::WebSocket
+                | Transport::Websocket => {
+                    futs.push(Box::pin(async move {
+                        anyhow::bail!("websocket transport is not supported")
+                    }));
+                }
+                _ => {
+                    tracing::warn!(?c, "skipping unsupported transport candidate");
                 }
             }
-        };
+        }
+        if futs.is_empty() {
+            anyhow::bail!("no supported transport candidates for {}", args.edge);
+        }
+        let (transport, _) = futures::future::select_ok(futs)
+            .await
+            .map_err(|e| anyhow::anyhow!("{}", e))?;
 
         tracing::info!("connected to edge");
         register_transport(&*transport).await?;
@@ -329,7 +376,11 @@ async fn main() -> anyhow::Result<()> {
     drop(send);
     drop(recv);
 
-    let target = args.target.clone();
+    let target = if let Some(url) = &args.url {
+        origin_target_from_url(url)?
+    } else {
+        args.target.clone()
+    };
     loop {
         tokio::select! {
             _ = shutdown.cancelled() => { break; }
@@ -409,6 +460,12 @@ fn parse_target(s: &str) -> anyhow::Result<(bool, std::net::SocketAddr, String)>
         (false, r)
     } else if let Some(r) = s.strip_prefix("h2://") {
         (false, r)
+    } else if let Some(r) = s.strip_prefix("ws://") {
+        (false, r)
+    } else if let Some(r) = s.strip_prefix("wss://") {
+        (false, r)
+    } else if let Some(r) = s.strip_prefix("auto://") {
+        (true, r)
     } else {
         (true, s)
     };
@@ -516,14 +573,75 @@ async fn register_transport(transport: &dyn TunnelTransport) -> anyhow::Result<(
     Ok(())
 }
 
+fn origin_target_from_url(url: &str) -> anyhow::Result<String> {
+    if url.contains("://") {
+        let parsed =
+            url::Url::parse(url).map_err(|e| anyhow::anyhow!("invalid --url {:?}: {}", url, e))?;
+        let host = parsed
+            .host_str()
+            .ok_or_else(|| anyhow::anyhow!("invalid --url {:?}: missing host", url))?;
+        let host = if matches!(parsed.host(), Some(url::Host::Ipv6(_))) {
+            format!("[{}]", host)
+        } else {
+            host.to_string()
+        };
+        let port = parsed
+            .port()
+            .or_else(|| parsed.port_or_known_default())
+            .unwrap_or(80);
+        Ok(format!("{}:{}", host, port))
+    } else {
+        let rest = url.split('/').next().unwrap_or(url);
+        if rest.is_empty() {
+            anyhow::bail!("invalid --url {:?}: missing host", url);
+        }
+        // Preserve schemeless host[:port] inputs (including bracketed IPv6).
+        if rest.starts_with('[') {
+            // Bracketed IPv6 literal: an explicit port appears as "]:<digits>".
+            if let Some(bracket) = rest.find(']') {
+                let after = &rest[bracket + 1..];
+                if let Some(port_str) = after.strip_prefix(':') {
+                    if port_str.is_empty() {
+                        anyhow::bail!("invalid --url {:?}: missing port after ']'", url)
+                    }
+                    if !port_str.chars().all(|c| c.is_ascii_digit()) {
+                        anyhow::bail!("invalid --url {:?}: port must be numeric", url)
+                    }
+                    match port_str.parse::<u16>() {
+                        Ok(port) if port >= 1 => return Ok(rest.to_string()),
+                        _ => {
+                            anyhow::bail!("invalid --url {:?}: port must be in 1..=65535", url)
+                        }
+                    }
+                }
+            }
+            Ok(format!("{}:80", rest))
+        } else if rest.matches(':').count() == 1 {
+            // A single colon indicates host:port; only treat a trailing numeric
+            // port as a port separator.
+            if let Some(idx) = rest.rfind(':') {
+                let (h, p) = rest.split_at(idx);
+                if !h.is_empty() && p[1..].chars().all(|c| c.is_ascii_digit()) {
+                    match p[1..].parse::<u16>() {
+                        Ok(port) if port >= 1 => return Ok(rest.to_string()),
+                        _ => {
+                            anyhow::bail!("invalid --url {:?}: port must be in 1..=65535", url)
+                        }
+                    }
+                }
+            }
+            anyhow::bail!("invalid --url {:?}: expected host:port", url)
+        } else if rest.contains(':') {
+            // Multiple colons => unbracketed IPv6 literal; append default port.
+            Ok(format!("{}:80", rest))
+        } else {
+            Ok(format!("{}:80", rest))
+        }
+    }
+}
+
 fn is_fallback_scheme(s: &str) -> bool {
-    s.starts_with("tcp://")
-        || s.starts_with("tls://")
-        || s.starts_with("yamux://")
-        || s.starts_with("https://")
-        || s.starts_with("http://")
-        || s.starts_with("http2://")
-        || s.starts_with("h2://")
+    tunneld_core::is_fallback_scheme(s)
 }
 
 #[cfg(test)]
@@ -543,6 +661,9 @@ mod tests {
 
     #[test]
     fn scheme_fallback_includes_http2() {
+        assert!(tunneld_core::is_fallback_scheme("http2://127.0.0.1:4433"));
+        assert!(tunneld_core::is_fallback_scheme("h2://127.0.0.1:4433"));
+        assert!(!tunneld_core::is_fallback_scheme("quic://127.0.0.1:4433"));
         assert!(is_fallback_scheme("http2://127.0.0.1:4433"));
         assert!(is_fallback_scheme("h2://127.0.0.1:4433"));
         assert!(!is_fallback_scheme("quic://127.0.0.1:4433"));
