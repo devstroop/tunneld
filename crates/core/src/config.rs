@@ -3,6 +3,141 @@ use serde::Deserialize;
 use std::path::Path;
 use std::sync::Arc;
 
+// ---------------------------------------------------------------------------
+// L7 ingress middleware configuration
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct OriginRateLimitConfig {
+    #[serde(
+        default,
+        alias = "max",
+        alias = "limit",
+        alias = "rps",
+        alias = "requests_per_second"
+    )]
+    pub max_requests: u32,
+    #[serde(default, alias = "window", alias = "window_secs")]
+    pub window_seconds: u64,
+    #[serde(default, alias = "burst_size")]
+    pub burst: u32,
+    #[serde(default)]
+    pub key: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct OriginHeaderRewriteConfig {
+    #[serde(
+        default,
+        alias = "add_request",
+        alias = "request_add_headers",
+        alias = "add_request_headers"
+    )]
+    pub request_add: Vec<(String, String)>,
+    #[serde(
+        default,
+        alias = "set_request",
+        alias = "request_set_headers"
+    )]
+    pub request_set: Vec<(String, String)>,
+    #[serde(
+        default,
+        alias = "remove_request",
+        alias = "strip_request",
+        alias = "request_remove_headers",
+        alias = "request_strip"
+    )]
+    pub request_remove: Vec<String>,
+    #[serde(
+        default,
+        alias = "add_response",
+        alias = "response_add_headers"
+    )]
+    pub response_add: Vec<(String, String)>,
+    #[serde(
+        default,
+        alias = "set_response",
+        alias = "response_set_headers"
+    )]
+    pub response_set: Vec<(String, String)>,
+    #[serde(
+        default,
+        alias = "remove_response",
+        alias = "strip_response",
+        alias = "response_remove_headers",
+        alias = "response_strip"
+    )]
+    pub response_remove: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct OriginCorsConfig {
+    #[serde(default, alias = "allowed_origins", alias = "origins")]
+    pub allow_origins: Vec<String>,
+    #[serde(default, alias = "allowed_methods", alias = "methods")]
+    pub allow_methods: Vec<String>,
+    #[serde(default, alias = "allowed_headers", alias = "headers")]
+    pub allow_headers: Vec<String>,
+    #[serde(default, alias = "exposed_headers")]
+    pub expose_headers: Vec<String>,
+    #[serde(default, alias = "credentials")]
+    pub allow_credentials: bool,
+    #[serde(default, alias = "max_age_seconds", alias = "max_age_secs")]
+    pub max_age: Option<u64>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct OriginJwtConfig {
+    #[serde(
+        default,
+        alias = "secret_key",
+        alias = "signing_secret",
+        alias = "key"
+    )]
+    pub secret: Option<String>,
+    #[serde(default)]
+    pub issuer: Option<String>,
+    #[serde(default)]
+    pub audience: Option<String>,
+    #[serde(default, alias = "jwks", alias = "jwks_uri")]
+    pub jwks_url: Option<String>,
+    #[serde(default, alias = "algorithms", alias = "alg")]
+    pub algorithm: Option<String>,
+    #[serde(default = "default_true")]
+    pub required: bool,
+}
+
+impl Default for OriginJwtConfig {
+    fn default() -> Self {
+        Self {
+            secret: None,
+            issuer: None,
+            audience: None,
+            jwks_url: None,
+            algorithm: None,
+            required: true,
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum OriginMiddleware {
+    #[default]
+    None,
+    RateLimit(OriginRateLimitConfig),
+    RateLimiting(OriginRateLimitConfig),
+    Headers(OriginHeaderRewriteConfig),
+    HeaderRewrite(OriginHeaderRewriteConfig),
+    Cors(OriginCorsConfig),
+    Jwt(OriginJwtConfig),
+    JwtVerification(OriginJwtConfig),
+}
+
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct OriginIngressRule {
     #[serde(default)]
@@ -17,6 +152,47 @@ pub struct OriginIngressRule {
     pub weight: u32,
     #[serde(default)]
     pub health_check_path: Option<String>,
+    // L7 middleware fields
+    #[serde(default)]
+    pub rate_limit: Option<OriginRateLimitConfig>,
+    #[serde(default)]
+    pub rate_limiting: Option<OriginRateLimitConfig>,
+    #[serde(default)]
+    pub rate_limiter: Option<OriginRateLimitConfig>,
+    #[serde(default)]
+    pub ratelimit: Option<OriginRateLimitConfig>,
+    #[serde(default)]
+    pub headers: Option<OriginHeaderRewriteConfig>,
+    #[serde(default)]
+    pub header_rewrite: Option<OriginHeaderRewriteConfig>,
+    #[serde(default)]
+    pub headers_rewrite: Option<OriginHeaderRewriteConfig>,
+    #[serde(default)]
+    pub header_manipulation: Option<OriginHeaderRewriteConfig>,
+    #[serde(default)]
+    pub cors: Option<OriginCorsConfig>,
+    #[serde(default)]
+    pub cors_policy: Option<OriginCorsConfig>,
+    #[serde(default)]
+    pub cors_config: Option<OriginCorsConfig>,
+    #[serde(default)]
+    pub jwt: Option<OriginJwtConfig>,
+    #[serde(default)]
+    pub jwt_verification: Option<OriginJwtConfig>,
+    #[serde(default)]
+    pub jwt_auth: Option<OriginJwtConfig>,
+    #[serde(default)]
+    pub jwt_config: Option<OriginJwtConfig>,
+    #[serde(default)]
+    pub middleware: Vec<OriginMiddleware>,
+    #[serde(default)]
+    pub middlewares: Vec<OriginMiddleware>,
+    #[serde(default)]
+    pub middleware_chain: Vec<OriginMiddleware>,
+    #[serde(default)]
+    pub middleware_pipeline: Vec<OriginMiddleware>,
+    #[serde(default)]
+    pub chain: Vec<OriginMiddleware>,
 }
 
 fn default_ingress_weight() -> u32 {
