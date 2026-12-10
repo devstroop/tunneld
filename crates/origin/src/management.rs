@@ -158,6 +158,10 @@ async fn serve_management_inner(
         .route("/conn_tracker", get(conn_tracker_handler))
         .route("/connection_tracker", get(conn_tracker_handler))
         .route("/tracker", get(conn_tracker_handler))
+        .route("/config", get(config_handler))
+        .route("/configuration", get(config_handler))
+        .route("/ready", get(ready_handler))
+        .route("/readyz", get(ready_handler))
         .route("/reload", get(reload_handler))
         .route("/reload_status", get(reload_handler))
         .route("/reload-status", get(reload_handler));
@@ -275,7 +279,7 @@ async fn ping_head(
     StatusCode::OK
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct HostDetailsQuery {
     #[serde(default)]
     access_token: Option<String>,
@@ -582,6 +586,104 @@ async fn reload_handler(
     Json(json!({})).into_response()
 }
 
+async fn config_handler(
+    Extension(state): Extension<Arc<ManagementState>>,
+    headers: HeaderMap,
+    Query(q): Query<HostDetailsQuery>,
+) -> Response {
+    if !authorized(&state, &headers, &q.access_token, &q.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let cfg_snap = state.config.as_ref().map(|c| c.load());
+    let rules = if let Some(ing) = &state.ingress {
+        let table = ing.load();
+        table
+            .rules
+            .iter()
+            .map(|r| {
+                json!({
+                    "hostname": r.hostname,
+                    "path": r.path,
+                    "service_url": r.service_url,
+                    "methods": r.methods,
+                    "weight": r.weight,
+                    "health_check_path": r.health_check_path,
+                    "healthy": r.healthy.load(std::sync::atomic::Ordering::Relaxed),
+                })
+            })
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    let ha_connections = cfg_snap.as_ref().map(|c| c.ha_connections).unwrap_or(0);
+    let reload_status = if let Some(rs) = &state.reload_status {
+        if let Ok(g) = rs.lock() {
+            json!({
+                "applied_version": g.applied_version,
+                "remotely_managed": g.remotely_managed,
+                "last_error": g.last_error,
+                "reload_count": g.reload_count,
+            })
+        } else {
+            json!({})
+        }
+    } else if let Some(cfg) = cfg_snap.as_ref() {
+        json!({
+            "applied_version": cfg.applied_version,
+            "remotely_managed": cfg.remotely_managed,
+        })
+    } else {
+        json!({})
+    };
+    let ingress_obj = json!({ "rules": rules });
+    Json(json!({
+        "ingress": ingress_obj.clone(),
+        "ingress_table": ingress_obj,
+        "rules": rules,
+        "ha_connections": ha_connections,
+        "config": {
+            "ha_connections": ha_connections,
+            "ingress": rules,
+        },
+        "reload_status": reload_status,
+    }))
+    .into_response()
+}
+
+async fn ready_handler(
+    Extension(state): Extension<Arc<ManagementState>>,
+    headers: HeaderMap,
+    Query(q): Query<HostDetailsQuery>,
+) -> Response {
+    if !authorized(&state, &headers, &q.access_token, &q.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let draining = state
+        .conn_tracker
+        .as_ref()
+        .map(|t| {
+            t.snapshot()
+                .values()
+                .any(|s| matches!(s, ConnState::Draining))
+        })
+        .unwrap_or(false);
+    let ready = !draining;
+    let status = if ready {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    (
+        status,
+        Json(json!({
+            "ready": ready,
+            "status": if ready { "ok" } else { "draining" },
+            "draining": draining,
+        })),
+    )
+        .into_response()
+}
+
 fn authorized(
     state: &ManagementState,
     headers: &HeaderMap,
@@ -619,6 +721,122 @@ fn authorized(
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::IngressRule;
+    use crate::IngressTable;
+    use serde_json::Value;
+    use std::sync::Arc;
+    use tunneld_core::config::{shared_config, OriginConfig};
+
+    fn make_state() -> Arc<ManagementState> {
+        let ing = Arc::new(arc_swap::ArcSwap::from_pointee(IngressTable {
+            rules: vec![IngressRule::new(
+                "example.com",
+                "/api",
+                "http://127.0.0.1:8080",
+            )],
+            ..Default::default()
+        }));
+        let tracker = ConnTracker::new();
+        tracker.set_state(0, ConnState::Connected);
+        tracker.set_state(1, ConnState::Connecting);
+        let cfg = shared_config(OriginConfig {
+            ha_connections: 3,
+            ..Default::default()
+        });
+        let rs = Arc::new(std::sync::Mutex::new(ReloadStatus {
+            applied_version: 7,
+            remotely_managed: true,
+            last_error: None,
+            reload_count: 2,
+        }));
+        Arc::new(ManagementState {
+            loopback: true,
+            ingress: Some(ing),
+            conn_tracker: Some(tracker),
+            config: Some(cfg),
+            reload_status: Some(rs),
+            ..Default::default()
+        })
+    }
+
+    #[tokio::test]
+    async fn config_endpoint_exposes_ingress_and_ha() {
+        let state = make_state();
+        let resp = config_handler(
+            Extension(state),
+            HeaderMap::new(),
+            Query(HostDetailsQuery::default()),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["ha_connections"], 3);
+        assert!(v["rules"].is_array());
+        assert_eq!(v["rules"][0]["hostname"], "example.com");
+        assert!(v["ingress"]["rules"].is_array());
+        assert!(v["ingress_table"]["rules"].is_array());
+    }
+
+    #[tokio::test]
+    async fn connections_endpoint_exposes_states() {
+        let state = make_state();
+        let resp = conn_tracker_handler(
+            Extension(state),
+            HeaderMap::new(),
+            Query(HostDetailsQuery::default()),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["0"], "Connected");
+        assert_eq!(v["1"], "Connecting");
+    }
+
+    #[tokio::test]
+    async fn ready_endpoint_reports_ready() {
+        let state = make_state();
+        let resp = ready_handler(
+            Extension(state),
+            HeaderMap::new(),
+            Query(HostDetailsQuery::default()),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["ready"], true);
+    }
+
+    #[tokio::test]
+    async fn reload_endpoint_exposes_status() {
+        let state = make_state();
+        let resp = reload_handler(
+            Extension(state),
+            HeaderMap::new(),
+            Query(HostDetailsQuery::default()),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["applied_version"], 7);
+        assert_eq!(v["reload_count"], 2);
+    }
 }
 
 fn private_ip(service_ip: &str) -> Option<String> {
