@@ -237,3 +237,27 @@ pub fn admin_status() {
 pub fn init() {
     crate::tracing_init::init();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn metrics_request_duration_seconds_registered() {
+        let _ = install_prometheus().await;
+        request_duration_seconds(0.1);
+        if let Some(h) = get_prometheus() {
+            assert!(h.render().contains("tunneld_request_duration_seconds"));
+        }
+    }
+
+    #[tokio::test]
+    async fn metrics_streams_active_registered() {
+        let _ = install_prometheus().await;
+        streams_active(3);
+        if let Some(h) = get_prometheus() {
+            assert!(h.render().contains("tunneld_streams_active"));
+        }
+    }
+}
+
