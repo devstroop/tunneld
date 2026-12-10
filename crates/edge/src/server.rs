@@ -187,6 +187,7 @@ async fn read_frame_quinn_recv(recv: &mut quinn::RecvStream) -> anyhow::Result<E
 
 // --- http-proxy edge (EdgeConfig / run_edge / eyeball) ---
 
+use crate::k8s::{K8sConfig, K8sController};
 use crate::registry::{transport_from_conn, EdgeState};
 use futures::{SinkExt, StreamExt};
 use quinn::crypto::rustls::QuicServerConfig;

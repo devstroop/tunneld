@@ -1,0 +1,18 @@
+[package]
+name = "tunneld-k8s"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+tunneld-edge = { path = "../edge" }
+tunneld-core = { path = "../core" }
+tokio.workspace = true
+clap = { workspace = true }
+tracing = { workspace = true }
+anyhow = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[lints]
+workspace = true
