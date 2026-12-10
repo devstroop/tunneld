@@ -66,7 +66,11 @@ pub fn compute_reconcile_actions(current: &[u8], target_ha: u8) -> (Vec<u8>, Vec
             to_spawn.push(idx);
         }
     }
-    let mut to_drain: Vec<u8> = current.iter().copied().filter(|&idx| idx >= target).collect();
+    let mut to_drain: Vec<u8> = current
+        .iter()
+        .copied()
+        .filter(|&idx| idx >= target)
+        .collect();
     to_drain.sort_unstable();
     (to_spawn, to_drain)
 }

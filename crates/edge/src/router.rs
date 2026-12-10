@@ -102,9 +102,14 @@ mod tests {
     fn resolves_exact_case_insensitive_and_strips_port() {
         let state = EdgeState::new();
         let tid = [7u8; 16];
-        state.hostname_to_tunnel.insert("App.Example.COM".into(), tid);
+        state
+            .hostname_to_tunnel
+            .insert("App.Example.COM".into(), tid);
 
-        assert_eq!(resolve_tunnel_for_host(&state, "app.example.com"), Some(tid));
+        assert_eq!(
+            resolve_tunnel_for_host(&state, "app.example.com"),
+            Some(tid)
+        );
         assert_eq!(
             resolve_tunnel_for_host(&state, "APP.EXAMPLE.COM:8443"),
             Some(tid)

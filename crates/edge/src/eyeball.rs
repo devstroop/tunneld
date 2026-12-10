@@ -66,7 +66,8 @@ async fn handle_request(
     state: Arc<EdgeState>,
     req: Request<hyper::body::Incoming>,
 ) -> Result<Response<http_body_util::combinators::BoxBody<Bytes, hyper::Error>>, hyper::Error> {
-    let _bp_guard = tunneld_core::backpressure::BackpressureGuard::new(state.stream_limiter.clone());
+    let _bp_guard =
+        tunneld_core::backpressure::BackpressureGuard::new(state.stream_limiter.clone());
     if !_bp_guard.acquired() {
         return Ok(error_response(StatusCode::SERVICE_UNAVAILABLE));
     }

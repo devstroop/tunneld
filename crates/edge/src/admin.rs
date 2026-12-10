@@ -863,12 +863,7 @@ async fn post_cordon_handler(
     } else {
         "edge.uncordon"
     };
-    let entry = state.audit_log.record(
-        actor,
-        action,
-        "edge",
-        req.reason,
-    );
+    let entry = state.audit_log.record(actor, action, "edge", req.reason);
     Json(json!({
         "cordoned": cordoned,
         "previous": prev,
