@@ -76,6 +76,10 @@ async fn handle_request(
     if tunneld_proto::validation::validate_hostname(&host).is_err() {
         return Ok(error_response(StatusCode::BAD_REQUEST));
     }
+    // Reject new work when the edge is cordoned.
+    if state.is_cordoned() {
+        return Ok(error_response(StatusCode::SERVICE_UNAVAILABLE));
+    }
 
     // Zero Trust access token enforcement.
     // Fail closed: a poisoned mutex is treated as "enforcement active but no
@@ -131,6 +135,9 @@ async fn handle_request(
         Some(t) => t,
         None => return Ok(error_response(StatusCode::NOT_FOUND)),
     };
+    if state.is_tunnel_draining_bytes(tunnel_id) {
+        return Ok(error_response(StatusCode::SERVICE_UNAVAILABLE));
+    }
     let conn = match state.connections.get(&tunnel_id) {
         Some(c) => c.value().clone(),
         None => return Ok(error_response(StatusCode::BAD_GATEWAY)),

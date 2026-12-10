@@ -98,7 +98,15 @@ async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<EdgeRegistry>
             return;
         }
     };
+    if registry.is_cordoned() {
+        tracing::warn!("origin registration rejected: edge cordoned");
+        return;
+    }
     let uuid = reg.tunnel_id;
+    if registry.is_tunnel_draining(uuid) {
+        tracing::warn!("origin registration rejected: tunnel draining");
+        return;
+    }
     // preserve the full derived tunnel id; do not overwrite bytes with conn_index
     let active = ActiveConn::new(uuid, reg.conn_index).with_connection(conn.clone());
     registry.register(active);
@@ -411,6 +419,14 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
         Ok(r) => r,
         Err(_) => return,
     };
+    if state.is_cordoned() {
+        tracing::warn!("origin registration rejected: edge cordoned");
+        return;
+    }
+    if state.is_tunnel_draining(reg.tunnel_id) {
+        tracing::warn!("origin registration rejected: tunnel draining");
+        return;
+    }
     if tunneld_proto::validation::Validate::validate(&reg).is_err() {
         tracing::warn!("origin registration rejected: invalid registration");
         return;
