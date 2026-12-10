@@ -702,6 +702,16 @@ pub struct EdgeState {
     pub edge_registry: Arc<EdgeRegistry>,
     /// Unified admin connection registry.
     pub admin_registry: crate::admin::Registry,
+    /// Multi-PoP mesh state.
+    pub mesh: Arc<crate::mesh::Mesh>,
+    /// Peer list (PoP endpoints).
+    pub peers: Arc<std::sync::Mutex<Vec<crate::mesh::Peer>>>,
+    /// Anycast address for this edge.
+    pub anycast_address: Arc<std::sync::Mutex<Option<String>>>,
+    /// Alias for anycast_address.
+    pub anycast_addr: Arc<std::sync::Mutex<Option<String>>>,
+    /// Peer list alias.
+    pub peer_list: Arc<std::sync::Mutex<Vec<crate::mesh::Peer>>>,
 }
 
 static TENANT_REGISTRATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -718,6 +728,11 @@ impl EdgeState {
         shared_edge_registry.cordoned = cordoned.clone();
         shared_edge_registry.draining = draining_tunnels.clone();
         let shared_edge_registry = Arc::new(shared_edge_registry);
+        let mesh = Arc::new(crate::mesh::Mesh::new());
+        let peers = mesh.peers_handle();
+        let peer_list = peers.clone();
+        let anycast_address = mesh.anycast_handle();
+        let anycast_addr = anycast_address.clone();
         let admin_registry = crate::admin::Registry {
             inner: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             draining_tunnels: draining_tunnels.clone(),
@@ -747,6 +762,11 @@ impl EdgeState {
             registry: shared_edge_registry.clone(),
             edge_registry: shared_edge_registry,
             admin_registry,
+            mesh,
+            peers,
+            anycast_address,
+            anycast_addr,
+            peer_list,
         }
     }
 
@@ -795,6 +815,26 @@ impl EdgeState {
         let stream_limit = config.stream_limit();
         state.stream_limiter =
             Arc::new(tunneld_core::backpressure::StreamLimiter::new(stream_limit));
+        // Multi-PoP mesh config.
+        for p in &config.peers {
+            let canonical = canonicalize_peer(p);
+            let mut peer = crate::mesh::Peer::new(canonical.clone(), canonical);
+            if let Some(region) = &config.region {
+                peer.region = region.clone();
+            }
+            state.add_peer(peer);
+        }
+        if let Some(id) = &config.pop_id {
+            state.mesh.set_local_id(id.clone());
+        }
+        if let Some(region) = &config.region {
+            state.mesh.set_region(region.clone());
+        }
+        if let Some(a) = &config.anycast_address {
+            *state.anycast_address.lock().unwrap_or_else(|e| e.into_inner()) = Some(a.clone());
+            *state.anycast_addr.lock().unwrap_or_else(|e| e.into_inner()) = Some(a.clone());
+            state.mesh.set_anycast_address(a.clone());
+        }
         state
     }
 
@@ -1178,5 +1218,68 @@ mod hostname_ownership_tests {
             .find(|e| e.key().eq_ignore_ascii_case("example.com"))
             .map(|e| *e.value());
         assert_eq!(found, Some([1u8; 16]));
+    }
+}
+
+impl EdgeState {
+    pub fn add_peer(&self, peer: crate::mesh::Peer) {
+        // peers/peer_list share storage with mesh.peers, so this single
+        // mutation is observed by all alias containers.
+        self.mesh.add_peer(peer);
+    }
+
+    pub fn remove_peer(&self, id: &str) -> bool {
+        // peers/peer_list share storage with mesh.peers.
+        self.mesh.remove_peer(id)
+    }
+
+    pub fn peers_vec(&self) -> Vec<crate::mesh::Peer> {
+        self.mesh.peers()
+    }
+
+    pub fn healthy_peers(&self) -> Vec<crate::mesh::Peer> {
+        self.mesh.healthy_peers()
+    }
+
+    pub fn select_peer(&self) -> Option<crate::mesh::Peer> {
+        self.mesh.select_peer()
+    }
+
+    pub fn select_pop(&self) -> Option<crate::mesh::Peer> {
+        self.select_peer()
+    }
+
+    pub fn route_to_pop(&self, key: &str) -> Option<crate::mesh::Peer> {
+        self.mesh.route(key)
+    }
+
+    pub fn route_cross_pop(&self, key: &str) -> Option<crate::mesh::Peer> {
+        self.route_to_pop(key)
+    }
+
+    pub fn update_peer_health(&self, id: &str, healthy: bool) {
+        // peers/peer_list share storage with mesh.peers.
+        self.mesh.update_health(id, healthy);
+    }
+
+    pub fn propagate_health(&self, id: &str, healthy: bool) {
+        self.update_peer_health(id, healthy);
+    }
+}
+
+fn canonicalize_peer(p: &str) -> String {
+    let mut s = p.trim().to_string();
+    if let Some(rest) = s.strip_prefix("https://") {
+        s = rest.to_string();
+    } else if let Some(rest) = s.strip_prefix("http://") {
+        s = rest.to_string();
+    }
+    while s.ends_with('/') {
+        s.pop();
+    }
+    if s.is_empty() {
+        p.trim().to_string()
+    } else {
+        s
     }
 }

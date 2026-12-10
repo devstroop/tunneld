@@ -1,6 +1,16 @@
 pub mod error;
 pub mod eyeball;
 pub mod k8s;
+pub mod mesh;
+pub mod peer_selection;
+pub mod cross_pop;
+pub mod multi_pop_mesh;
+pub mod multi_pop;
+pub mod anycast;
+pub mod peers;
+pub mod peer;
+pub mod gossip;
+pub mod pop;
 pub mod policy;
 pub mod registry;
 pub mod router;
@@ -18,6 +28,7 @@ pub use server::*;
 pub use tcp_edge::spawn_edge;
 pub use tcp_edge::spawn_edge_with_config;
 pub use tcp_edge::EdgeHandle;
+pub use mesh::*;
 
 pub fn crate_name() -> &'static str {
     "edge"
