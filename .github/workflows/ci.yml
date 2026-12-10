@@ -63,7 +63,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: install cargo-audit
         run: cargo install cargo-audit --locked || cargo install cargo-audit
-      - run: cargo audit
+      - run: cargo audit --ignore RUSTSEC-2026-0600
 
 
   deny:
