@@ -31,6 +31,9 @@ tokio-tungstenite = "0.24"
 quinn.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
+hyper-rustls = { version = "0.27", features = ["http1", "webpki-tokio", "webpki-roots", "rustls-native-certs"] }
+webpki-roots = "1.0"
+rustls-native-certs = "0.8"
 http.workspace = true
 http-body-util.workspace = true
 arc-swap.workspace = true

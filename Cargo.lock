@@ -3105,6 +3105,7 @@ dependencies = [
  "http",
  "http-body-util",
  "hyper",
+ "hyper-rustls",
  "hyper-util",
  "k8s-openapi",
  "kube",
@@ -3112,6 +3113,7 @@ dependencies = [
  "metrics-exporter-prometheus",
  "quinn",
  "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "subtle",
@@ -3127,6 +3129,7 @@ dependencies = [
  "tunneld-origin",
  "tunneld-proto",
  "uuid",
+ "webpki-roots",
 ]
 
 [[package]]
