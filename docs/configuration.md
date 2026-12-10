@@ -121,3 +121,13 @@ Origins in config-managed mode watch their config file (via `notify`) and
 hot-reload on change. `applied_version` and `remotely_managed` are preserved
 across reloads. Other binaries read config once at startup. Ingress tables can
 be swapped at runtime via `replace_ingress_table` while preserving health state.
+
+
+### Multi-PoP mesh (edge)
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `peers` | array of strings | `[]` | Peer edge instance addresses/URLs for gossip mesh. |
+| `anycast_address` | string | `null` | Anycast address for this edge PoP. |
+| `pop_id` | string | `null` | Identifier for this PoP. |
+| `region` | string | `null` | Region label for this PoP. |
