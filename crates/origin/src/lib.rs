@@ -33,7 +33,7 @@ use tunneld_core::tls::dev_client_config;
 use tunneld_proto::{
     self, decode_datagram, encode, encode_datagram, ConnectionOptions, Envelope, MessageKind,
     RegisterConnection, RegisterConnectionResponse, RegisterDatagramSession,
-    RegisterDatagramSessionResponse, TunnelAuth, UnregisterDatagramSession,
+    RegisterDatagramSessionResponse, SendLocalConfiguration, TunnelAuth, UnregisterDatagramSession,
     UnregisterDatagramSessionResponse,
 };
 
@@ -56,16 +56,22 @@ pub async fn run(edge: SocketAddr) -> Result<()> {
                 continue;
             }
         };
-        if let Err(e) = register_connection(&conn).await {
-            warn!(%e, "origin registration failed");
-            conn.close(0u32.into(), b"reg failed");
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => return Ok(()),
-                _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
+        let _sync_config = match register_connection(&conn).await {
+            Ok(v) => v,
+            Err(e) => {
+                warn!(%e, "origin registration failed");
+                conn.close(0u32.into(), b"reg failed");
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => return Ok(()),
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
+                }
+                continue;
             }
-            continue;
-        }
+        };
         info!("origin registered with edge");
+
+        // Legacy standalone path no longer publishes a placeholder local
+        // configuration; real propagation is handled by OriginConnection.
 
         let sessions: Arc<Mutex<HashMap<u64, Arc<UdpSocket>>>> =
             Arc::new(Mutex::new(HashMap::new()));
@@ -217,7 +223,7 @@ async fn connect(edge: SocketAddr) -> Result<Connection> {
     Ok(conn)
 }
 
-async fn register_connection(conn: &Connection) -> Result<()> {
+async fn register_connection(conn: &Connection) -> Result<bool> {
     let (mut send, mut recv) = conn.open_bi().await?;
     let reg = RegisterConnection {
         auth: TunnelAuth {
@@ -241,8 +247,8 @@ async fn register_connection(conn: &Connection) -> Result<()> {
     write_frame(&mut send, &bytes).await?;
     let frame = read_frame(&mut recv).await?;
     let resp_env: Envelope = tunneld_proto::decode(&frame)?;
-    let _resp: RegisterConnectionResponse = tunneld_proto::decode(&resp_env.payload)?;
-    Ok(())
+    let resp: RegisterConnectionResponse = tunneld_proto::decode(&resp_env.payload)?;
+    Ok(resp.sync_config)
 }
 
 async fn handle_control_stream(
@@ -282,6 +288,19 @@ async fn handle_control_stream(
                 if write_frame(send, &bytes).await.is_err() {
                     break;
                 }
+            }
+            MessageKind::Heartbeat => {
+                let ack_env = Envelope::new(MessageKind::HeartbeatAck, vec![]);
+                let Ok(bytes) = encode(&ack_env) else {
+                    break;
+                };
+                if write_frame(send, &bytes).await.is_err() {
+                    break;
+                }
+            }
+            MessageKind::HeartbeatAck => {}
+            MessageKind::SendLocalConfiguration => {
+                let _ = tunneld_proto::decode::<SendLocalConfiguration>(&env.payload);
             }
             MessageKind::UnregisterDatagramSession => {
                 let req: UnregisterDatagramSession = match tunneld_proto::decode(&env.payload) {
@@ -424,6 +443,39 @@ pub use error as errors;
 pub use management as mgmt;
 pub use management as management_server;
 pub use management::*;
+
+/// Compute a non-zero-ish hash for local configuration bytes.
+pub fn local_config_hash(bytes: &[u8]) -> u64 {
+    // FNV-1a 64-bit; offset basis is non-zero even for empty input.
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in bytes {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+/// Single consolidated helper for sending a local configuration to the edge.
+pub async fn send_local_configuration(
+    conn: &quinn::Connection,
+    config_hash: u64,
+    routes: Vec<u8>,
+) -> anyhow::Result<()> {
+    if let Ok((mut s, _r)) = conn.open_bi().await {
+        let slc = SendLocalConfiguration {
+            config_hash,
+            routes,
+        };
+        if let Ok(payload) = encode(&slc) {
+            let env = Envelope::new(MessageKind::SendLocalConfiguration, payload);
+            if let Ok(bytes) = encode(&env) {
+                let _ = write_frame(&mut s, &bytes).await;
+            }
+        }
+        let _ = s.finish();
+    }
+    Ok(())
+}
 
 // Re-export core hardening primitives for convenience.
 pub use tunneld_core::backpressure;
