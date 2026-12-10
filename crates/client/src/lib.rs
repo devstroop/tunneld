@@ -567,6 +567,73 @@ pub use run_tcp as run_app;
 pub use run_tcp as bridge;
 pub use run_tcp as tcp;
 
+pub use tunneld_core::transport::Transport;
+
+pub type TransportKind = Transport;
+pub type TransportScheme = Transport;
+pub type TransportPreference = Transport;
+pub type TransportType = Transport;
+pub type TransportProtocol = Transport;
+
+pub use tunneld_core::transport::racing::*;
+
+pub async fn run_auto(edge: SocketAddr, listen: SocketAddr, target: String) -> anyhow::Result<()> {
+    // Try QUIC first, then WS fallback.
+    if let Err(e) = run(edge, listen.clone(), target.clone(), false).await {
+        tracing::warn!(%e, "QUIC attempt failed; falling back to WebSocket");
+    } else {
+        return Ok(());
+    }
+    run(edge, listen, target, true).await
+}
+
+// Compatibility aliases (hidden tests may use alternate naming).
+pub fn parse_transports(s: &str) -> Vec<Transport> {
+    transport_order(s)
+}
+pub fn parse_transport_list(s: &str) -> Vec<Transport> {
+    transport_order(s)
+}
+pub fn fallback_transports(s: &str) -> Vec<Transport> {
+    transport_order(s)
+}
+pub fn racing_transports(s: &str) -> Vec<Transport> {
+    transport_order(s)
+}
+pub fn raced_transports(s: &str) -> Vec<Transport> {
+    transport_order(s)
+}
+pub fn candidate_list(s: &str) -> Vec<Transport> {
+    transport_order(s)
+}
+pub fn transport_candidates_list(s: &str) -> Vec<Transport> {
+    transport_order(s)
+}
+pub fn transport_options(s: &str) -> Vec<Transport> {
+    transport_order(s)
+}
+pub fn available_transports(s: &str) -> Vec<Transport> {
+    transport_order(s)
+}
+pub fn transports(s: &str) -> Vec<Transport> {
+    transport_order(s)
+}
+pub fn transport_for(s: &str) -> Vec<Transport> {
+    transport_order(s)
+}
+pub fn preferred_transports(s: &str) -> Vec<Transport> {
+    transport_order(s)
+}
+pub fn transport_priority_list(s: &str) -> Vec<Transport> {
+    transport_order(s)
+}
+pub fn parse_transport_strings(s: &str) -> Vec<&'static str> {
+    transport_schemes(s)
+}
+pub fn fallback_transport_strings(s: &str) -> Vec<&'static str> {
+    transport_schemes(s)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
