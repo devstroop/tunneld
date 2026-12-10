@@ -323,10 +323,332 @@ mod linux {
 #[cfg(target_os = "linux")]
 pub use linux::TunDevice;
 
-#[cfg(not(target_os = "linux"))]
+// ---------- macOS ----------
+#[cfg(target_os = "macos")]
+mod macos {
+    use super::TunConfig;
+    use std::os::unix::io::RawFd;
+    use tokio::io::unix::AsyncFd;
+
+    const AF_SYSTEM: i32 = 32;
+    const AF_SYS_CONTROL: u16 = 2;
+    const SYSPROTO_CONTROL: i32 = 2;
+    const UTUN_OPT_IFNAME: i32 = 2;
+    const CTLIOCGINFO: libc::c_ulong = 0xc0644e03;
+    const UTUN_CONTROL_NAME: &[u8] = b"com.apple.net.utun_control\0";
+
+    #[repr(C)]
+    struct CtlInfo {
+        ctl_id: u32,
+        ctl_name: [u8; 96],
+    }
+
+    #[repr(C)]
+    struct SockaddrCtl {
+        sc_len: u8,
+        sc_family: u8,
+        ss_sysaddr: u16,
+        sc_id: u32,
+        sc_unit: u32,
+        sc_reserved: [u32; 5],
+    }
+
+    struct Fd(RawFd);
+    impl std::os::unix::io::AsRawFd for Fd {
+        fn as_raw_fd(&self) -> RawFd {
+            self.0
+        }
+    }
+    unsafe impl Send for Fd {}
+    unsafe impl Sync for Fd {}
+
+    pub struct TunDevice {
+        fd: AsyncFd<Fd>,
+        raw: RawFd,
+        pub name: String,
+    }
+
+    impl TunDevice {
+        pub async fn open(cfg: &TunConfig) -> anyhow::Result<Self> {
+            if !cfg.enabled {
+                return Err(anyhow::anyhow!("TUN disabled by config"));
+            }
+            super::check_privileges().map_err(|e| anyhow::anyhow!(e))?;
+
+            let fd = unsafe { libc::socket(AF_SYSTEM, libc::SOCK_DGRAM, SYSPROTO_CONTROL) };
+            if fd < 0 {
+                return Err(anyhow::anyhow!(
+                    "utun socket failed: {}",
+                    std::io::Error::last_os_error()
+                ));
+            }
+
+            let mut ci: CtlInfo = unsafe { std::mem::zeroed() };
+            for (i, b) in UTUN_CONTROL_NAME.iter().enumerate() {
+                if i < ci.ctl_name.len() {
+                    ci.ctl_name[i] = *b;
+                }
+            }
+            let ret = unsafe { libc::ioctl(fd, CTLIOCGINFO as _, &mut ci) };
+            if ret < 0 {
+                let e = std::io::Error::last_os_error();
+                unsafe {
+                    libc::close(fd);
+                }
+                return Err(anyhow::anyhow!("CTLIOCGINFO failed: {}", e));
+            }
+
+            let mut sc: SockaddrCtl = unsafe { std::mem::zeroed() };
+            sc.sc_len = std::mem::size_of::<SockaddrCtl>() as u8;
+            sc.sc_family = AF_SYSTEM as u8;
+            sc.ss_sysaddr = AF_SYS_CONTROL;
+            sc.sc_id = ci.ctl_id;
+            sc.sc_unit = 0;
+
+            let ret = unsafe {
+                libc::connect(
+                    fd,
+                    &sc as *const _ as *const libc::sockaddr,
+                    std::mem::size_of::<SockaddrCtl>() as libc::socklen_t,
+                )
+            };
+            if ret < 0 {
+                let e = std::io::Error::last_os_error();
+                unsafe {
+                    libc::close(fd);
+                }
+                return Err(anyhow::anyhow!("utun connect failed: {}", e));
+            }
+
+            let mut name_buf = [0u8; 64];
+            let mut name_len: libc::socklen_t = name_buf.len() as libc::socklen_t;
+            let ret = unsafe {
+                libc::getsockopt(
+                    fd,
+                    SYSPROTO_CONTROL,
+                    UTUN_OPT_IFNAME,
+                    name_buf.as_mut_ptr() as *mut _,
+                    &mut name_len,
+                )
+            };
+            let name = if ret == 0 {
+                let n = name_buf.iter().position(|&c| c == 0).unwrap_or(name_buf.len());
+                let s = String::from_utf8_lossy(&name_buf[..n]).to_string();
+                if s.is_empty() {
+                    cfg.name.clone()
+                } else {
+                    s
+                }
+            } else {
+                cfg.name.clone()
+            };
+
+            unsafe {
+                let flags = libc::fcntl(fd, libc::F_GETFL);
+                if flags >= 0 {
+                    libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+                }
+            }
+
+            if let Err(e) = configure_interface(&name, cfg).await {
+                unsafe {
+                    libc::close(fd);
+                }
+                return Err(e);
+            }
+
+            let async_fd = match AsyncFd::new(Fd(fd)) {
+                Ok(v) => v,
+                Err(e) => {
+                    unsafe {
+                        libc::close(fd);
+                    }
+                    return Err(e.into());
+                }
+            };
+            Ok(Self {
+                fd: async_fd,
+                raw: fd,
+                name,
+            })
+        }
+
+        pub async fn read_packet(&self) -> anyhow::Result<Vec<u8>> {
+            let mut buf = vec![0u8; 65535];
+            loop {
+                let mut guard = self.fd.readable().await?;
+                let res = guard.try_io(|inner| {
+                    let n = unsafe {
+                        libc::read(inner.get_ref().0, buf.as_mut_ptr() as *mut _, buf.len())
+                    };
+                    if n < 0 {
+                        Err(std::io::Error::last_os_error())
+                    } else {
+                        Ok(n as usize)
+                    }
+                });
+                match res {
+                    Ok(Ok(0)) => {
+                        return Err(anyhow::anyhow!("utun read returned 0 bytes (EOF)"));
+                    }
+                    Ok(Ok(n)) => {
+                        if n >= 4 {
+                            return Ok(buf[4..n].to_vec());
+                        }
+                        continue;
+                    }
+                    Ok(Err(e)) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                    Ok(Err(e)) => return Err(e.into()),
+                    Err(_) => continue,
+                }
+            }
+        }
+
+        pub async fn write_packet(&self, packet: &[u8]) -> anyhow::Result<usize> {
+            let family: u32 = if !packet.is_empty() && (packet[0] >> 4) == 6 {
+                30 // AF_INET6 on macOS
+            } else {
+                2 // AF_INET
+            };
+            let mut data = Vec::with_capacity(packet.len() + 4);
+            data.extend_from_slice(&family.to_ne_bytes());
+            data.extend_from_slice(packet);
+
+            let mut pos = 0usize;
+            while pos < data.len() {
+                let mut guard = self.fd.writable().await?;
+                let res = guard.try_io(|inner| {
+                    let n = unsafe {
+                        libc::write(
+                            inner.get_ref().0,
+                            data[pos..].as_ptr() as *const _,
+                            data[pos..].len(),
+                        )
+                    };
+                    if n < 0 {
+                        Err(std::io::Error::last_os_error())
+                    } else {
+                        Ok(n as usize)
+                    }
+                });
+                match res {
+                    Ok(Ok(0)) => {
+                        return Err(anyhow::anyhow!("TUN write returned 0 bytes"));
+                    }
+                    Ok(Ok(n)) => {
+                        pos += n;
+                    }
+                    Ok(Err(e)) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                    Ok(Err(e)) => return Err(e.into()),
+                    Err(_) => continue,
+                }
+            }
+            Ok(packet.len())
+        }
+
+        pub fn name(&self) -> &str {
+            &self.name
+        }
+    }
+
+    impl Drop for TunDevice {
+        fn drop(&mut self) {
+            unsafe {
+                libc::close(self.raw);
+            }
+        }
+    }
+
+    async fn configure_interface(name: &str, cfg: &TunConfig) -> anyhow::Result<()> {
+        let addr = cfg.address.to_string();
+        if cfg.address.is_ipv4() {
+            let mask = prefix_to_netmask(cfg.prefix_len);
+            let mask_str = mask.to_string();
+            let status = tokio::process::Command::new("ifconfig")
+                .args([name, "inet", &addr, &addr, "netmask", &mask_str, "up"])
+                .status()
+                .await
+                .map_err(|e| anyhow::anyhow!("failed to spawn ifconfig: {e}"))?;
+            if !status.success() {
+                return Err(anyhow::anyhow!(
+                    "ifconfig failed with status {:?}",
+                    status.code()
+                ));
+            }
+        } else {
+            let prefix = cfg.prefix_len.to_string();
+            let status = tokio::process::Command::new("ifconfig")
+                .args([name, "inet6", &addr, "prefixlen", &prefix, "up"])
+                .status()
+                .await
+                .map_err(|e| anyhow::anyhow!("failed to spawn ifconfig: {e}"))?;
+            if !status.success() {
+                return Err(anyhow::anyhow!(
+                    "ifconfig failed with status {:?}",
+                    status.code()
+                ));
+            }
+        }
+        let mtu_str = cfg.mtu.to_string();
+        let _ = tokio::process::Command::new("ifconfig")
+            .args([name, "mtu", &mtu_str])
+            .status()
+            .await;
+        Ok(())
+    }
+
+    fn prefix_to_netmask(prefix: u8) -> std::net::Ipv4Addr {
+        if prefix == 0 {
+            return std::net::Ipv4Addr::new(0, 0, 0, 0);
+        }
+        if prefix > 32 {
+            return std::net::Ipv4Addr::new(0, 0, 0, 0);
+        }
+        let mask: u32 = if prefix >= 32 {
+            !0
+        } else {
+            (!0u32) << (32 - prefix)
+        };
+        std::net::Ipv4Addr::from(mask)
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use macos::TunDevice;
+
+// ---------- Windows ----------
+#[cfg(target_os = "windows")]
+mod windows {
+    use super::TunConfig;
+
+    pub struct TunDevice;
+
+    impl TunDevice {
+        pub async fn open(_cfg: &TunConfig) -> anyhow::Result<Self> {
+            Err(anyhow::anyhow!(
+                "TUN not supported on Windows: Wintun crate unavailable"
+            ))
+        }
+        pub async fn read_packet(&self) -> anyhow::Result<Vec<u8>> {
+            Err(anyhow::anyhow!("TUN not supported on Windows"))
+        }
+        pub async fn write_packet(&self, _packet: &[u8]) -> anyhow::Result<usize> {
+            Err(anyhow::anyhow!("TUN not supported on Windows"))
+        }
+        pub fn name(&self) -> &str {
+            ""
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub use windows::TunDevice;
+
+// ---------- Other platforms ----------
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 pub struct TunDevice;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 impl TunDevice {
     pub async fn open(_cfg: &TunConfig) -> anyhow::Result<Self> {
         Err(anyhow::anyhow!("TUN not supported on this platform"))
