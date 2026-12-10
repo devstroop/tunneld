@@ -6,6 +6,10 @@ pub mod router;
 pub mod server;
 pub mod tcp_edge;
 
+pub use admin::build_admin_router;
+pub use admin::AuditEntry;
+pub use admin::AuditLog;
+pub use admin::Registry as AdminRegistry;
 pub use error::*;
 pub use registry::*;
 pub use server::*;
