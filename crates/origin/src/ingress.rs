@@ -188,6 +188,12 @@ pub type SharedIngress = Arc<ArcSwap<IngressTable>>;
 pub type WeakIngress = std::sync::Weak<ArcSwap<IngressTable>>;
 
 /// Convert either a strong or weak ingress reference into a [`WeakIngress`].
+///
+/// Callers that hand a weak reference (or a temporary strong reference) to
+/// [`run_health_checks`] must ensure a strong [`SharedIngress`] is retained for
+/// the entire lifetime of the health-check task; otherwise the weak upgrade
+/// fails on the first iteration and probing stops silently (apart from a
+/// warning log).
 pub trait IntoWeakIngress {
     fn into_weak_ingress(self) -> WeakIngress;
 }
@@ -239,6 +245,11 @@ pub fn replace_ingress_table(shared: &SharedIngress, mut new_table: IngressTable
     shared.store(Arc::new(new_table));
 }
 
+/// Run background health checks against the backends referenced by `ingress`.
+///
+/// `ingress` is converted to a weak reference internally, so the caller MUST
+/// keep at least one strong [`SharedIngress`] alive for as long as health
+/// probing should continue; otherwise this task exits on the first iteration.
 pub async fn run_health_checks<I: IntoWeakIngress>(ingress: I) {
     let weak = ingress.into_weak_ingress();
     use std::collections::{HashMap, HashSet};

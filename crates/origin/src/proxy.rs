@@ -424,6 +424,10 @@ pub async fn run_origin(
     ingress: SharedIngress,
     account_tag: String,
 ) {
+    // Retain a strong reference for the lifetime of this origin so the
+    // weakly-held health-check task is not silently terminated while the
+    // origin is still running.
+    let _ingress_keepalive = ingress.clone();
     // Spawn background health checks once per live ingress instance. The guard
     // is keyed by the Arc pointer but pruned of dropped instances, so a later
     // allocation reusing an address is not mistaken for an already-started one.
