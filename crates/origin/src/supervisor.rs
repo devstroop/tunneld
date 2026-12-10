@@ -12,7 +12,7 @@ use tunneld_core::config::{watch_config, OriginConfig, SharedConfig};
 use crate::connection::OriginConnection;
 use crate::ingress::SharedIngress;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ConnState {
     Connecting,
     Connected,
@@ -55,6 +55,20 @@ impl ConnTracker {
         g.values()
             .filter(|s| matches!(s, ConnState::Connected | ConnState::Connecting))
             .count()
+    }
+}
+
+impl serde::Serialize for ConnTracker {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        let map: std::collections::BTreeMap<String, ConnState> = self
+            .snapshot()
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect();
+        map.serialize(serializer)
     }
 }
 

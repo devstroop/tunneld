@@ -17,7 +17,7 @@ use tokio::net::TcpListener;
 use uuid::Uuid;
 
 use crate::ingress::SharedIngress;
-use crate::supervisor::{ConnTracker, ReloadStatus};
+use crate::supervisor::{ConnState, ConnTracker, ReloadStatus};
 use tunneld_core::config::{OriginConfig, SharedConfig};
 #[derive(Clone)]
 pub struct ManagementState {
@@ -218,7 +218,7 @@ async fn origin_health(
     let conn_tracker = if let Some(t) = &state.conn_tracker {
         t.snapshot()
             .into_iter()
-            .map(|(k, v)| (k.to_string(), format!("{:?}", v)))
+            .map(|(k, v)| (k.to_string(), v))
             .collect::<std::collections::BTreeMap<_, _>>()
     } else {
         std::collections::BTreeMap::new()
@@ -544,7 +544,7 @@ async fn conn_tracker_handler(
     let snapshot = if let Some(t) = &state.conn_tracker {
         t.snapshot()
             .into_iter()
-            .map(|(k, v)| (k.to_string(), format!("{:?}", v)))
+            .map(|(k, v)| (k.to_string(), v))
             .collect::<std::collections::BTreeMap<_, _>>()
     } else {
         std::collections::BTreeMap::new()
