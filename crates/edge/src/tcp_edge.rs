@@ -557,9 +557,18 @@ async fn open_origin_tunnel(
 }
 
 async fn handle_tcp_proxy(
-    client: tokio::net::TcpStream,
+    mut client: tokio::net::TcpStream,
     state: Arc<EdgeState>,
 ) -> anyhow::Result<()> {
+    let _bp_guard =
+        tunneld_core::backpressure::BackpressureGuard::new(state.stream_limiter.clone());
+    if !_bp_guard.acquired() {
+        tracing::warn!("tcp proxy rejected: stream limit exceeded");
+        // Explicitly close the client connection so the rejection is observable
+        // (rather than relying on a silent drop when the handler returns).
+        let _ = client.shutdown().await;
+        return Ok(());
+    }
     let target = state.tcp_target.clone().unwrap_or(("127.0.0.1".into(), 80));
     bridge_origin(client, state, target.0, target.1).await
 }
@@ -616,6 +625,16 @@ async fn handle_socks_proxy(
     mut client: tokio::net::TcpStream,
     state: Arc<EdgeState>,
 ) -> anyhow::Result<()> {
+    let _bp_guard =
+        tunneld_core::backpressure::BackpressureGuard::new(state.stream_limiter.clone());
+    if !_bp_guard.acquired() {
+        tracing::warn!("socks proxy rejected: stream limit exceeded");
+        // Best-effort SOCKS5 general-failure reply.
+        let _ = client
+            .write_all(b"\x05\x01\x00\x01\x00\x00\x00\x00\x00\x00")
+            .await;
+        return Ok(());
+    }
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     // greeting
     let mut buf = [0u8; 2];
@@ -776,6 +795,16 @@ async fn handle_http_proxy(
     mut client: tokio::net::TcpStream,
     state: Arc<EdgeState>,
 ) -> anyhow::Result<()> {
+    let _bp_guard =
+        tunneld_core::backpressure::BackpressureGuard::new(state.stream_limiter.clone());
+    if !_bp_guard.acquired() {
+        let _ = client
+            .write_all(
+                b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )
+            .await;
+        return Ok(());
+    }
     // read request headers
     let mut header_bytes = Vec::new();
     let mut tmp = [0u8; 1];
