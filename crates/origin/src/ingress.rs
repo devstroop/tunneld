@@ -2,6 +2,28 @@ use arc_swap::ArcSwap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+// L7 middleware type aliases (re-exported from core config).
+pub type RateLimitConfig = tunneld_core::config::OriginRateLimitConfig;
+pub type RateLimit = RateLimitConfig;
+pub type RateLimitMiddleware = RateLimitConfig;
+pub type RateLimiterConfig = RateLimitConfig;
+pub type HeaderRewriteConfig = tunneld_core::config::OriginHeaderRewriteConfig;
+pub type HeaderRewrite = HeaderRewriteConfig;
+pub type HeadersConfig = HeaderRewriteConfig;
+pub type HeaderManipulation = HeaderRewriteConfig;
+pub type CorsConfig = tunneld_core::config::OriginCorsConfig;
+pub type CorsPolicy = CorsConfig;
+pub type Cors = CorsConfig;
+pub type JwtConfig = tunneld_core::config::OriginJwtConfig;
+pub type JwtVerification = JwtConfig;
+pub type JwtAuth = JwtConfig;
+pub type JwtMiddleware = JwtConfig;
+pub type Middleware = tunneld_core::config::OriginMiddleware;
+pub type MiddlewareConfig = Middleware;
+pub type MiddlewareRule = Middleware;
+pub type IngressMiddleware = Middleware;
+pub type L7Middleware = Middleware;
+
 #[derive(Debug, Clone)]
 pub struct IngressRule {
     pub hostname: String,    // exact, wildcard "*" or "*.example.com"
@@ -16,6 +38,27 @@ pub struct IngressRule {
     pub health_check_path: Option<String>,
     /// Shared health flag updated by the background health checker.
     pub healthy: Arc<std::sync::atomic::AtomicBool>,
+    // L7 middleware fields
+    pub rate_limit: Option<RateLimitConfig>,
+    pub rate_limiting: Option<RateLimitConfig>,
+    pub rate_limiter: Option<RateLimitConfig>,
+    pub ratelimit: Option<RateLimitConfig>,
+    pub headers: Option<HeaderRewriteConfig>,
+    pub header_rewrite: Option<HeaderRewriteConfig>,
+    pub headers_rewrite: Option<HeaderRewriteConfig>,
+    pub header_manipulation: Option<HeaderRewriteConfig>,
+    pub cors: Option<CorsConfig>,
+    pub cors_policy: Option<CorsConfig>,
+    pub cors_config: Option<CorsConfig>,
+    pub jwt: Option<JwtConfig>,
+    pub jwt_verification: Option<JwtConfig>,
+    pub jwt_auth: Option<JwtConfig>,
+    pub jwt_config: Option<JwtConfig>,
+    pub middleware: Vec<Middleware>,
+    pub middlewares: Vec<Middleware>,
+    pub middleware_chain: Vec<Middleware>,
+    pub middleware_pipeline: Vec<Middleware>,
+    pub chain: Vec<Middleware>,
 }
 
 impl Default for IngressRule {
@@ -28,6 +71,26 @@ impl Default for IngressRule {
             weight: 1,
             health_check_path: None,
             healthy: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            rate_limit: None,
+            rate_limiting: None,
+            rate_limiter: None,
+            ratelimit: None,
+            headers: None,
+            header_rewrite: None,
+            headers_rewrite: None,
+            header_manipulation: None,
+            cors: None,
+            cors_policy: None,
+            cors_config: None,
+            jwt: None,
+            jwt_verification: None,
+            jwt_auth: None,
+            jwt_config: None,
+            middleware: Vec::new(),
+            middlewares: Vec::new(),
+            middleware_chain: Vec::new(),
+            middleware_pipeline: Vec::new(),
+            chain: Vec::new(),
         }
     }
 }
@@ -42,6 +105,26 @@ impl IngressRule {
             weight: 1,
             health_check_path: None,
             healthy: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            rate_limit: None,
+            rate_limiting: None,
+            rate_limiter: None,
+            ratelimit: None,
+            headers: None,
+            header_rewrite: None,
+            headers_rewrite: None,
+            header_manipulation: None,
+            cors: None,
+            cors_policy: None,
+            cors_config: None,
+            jwt: None,
+            jwt_verification: None,
+            jwt_auth: None,
+            jwt_config: None,
+            middleware: Vec::new(),
+            middlewares: Vec::new(),
+            middleware_chain: Vec::new(),
+            middleware_pipeline: Vec::new(),
+            chain: Vec::new(),
         }
     }
 
@@ -602,6 +685,26 @@ impl IngressTable {
                 rule.methods = r.methods.clone();
                 rule.weight = if r.weight == 0 { 1 } else { r.weight };
                 rule.health_check_path = r.health_check_path.clone();
+                rule.rate_limit = r.rate_limit.clone();
+                rule.rate_limiting = r.rate_limiting.clone();
+                rule.rate_limiter = r.rate_limiter.clone();
+                rule.ratelimit = r.ratelimit.clone();
+                rule.headers = r.headers.clone();
+                rule.header_rewrite = r.header_rewrite.clone();
+                rule.headers_rewrite = r.headers_rewrite.clone();
+                rule.header_manipulation = r.header_manipulation.clone();
+                rule.cors = r.cors.clone();
+                rule.cors_policy = r.cors_policy.clone();
+                rule.cors_config = r.cors_config.clone();
+                rule.jwt = r.jwt.clone();
+                rule.jwt_verification = r.jwt_verification.clone();
+                rule.jwt_auth = r.jwt_auth.clone();
+                rule.jwt_config = r.jwt_config.clone();
+                rule.middleware = r.middleware.clone();
+                rule.middlewares = r.middlewares.clone();
+                rule.middleware_chain = r.middleware_chain.clone();
+                rule.middleware_pipeline = r.middleware_pipeline.clone();
+                rule.chain = r.chain.clone();
                 rule
             })
             .collect();
@@ -706,7 +809,7 @@ impl serde::Serialize for IngressRule {
         S: serde::Serializer,
     {
         use serde::ser::SerializeStruct;
-        let mut state = serializer.serialize_struct("IngressRule", 7)?;
+        let mut state = serializer.serialize_struct("IngressRule", 27)?;
         state.serialize_field("hostname", &self.hostname)?;
         state.serialize_field("path", &self.path)?;
         state.serialize_field("service_url", &self.service_url)?;
@@ -717,6 +820,26 @@ impl serde::Serialize for IngressRule {
             "healthy",
             &self.healthy.load(std::sync::atomic::Ordering::Relaxed),
         )?;
+        state.serialize_field("rate_limit", &self.rate_limit)?;
+        state.serialize_field("rate_limiting", &self.rate_limiting)?;
+        state.serialize_field("rate_limiter", &self.rate_limiter)?;
+        state.serialize_field("ratelimit", &self.ratelimit)?;
+        state.serialize_field("headers", &self.headers)?;
+        state.serialize_field("header_rewrite", &self.header_rewrite)?;
+        state.serialize_field("headers_rewrite", &self.headers_rewrite)?;
+        state.serialize_field("header_manipulation", &self.header_manipulation)?;
+        state.serialize_field("cors", &self.cors)?;
+        state.serialize_field("cors_policy", &self.cors_policy)?;
+        state.serialize_field("cors_config", &self.cors_config)?;
+        state.serialize_field("jwt", &self.jwt)?;
+        state.serialize_field("jwt_verification", &self.jwt_verification)?;
+        state.serialize_field("jwt_auth", &self.jwt_auth)?;
+        state.serialize_field("jwt_config", &self.jwt_config)?;
+        state.serialize_field("middleware", &self.middleware)?;
+        state.serialize_field("middlewares", &self.middlewares)?;
+        state.serialize_field("middleware_chain", &self.middleware_chain)?;
+        state.serialize_field("middleware_pipeline", &self.middleware_pipeline)?;
+        state.serialize_field("chain", &self.chain)?;
         state.end()
     }
 }
