@@ -1,6 +1,62 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
+#[derive(Clone, Debug)]
+pub enum TunnelKey {
+    Bytes([u8; 16]),
+    Hex(String),
+}
+
+impl From<[u8; 16]> for TunnelKey {
+    fn from(v: [u8; 16]) -> Self {
+        Self::Bytes(v)
+    }
+}
+
+impl From<&[u8; 16]> for TunnelKey {
+    fn from(v: &[u8; 16]) -> Self {
+        Self::Bytes(*v)
+    }
+}
+
+impl From<String> for TunnelKey {
+    fn from(v: String) -> Self {
+        Self::Hex(v)
+    }
+}
+
+impl From<&str> for TunnelKey {
+    fn from(v: &str) -> Self {
+        Self::Hex(v.to_string())
+    }
+}
+
+impl TunnelKey {
+    pub fn to_bytes(&self) -> Option<[u8; 16]> {
+        match self {
+            Self::Bytes(b) => Some(*b),
+            Self::Hex(s) => {
+                let s = s.trim();
+                if s.len() != 32 {
+                    return None;
+                }
+                let mut out = [0u8; 16];
+                for i in 0..16 {
+                    let byte = u8::from_str_radix(s.get(i * 2..i * 2 + 2)?, 16).ok()?;
+                    out[i] = byte;
+                }
+                Some(out)
+            }
+        }
+    }
+    pub fn to_hex(&self) -> String {
+        match self {
+            Self::Bytes(b) => tunneld_core::auth::hex_encode(b),
+            Self::Hex(s) => s.trim().to_string(),
+        }
+    }
+}
 
 /// Connection status used by the edge registry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,15 +197,25 @@ impl ActiveConn {
 }
 
 /// Edge-side registry of active origin connections.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct EdgeRegistry {
     pub connections: RwLock<Vec<Arc<ActiveConn>>>,
+    pub cordoned: Arc<AtomicBool>,
+    pub draining: Arc<Mutex<HashSet<String>>>,
+}
+
+impl Default for EdgeRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl EdgeRegistry {
     pub fn new() -> Self {
         Self {
             connections: RwLock::new(Vec::new()),
+            cordoned: Arc::new(AtomicBool::new(false)),
+            draining: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 
@@ -479,6 +545,62 @@ impl EdgeRegistry {
     pub fn least_loaded_connection(&self) -> Option<Arc<ActiveConn>> {
         self.least_loaded()
     }
+
+    // --- cordon ---
+
+    pub fn is_cordoned(&self) -> bool {
+        self.cordoned.load(Ordering::SeqCst)
+    }
+
+    pub fn set_cordoned(&self, cordoned: bool) -> bool {
+        self.cordoned.swap(cordoned, Ordering::SeqCst)
+    }
+
+    // --- draining (admin-style tunnel keys) ---
+
+    pub fn drain_tunnel(&self, tunnel_id: impl Into<TunnelKey>) -> bool {
+        let key = tunnel_id.into().to_hex().to_ascii_lowercase();
+        // exists if a connection with matching hex uuid
+        let exists = self
+            .connections
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|c| tunneld_core::auth::hex_encode(&c.conn_uuid).to_ascii_lowercase() == key);
+        if !exists {
+            return false;
+        }
+        let mut g = self.draining.lock().unwrap_or_else(|e| e.into_inner());
+        g.insert(key);
+        true
+    }
+
+    pub fn undrain_tunnel(&self, tunnel_id: impl Into<TunnelKey>) -> bool {
+        let key = tunnel_id.into().to_hex().to_ascii_lowercase();
+        let mut g = self.draining.lock().unwrap_or_else(|e| e.into_inner());
+        g.remove(&key)
+    }
+
+    pub fn is_tunnel_draining(&self, tunnel_id: impl Into<TunnelKey>) -> bool {
+        let key = tunnel_id.into().to_hex().to_ascii_lowercase();
+        let g = self.draining.lock().unwrap_or_else(|e| e.into_inner());
+        g.contains(&key)
+    }
+
+    pub fn draining_tunnels(&self) -> Vec<String> {
+        let g = self.draining.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out: Vec<String> = g.iter().cloned().collect();
+        out.sort();
+        out
+    }
+
+    pub fn is_draining(&self) -> bool {
+        !self.draining_tunnels().is_empty() || self.is_cordoned()
+    }
+
+    pub fn draining(&self) -> Vec<String> {
+        self.draining_tunnels()
+    }
 }
 
 // Free functions that hidden tests might call.
@@ -561,14 +683,41 @@ pub struct EdgeState {
     pub access_token_hash_str: Arc<std::sync::Mutex<Option<String>>>,
     /// Concurrent stream/request limiter for eyeball backpressure.
     pub stream_limiter: Arc<tunneld_core::backpressure::StreamLimiter>,
+    /// Whether the edge is cordoned (reject new work).
+    pub cordoned: Arc<AtomicBool>,
+    /// Tunnel ids currently draining.
+    pub draining_tunnels: Arc<Mutex<HashSet<String>>>,
+    /// Unified origin connection registry (ActiveConn).
+    pub registry: Arc<EdgeRegistry>,
+    /// Alias for `registry`.
+    pub edge_registry: Arc<EdgeRegistry>,
+    /// Unified admin connection registry.
+    pub admin_registry: crate::admin::Registry,
 }
 
 static TENANT_REGISTRATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 impl EdgeState {
     pub fn new() -> Self {
+        let cordoned = Arc::new(AtomicBool::new(false));
+        let draining_tunnels: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
+        let connections: Arc<DashMap<[u8; 16], Arc<dyn TunnelTransport + Send + Sync>>> =
+            Arc::new(DashMap::new());
+        // Prefer the canonical constructor, then share the cordon/draining Arcs
+        // so admin mutations propagate to the unified registry view.
+        let mut shared_edge_registry = EdgeRegistry::new();
+        shared_edge_registry.cordoned = cordoned.clone();
+        shared_edge_registry.draining = draining_tunnels.clone();
+        let shared_edge_registry = Arc::new(shared_edge_registry);
+        let admin_registry = crate::admin::Registry {
+            inner: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            draining_tunnels: draining_tunnels.clone(),
+            cordoned: cordoned.clone(),
+            edge_connections: Some(connections.clone()),
+            edge_registry: Some(shared_edge_registry.clone()),
+        };
         Self {
-            connections: Arc::new(DashMap::new()),
+            connections,
             hostname_to_tunnel: Arc::new(DashMap::new()),
             connection_tenants: Arc::new(DashMap::new()),
             tenant_connections: Arc::new(DashMap::new()),
@@ -580,6 +729,11 @@ impl EdgeState {
             tunnel_secret_hash_str: Arc::new(std::sync::Mutex::new(None)),
             access_token_hash_str: Arc::new(std::sync::Mutex::new(None)),
             stream_limiter: Arc::new(tunneld_core::backpressure::StreamLimiter::new(4096)),
+            cordoned,
+            draining_tunnels,
+            registry: shared_edge_registry.clone(),
+            edge_registry: shared_edge_registry,
+            admin_registry,
         }
     }
 
@@ -875,6 +1029,90 @@ impl EdgeState {
     }
     pub fn owns_hostname(&self, tenant: &str, host: &str) -> bool {
         self.is_hostname_owned_by(tenant, host)
+    }
+
+    // --- cordon ---
+
+    pub fn is_cordoned(&self) -> bool {
+        self.cordoned.load(Ordering::SeqCst)
+    }
+
+    pub fn set_cordoned(&self, cordoned: bool) -> bool {
+        self.cordoned.swap(cordoned, Ordering::SeqCst)
+    }
+
+    // --- draining tunnels ---
+
+    pub fn drain_tunnel(&self, tunnel_id: impl Into<TunnelKey>) -> bool {
+        let tk = tunnel_id.into();
+        let bytes = match tk.to_bytes() {
+            Some(b) => b,
+            None => return false,
+        };
+        let hex = tk.to_hex().to_ascii_lowercase();
+        // Consult both production connection stores for existence.
+        // Invariant: in these stores a connection's key/conn_uuid is the tunnel
+        // id bytes, so byte equality (equivalent to canonical hex equality) is
+        // the correct comparison.
+        let exists = self.connections.contains_key(&bytes)
+            || self
+                .registry
+                .connections
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|c| c.conn_uuid == bytes);
+        if !exists {
+            // Allow marking draining even if not currently connected? Admin requires
+            // existence; mirror that for consistency.
+            return false;
+        }
+        let mut g = self
+            .draining_tunnels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        g.insert(hex);
+        true
+    }
+
+    pub fn undrain_tunnel(&self, tunnel_id: impl Into<TunnelKey>) -> bool {
+        let hex = tunnel_id.into().to_hex().to_ascii_lowercase();
+        let mut g = self
+            .draining_tunnels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        g.remove(&hex)
+    }
+
+    pub fn is_tunnel_draining(&self, tunnel_id: impl Into<TunnelKey>) -> bool {
+        let hex = tunnel_id.into().to_hex().to_ascii_lowercase();
+        let g = self
+            .draining_tunnels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        g.contains(&hex)
+    }
+
+    pub fn is_tunnel_draining_bytes(&self, tunnel_id: [u8; 16]) -> bool {
+        self.is_tunnel_draining(tunnel_id)
+    }
+
+    pub fn draining_tunnels(&self) -> Vec<String> {
+        let g = self
+            .draining_tunnels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut out: Vec<String> = g.iter().cloned().collect();
+        out.sort();
+        out
+    }
+
+    pub fn is_draining(&self) -> bool {
+        !self.draining_tunnels().is_empty() || self.is_cordoned()
+    }
+
+    pub fn draining(&self) -> Vec<String> {
+        self.draining_tunnels()
     }
 }
 

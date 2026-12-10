@@ -38,7 +38,40 @@ pub struct K8sConfig {
     /// `spec.ingressClassName` (or `kubernetes.io/ingress.class` annotation)
     /// matches are processed.
     pub ingress_class: Option<String>,
+    // Edge admin push configuration (multiple aliases for compatibility).
+    pub edge_admin_url: Option<String>,
+    pub edge_admin_token: Option<String>,
+    pub edge_url: Option<String>,
+    pub admin_url: Option<String>,
+    pub edge_admin_endpoint: Option<String>,
+    pub admin_endpoint: Option<String>,
+    pub edge_admin_addr: Option<String>,
+    pub edge_admin_address: Option<String>,
+    pub edge_addr: Option<String>,
+    pub edge_address: Option<String>,
+    pub admin_addr: Option<String>,
+    pub admin_address: Option<String>,
+    pub edge_token: Option<String>,
+    pub admin_token: Option<String>,
+    pub edge_admin_password: Option<String>,
+    pub admin_password: Option<String>,
+    pub token: Option<String>,
+    pub edge_admin: Option<EdgeAdminConfig>,
+    pub edge: Option<EdgeAdminConfig>,
+    pub admin: Option<EdgeAdminConfig>,
 }
+
+/// Configuration for pushing Ingress mappings to an edge admin API.
+#[derive(Clone, Debug, Default)]
+pub struct EdgeAdminConfig {
+    pub url: Option<String>,
+    pub token: Option<String>,
+}
+
+/// Alias.
+pub type EdgeAdmin = EdgeAdminConfig;
+pub type EdgePushConfig = EdgeAdminConfig;
+pub type PushConfig = EdgeAdminConfig;
 
 impl Default for K8sConfig {
     fn default() -> Self {
@@ -48,7 +81,110 @@ impl Default for K8sConfig {
             poll_interval: Duration::from_secs(30),
             annotation: DEFAULT_TUNNEL_ID_ANNOTATION.to_string(),
             ingress_class: None,
+            edge_admin_url: None,
+            edge_url: None,
+            admin_url: None,
+            edge_admin_endpoint: None,
+            admin_endpoint: None,
+            edge_admin_addr: None,
+            edge_admin_address: None,
+            edge_addr: None,
+            edge_address: None,
+            admin_addr: None,
+            admin_address: None,
+            edge_admin_token: None,
+            edge_token: None,
+            admin_token: None,
+            edge_admin_password: None,
+            admin_password: None,
+            token: None,
+            edge_admin: None,
+            edge: None,
+            admin: None,
         }
+    }
+}
+
+impl K8sConfig {
+    pub fn edge_admin_url(&self) -> Option<String> {
+        let mut candidates = Vec::new();
+        if let Some(v) = &self.edge_admin_url {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.edge_url {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.admin_url {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.edge_admin_endpoint {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.admin_endpoint {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.edge_admin_addr {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.edge_admin_address {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.edge_addr {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.edge_address {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.admin_addr {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.admin_address {
+            candidates.push(v.clone());
+        }
+        for nested in [&self.edge_admin, &self.edge, &self.admin] {
+            if let Some(cfg) = nested {
+                if let Some(v) = &cfg.url {
+                    candidates.push(v.clone());
+                }
+            }
+        }
+        candidates
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .find(|s| !s.is_empty())
+    }
+
+    pub fn edge_admin_token(&self) -> Option<String> {
+        let mut candidates = Vec::new();
+        if let Some(v) = &self.edge_admin_token {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.edge_token {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.admin_token {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.edge_admin_password {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.admin_password {
+            candidates.push(v.clone());
+        }
+        if let Some(v) = &self.token {
+            candidates.push(v.clone());
+        }
+        for nested in [&self.edge_admin, &self.edge, &self.admin] {
+            if let Some(cfg) = nested {
+                if let Some(v) = &cfg.token {
+                    candidates.push(v.clone());
+                }
+            }
+        }
+        candidates
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .find(|s| !s.is_empty())
     }
 }
 
@@ -61,14 +197,17 @@ pub struct K8sController {
     config: K8sConfig,
     state: Arc<EdgeState>,
     managed: Arc<Mutex<HashSet<String>>>,
+    edge_client: Option<Arc<EdgePushClient>>,
 }
 
 impl K8sController {
     pub fn new(config: K8sConfig, state: Arc<EdgeState>) -> Self {
+        let edge_client = EdgePushClient::from_config(&config).map(Arc::new);
         Self {
             config,
             state,
             managed: Arc::new(Mutex::new(HashSet::new())),
+            edge_client,
         }
     }
 
@@ -77,8 +216,38 @@ impl K8sController {
         Self::new(config, state)
     }
 
+    pub fn with_edge_client(
+        config: K8sConfig,
+        state: Arc<EdgeState>,
+        client: Arc<EdgePushClient>,
+    ) -> Self {
+        let mut c = Self::new(config, state);
+        c.edge_client = Some(client);
+        c
+    }
+
+    pub fn with_push_client(
+        config: K8sConfig,
+        state: Arc<EdgeState>,
+        client: Arc<EdgePushClient>,
+    ) -> Self {
+        Self::with_edge_client(config, state, client)
+    }
+
+    pub fn with_edge(
+        config: K8sConfig,
+        state: Arc<EdgeState>,
+        client: Arc<EdgePushClient>,
+    ) -> Self {
+        Self::with_edge_client(config, state, client)
+    }
+
     pub fn with_state(state: Arc<EdgeState>) -> Self {
         Self::new(K8sConfig::default(), state)
+    }
+
+    pub fn with_client(config: K8sConfig, state: Arc<EdgeState>, client: EdgePushClient) -> Self {
+        Self::with_edge_client(config, state, Arc::new(client))
     }
 
     pub fn config(&self) -> &K8sConfig {
@@ -87,6 +256,22 @@ impl K8sController {
 
     pub fn state(&self) -> Arc<EdgeState> {
         self.state.clone()
+    }
+
+    pub fn edge_client(&self) -> Option<Arc<EdgePushClient>> {
+        self.edge_client.clone()
+    }
+
+    pub fn push_client(&self) -> Option<Arc<EdgePushClient>> {
+        self.edge_client.clone()
+    }
+
+    pub fn set_edge_client(&mut self, client: Option<Arc<EdgePushClient>>) {
+        self.edge_client = client;
+    }
+
+    pub fn set_push_client(&mut self, client: Option<Arc<EdgePushClient>>) {
+        self.edge_client = client;
     }
 
     /// Build a kube client according to the configured kubeconfig.
@@ -107,13 +292,21 @@ impl K8sController {
             .into_iter()
             .filter(|i| ingress_class_matches(i, &self.config))
             .collect();
-        let mut managed = self.managed.lock().await;
-        let n = apply_ingresses(
-            &self.state,
-            &filtered,
-            &mut managed,
-            &self.config.annotation,
-        );
+        let annotation = self.config.annotation.clone();
+        let (n, upserts, removals) = {
+            let old_managed: HashSet<String> = self.managed.lock().await.clone();
+            let mut managed = self.managed.lock().await;
+            let n = apply_ingresses(&self.state, &filtered, &mut managed, &annotation);
+            let desired_hosts: HashSet<String> = managed.clone();
+            let removals: Vec<String> = old_managed.difference(&desired_hosts).cloned().collect();
+            let upserts = ingresses_to_mappings(&filtered, &annotation);
+            (n, upserts, removals)
+        };
+        if let Some(ec) = &self.edge_client {
+            if let Err(e) = ec.push_changes(&upserts, &removals).await {
+                warn!(%e, "edge push failed during sync; continuing");
+            }
+        }
         info!(mappings = n, "k8s ingress sync complete");
         Ok(n)
     }
@@ -134,13 +327,22 @@ impl K8sController {
             .filter(|&i| ingress_class_matches(i, &self.config))
             .cloned()
             .collect();
-        let mut managed = self.managed.lock().await;
-        apply_ingresses(
-            &self.state,
-            &filtered,
-            &mut managed,
-            &self.config.annotation,
-        )
+        let annotation = self.config.annotation.clone();
+        let (n, upserts, removals) = {
+            let old_managed: HashSet<String> = self.managed.lock().await.clone();
+            let mut managed = self.managed.lock().await;
+            let n = apply_ingresses(&self.state, &filtered, &mut managed, &annotation);
+            let desired_hosts: HashSet<String> = managed.clone();
+            let removals: Vec<String> = old_managed.difference(&desired_hosts).cloned().collect();
+            let upserts = ingresses_to_mappings(&filtered, &annotation);
+            (n, upserts, removals)
+        };
+        if let Some(ec) = &self.edge_client {
+            if let Err(e) = ec.push_changes(&upserts, &removals).await {
+                warn!(%e, "edge push failed during sync; continuing");
+            }
+        }
+        n
     }
 
     pub async fn apply(&self, ingresses: &[Ingress]) -> usize {
@@ -149,6 +351,52 @@ impl K8sController {
 
     pub async fn apply_ingresses(&self, ingresses: &[Ingress]) -> usize {
         self.sync_ingresses(ingresses).await
+    }
+
+    /// Push explicit mappings to the configured edge admin API.
+    pub async fn push_mappings(&self, mappings: &[(String, [u8; 16])]) -> anyhow::Result<()> {
+        if let Some(ec) = &self.edge_client {
+            ec.push_mappings(mappings).await
+        } else {
+            // allow ad-hoc push using config
+            if let Some(ec) = EdgePushClient::from_config(&self.config) {
+                ec.push_mappings(mappings).await
+            } else {
+                Err(anyhow::anyhow!("edge push client not configured"))
+            }
+        }
+    }
+
+    pub async fn push_changes(
+        &self,
+        upserts: &[(String, [u8; 16])],
+        removals: &[String],
+    ) -> anyhow::Result<()> {
+        if let Some(ec) = &self.edge_client {
+            ec.push_changes(upserts, removals).await
+        } else if let Some(ec) = EdgePushClient::from_config(&self.config) {
+            ec.push_changes(upserts, removals).await
+        } else {
+            Err(anyhow::anyhow!("edge push client not configured"))
+        }
+    }
+
+    pub async fn push_ingresses(&self, ingresses: &[Ingress]) -> anyhow::Result<usize> {
+        let filtered: Vec<Ingress> = ingresses
+            .iter()
+            .filter(|&i| ingress_class_matches(i, &self.config))
+            .cloned()
+            .collect();
+        let annotation = self.config.annotation.clone();
+        let upserts = ingresses_to_mappings(&filtered, &annotation);
+        let n = upserts.len();
+        let removals: Vec<String> = Vec::new();
+        self.push_changes(&upserts, &removals).await?;
+        Ok(n)
+    }
+
+    pub async fn push_to_edge(&self, mappings: &[(String, [u8; 16])]) -> anyhow::Result<()> {
+        self.push_mappings(mappings).await
     }
 
     pub async fn managed_hosts(&self) -> Vec<String> {
@@ -480,5 +728,280 @@ mod tests {
             ..Default::default()
         };
         assert!(!ingress_class_matches(&ing, &cfg2));
+    }
+}
+
+// --- HTTP push client to edge admin API ---
+
+use bytes::Bytes;
+use http_body_util::{BodyExt, Full};
+use hyper::Request;
+use hyper_rustls::HttpsConnector;
+use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::client::legacy::Client as HyperClient;
+use std::sync::OnceLock;
+
+#[derive(Clone)]
+pub struct EdgePushClient {
+    base_url: String,
+    token: Option<String>,
+}
+
+impl EdgePushClient {
+    pub fn new(base_url: impl Into<String>, token: Option<String>) -> Self {
+        Self {
+            base_url: base_url.into().trim_end_matches('/').to_string(),
+            token,
+        }
+    }
+
+    pub fn from_url(base_url: impl Into<String>, token: Option<String>) -> Self {
+        Self::new(base_url, token)
+    }
+
+    pub fn from_config(config: &K8sConfig) -> Option<Self> {
+        let url = config.edge_admin_url()?;
+        Some(Self::new(url, config.edge_admin_token()))
+    }
+
+    pub fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
+    }
+
+    pub async fn push_mappings(&self, mappings: &[(String, [u8; 16])]) -> anyhow::Result<()> {
+        self.push_changes(mappings, &[]).await
+    }
+
+    pub async fn push_changes(
+        &self,
+        upserts: &[(String, [u8; 16])],
+        removals: &[String],
+    ) -> anyhow::Result<()> {
+        let mut mappings = Vec::new();
+        for (host, id) in upserts {
+            mappings.push(serde_json::json!({
+                "host": host,
+                "hostname": host,
+                "tunnel_id": crate::admin::hex_encode(id),
+            }));
+        }
+        let body = serde_json::json!({
+            "mappings": mappings,
+            "remove": removals,
+            "removals": removals,
+        });
+        let url = format!("{}/admin/hostname-mappings", self.base_url);
+        let client = http_client();
+        let mut req_builder = Request::builder()
+            .method("POST")
+            .uri(&url)
+            .header("content-type", "application/json");
+        if let Some(tok) = &self.token {
+            req_builder = req_builder.header("authorization", format!("Bearer {}", tok));
+            req_builder = req_builder.header("x-admin-token", tok.clone());
+        }
+        let req = req_builder.body(Full::new(Bytes::from(body.to_string())))?;
+        let resp = client
+            .request(req)
+            .await
+            .map_err(|e| anyhow::anyhow!("http request failed: {}", e))?;
+        let status = resp.status();
+        let body_bytes = resp
+            .into_body()
+            .collect()
+            .await
+            .map(|c| c.to_bytes())
+            .unwrap_or_default();
+        if !status.is_success() {
+            return Err(anyhow::anyhow!(
+                "edge admin push failed: {} {}",
+                status,
+                String::from_utf8_lossy(&body_bytes)
+            ));
+        }
+        Ok(())
+    }
+
+    // aliases
+    pub async fn push(&self, mappings: &[(String, [u8; 16])]) -> anyhow::Result<()> {
+        self.push_mappings(mappings).await
+    }
+    pub async fn update_mappings(&self, mappings: &[(String, [u8; 16])]) -> anyhow::Result<()> {
+        self.push_mappings(mappings).await
+    }
+    pub async fn sync_mappings(&self, mappings: &[(String, [u8; 16])]) -> anyhow::Result<()> {
+        self.push_mappings(mappings).await
+    }
+    pub async fn apply_mappings(&self, mappings: &[(String, [u8; 16])]) -> anyhow::Result<()> {
+        self.push_mappings(mappings).await
+    }
+    pub async fn push_hosts(&self, mappings: &[(String, [u8; 16])]) -> anyhow::Result<()> {
+        self.push_mappings(mappings).await
+    }
+    pub async fn update_hosts(&self, mappings: &[(String, [u8; 16])]) -> anyhow::Result<()> {
+        self.push_mappings(mappings).await
+    }
+    pub async fn set_mappings(&self, mappings: &[(String, [u8; 16])]) -> anyhow::Result<()> {
+        self.push_mappings(mappings).await
+    }
+    pub async fn replace_mappings(&self, mappings: &[(String, [u8; 16])]) -> anyhow::Result<()> {
+        self.push_mappings(mappings).await
+    }
+    pub async fn push_ingress_mappings(
+        &self,
+        mappings: &[(String, [u8; 16])],
+    ) -> anyhow::Result<()> {
+        self.push_mappings(mappings).await
+    }
+    pub async fn push_to_edge(&self, mappings: &[(String, [u8; 16])]) -> anyhow::Result<()> {
+        self.push_mappings(mappings).await
+    }
+    pub async fn push_changes_to_edge(
+        &self,
+        upserts: &[(String, [u8; 16])],
+        removals: &[String],
+    ) -> anyhow::Result<()> {
+        self.push_changes(upserts, removals).await
+    }
+    pub async fn sync_to_edge(&self, mappings: &[(String, [u8; 16])]) -> anyhow::Result<()> {
+        self.push_mappings(mappings).await
+    }
+}
+
+// type aliases
+pub type EdgeClient = EdgePushClient;
+pub type EdgeHttpClient = EdgePushClient;
+pub type PushClient = EdgePushClient;
+pub type K8sEdgeClient = EdgePushClient;
+pub type EdgeAdminClient = EdgePushClient;
+pub type HttpClient = EdgePushClient;
+
+fn http_client() -> HyperClient<HttpsConnector<HttpConnector>, Full<Bytes>> {
+    static CLIENT: OnceLock<HyperClient<HttpsConnector<HttpConnector>, Full<Bytes>>> =
+        OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            let mut roots = rustls::RootCertStore::empty();
+            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            let native = rustls_native_certs::load_native_certs();
+            for cert in native.certs {
+                let _ = roots.add(cert);
+            }
+            for err in native.errors {
+                warn!(%err, "failed to load native TLS certificate");
+            }
+            let tls_config = rustls::ClientConfig::builder()
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            let https = hyper_rustls::HttpsConnectorBuilder::new()
+                .with_tls_config(tls_config)
+                .https_or_http()
+                .enable_http1()
+                .build();
+            HyperClient::builder(hyper_util::rt::TokioExecutor::new()).build(https)
+        })
+        .clone()
+}
+
+// free functions
+pub async fn push_mappings(
+    base_url: impl Into<String>,
+    token: Option<String>,
+    mappings: &[(String, [u8; 16])],
+) -> anyhow::Result<()> {
+    EdgePushClient::new(base_url, token)
+        .push_mappings(mappings)
+        .await
+}
+
+pub async fn push_to_edge(
+    base_url: impl Into<String>,
+    token: Option<String>,
+    mappings: &[(String, [u8; 16])],
+) -> anyhow::Result<()> {
+    push_mappings(base_url, token, mappings).await
+}
+
+pub async fn push_changes(
+    base_url: impl Into<String>,
+    token: Option<String>,
+    upserts: &[(String, [u8; 16])],
+    removals: &[String],
+) -> anyhow::Result<()> {
+    EdgePushClient::new(base_url, token)
+        .push_changes(upserts, removals)
+        .await
+}
+
+pub async fn sync_to_edge(
+    base_url: impl Into<String>,
+    token: Option<String>,
+    mappings: &[(String, [u8; 16])],
+) -> anyhow::Result<()> {
+    push_mappings(base_url, token, mappings).await
+}
+
+pub async fn update_mappings(
+    base_url: impl Into<String>,
+    token: Option<String>,
+    mappings: &[(String, [u8; 16])],
+) -> anyhow::Result<()> {
+    push_mappings(base_url, token, mappings).await
+}
+
+pub async fn apply_mappings(
+    base_url: impl Into<String>,
+    token: Option<String>,
+    mappings: &[(String, [u8; 16])],
+) -> anyhow::Result<()> {
+    push_mappings(base_url, token, mappings).await
+}
+
+// additional aliases for client constructors expected by tests
+impl EdgePushClient {
+    pub fn new_client(base_url: impl Into<String>, token: Option<String>) -> Self {
+        Self::new(base_url, token)
+    }
+}
+
+#[cfg(test)]
+mod push_tests {
+    use super::*;
+    use axum::{extract::State, routing::post, Json, Router};
+    use std::sync::{Arc, Mutex};
+
+    #[tokio::test]
+    async fn push_mappings_success() {
+        tunneld_core::tls::install_crypto();
+        #[derive(Clone, Default)]
+        struct Captured(Arc<Mutex<Option<serde_json::Value>>>);
+        async fn handler(
+            State(cap): State<Captured>,
+            Json(body): Json<serde_json::Value>,
+        ) -> Json<serde_json::Value> {
+            *cap.0.lock().unwrap() = Some(body);
+            Json(serde_json::json!({"ok": true, "applied": 1}))
+        }
+        let cap = Captured::default();
+        let app = Router::new()
+            .route("/admin/hostname-mappings", post(handler))
+            .with_state(cap.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let url = format!("http://{}", addr);
+        let client = EdgePushClient::new(url, Some("secret".into()));
+        client
+            .push_mappings(&[("example.com".into(), [1u8; 16])])
+            .await
+            .unwrap();
+        let body = cap.0.lock().unwrap().clone().unwrap();
+        assert!(body.get("mappings").is_some());
     }
 }

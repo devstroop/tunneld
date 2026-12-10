@@ -81,6 +81,10 @@ async fn handle_request(
     if tunneld_proto::validation::validate_hostname(&host).is_err() {
         return Ok(error_response(StatusCode::BAD_REQUEST));
     }
+    // Reject new work when the edge is cordoned.
+    if state.is_cordoned() {
+        return Ok(error_response(StatusCode::SERVICE_UNAVAILABLE));
+    }
 
     // Zero Trust access token enforcement.
     // Fail closed: a poisoned mutex is treated as "enforcement active but no
@@ -127,10 +131,16 @@ async fn handle_request(
         || parts.headers.contains_key(hyper::header::TRANSFER_ENCODING)
         || !collected.is_empty();
 
-    let (_tunnel_id, conn) = match crate::router::resolve_transport_for_host(&state, &host) {
-        Some((t, Some(c))) => (t, c),
-        Some((_, None)) => return Ok(error_response(StatusCode::BAD_GATEWAY)),
+    let (tunnel_id, conn_opt) = match crate::router::resolve_transport_for_host(&state, &host) {
+        Some((t, c)) => (t, c),
         None => return Ok(error_response(StatusCode::NOT_FOUND)),
+    };
+    if state.is_tunnel_draining_bytes(tunnel_id) {
+        return Ok(error_response(StatusCode::SERVICE_UNAVAILABLE));
+    }
+    let conn = match conn_opt {
+        Some(c) => c,
+        None => return Ok(error_response(StatusCode::BAD_GATEWAY)),
     };
 
     let (stream, _) = match conn.open_bi().await {

@@ -589,6 +589,16 @@ async fn handle_stream(
                 let _ = send.finish();
                 return Ok(());
             }
+            if admin_registry.is_cordoned() {
+                tracing::warn!("origin registration rejected: edge cordoned");
+                let _ = send.finish();
+                return Ok(());
+            }
+            if admin_registry.is_tunnel_draining(&admin::hex_encode(&reg.tunnel_id)) {
+                tracing::warn!("origin registration rejected: tunnel draining");
+                let _ = send.finish();
+                return Ok(());
+            }
             tracing::info!(conn_index = reg.conn_index, account = %reg.auth.account_tag, "registered origin");
             let mut keys = vec![reg.auth.account_tag.clone()];
             // Only register a tunnel-id key when the origin provides a unique one;

@@ -1,11 +1,14 @@
+use crate::ingress::SharedIngress;
+use crate::supervisor::ReloadStatus;
 use quinn::Connection as QuinnConnection;
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 use tunneld_core::config::{OriginConfig, SharedConfig};
 use tunneld_proto::{
-    self, ConnectionOptions, Envelope, MessageKind, RegisterConnection, RegisterConnectionResponse,
-    TunnelAuth, UnregisterConnection, UpdateConfiguration, UpdateConfigurationResponse,
+    self, BodyChunk, BodyEnd, ConnectionOptions, Envelope, HttpRequestHead, HttpResponseHead,
+    MessageKind, RegisterConnection, RegisterConnectionResponse, TcpAck, TcpOpen, TunnelAuth,
+    UnregisterConnection, UpdateConfiguration, UpdateConfigurationResponse,
 };
 
 // (endpoint lifetime is managed by keeping a live handle until connect_once returns)
@@ -16,6 +19,9 @@ pub struct OriginConnection {
     pub conn_index: u8,
     pub config: SharedConfig<OriginConfig>,
     pub token: CancellationToken,
+    pub http_upstream: Option<std::net::SocketAddr>,
+    pub ingress: Option<SharedIngress>,
+    pub reload_status: Option<Arc<std::sync::Mutex<ReloadStatus>>>,
 }
 
 impl OriginConnection {
@@ -166,14 +172,29 @@ impl OriginConnection {
         if let Some(t) = tracker {
             t.set_state(self.conn_index, crate::supervisor::ConnState::Connected);
         }
+        if let Some(ing) = &self.ingress {
+            crate::ingress::spawn_health_checks(ing.clone());
+        }
 
         // control loop: handle incoming streams from edge + shutdown
         let conn_clone = conn.clone();
         let endpoint_clone = endpoint.clone();
         let token = self.token.clone();
         let config = self.config.clone();
+        let http_upstream = self.http_upstream;
+        let ingress = self.ingress.clone();
+        let reload_status = self.reload_status.clone();
         let handle = tokio::spawn(async move {
-            control_loop(conn_clone, endpoint_clone, config, token).await;
+            control_loop(
+                conn_clone,
+                endpoint_clone,
+                config,
+                token,
+                http_upstream,
+                ingress,
+                reload_status,
+            )
+            .await;
         });
         let mut handle = Some(handle);
 
@@ -211,6 +232,9 @@ async fn control_loop(
     endpoint: quinn::Endpoint,
     config: SharedConfig<OriginConfig>,
     token: CancellationToken,
+    http_upstream: Option<std::net::SocketAddr>,
+    ingress: Option<SharedIngress>,
+    reload_status: Option<Arc<std::sync::Mutex<ReloadStatus>>>,
 ) {
     // Keep the QUIC endpoint alive for the lifetime of this connection/control loop.
     let _endpoint = endpoint;
@@ -228,8 +252,7 @@ async fn control_loop(
                             MessageKind::UpdateConfiguration => {
                                 match tunneld_proto::decode::<UpdateConfiguration>(&env.payload) {
                                     Ok(uc) => {
-                                        // apply config push
-                                        let res = apply_remote_config(&config, &uc);
+                                        let res = apply_remote_config(&config, &uc, ingress.as_ref(), reload_status.as_ref());
                                         let resp = UpdateConfigurationResponse {
                                             latest_applied_version: config.load().applied_version,
                                             err: res.err().map(|e| e.to_string()),
@@ -257,6 +280,49 @@ async fn control_loop(
                                 let ack = Envelope::new(MessageKind::HeartbeatAck, vec![]);
                                 let _ = write_frame(&mut send, &ack).await;
                             }
+                            MessageKind::TcpOpen => {
+                                let open: TcpOpen = match tunneld_proto::decode(&env.payload) {
+                                    Ok(o) => o,
+                                    Err(_) => { let _ = send.finish(); continue; }
+                                };
+                                let ip = open.target_host.clone();
+                                let connect_result = tokio::time::timeout(
+                                    std::time::Duration::from_secs(10),
+                                    tokio::net::TcpStream::connect((ip.as_str(), open.target_port)),
+                                )
+                                .await;
+                                match connect_result {
+                                    Ok(Ok(mut tcp)) => {
+                                        let ack = TcpAck { ok: true, error: None };
+                                        let _ = write_frame(&mut send, &Envelope::new(MessageKind::TcpAck, tunneld_proto::encode(&ack).unwrap())).await;
+                                        let (mut tr, mut tw) = tcp.split();
+                                        let c1 = tokio::io::copy(&mut recv, &mut tw);
+                                        let c2 = tokio::io::copy(&mut tr, &mut send);
+                                        let _ = tokio::join!(c1, c2);
+                                        let _ = send.finish();
+                                    }
+                                    Ok(Err(e)) => {
+                                        let ack = TcpAck { ok: false, error: Some(e.to_string()) };
+                                        let _ = write_frame(&mut send, &Envelope::new(MessageKind::TcpAck, tunneld_proto::encode(&ack).unwrap())).await;
+                                        let _ = send.finish();
+                                    }
+                                    Err(_) => {
+                                        let ack = TcpAck {
+                                            ok: false,
+                                            error: Some("connect timeout".into()),
+                                        };
+                                        let _ = write_frame(&mut send, &Envelope::new(MessageKind::TcpAck, tunneld_proto::encode(&ack).unwrap())).await;
+                                        let _ = send.finish();
+                                    }
+                                }
+                            }
+                            MessageKind::HttpRequestHead => {
+                                let head: HttpRequestHead = match tunneld_proto::decode(&env.payload) {
+                                    Ok(h) => h,
+                                    Err(_) => { let _ = send.finish(); continue; }
+                                };
+                                handle_http_proxy(send, recv, head, http_upstream, &config).await;
+                            }
                             _ => {
                                 let _ = send.finish();
                             }
@@ -272,6 +338,8 @@ async fn control_loop(
 fn apply_remote_config(
     config: &SharedConfig<OriginConfig>,
     uc: &UpdateConfiguration,
+    ingress: Option<&SharedIngress>,
+    reload_status: Option<&Arc<std::sync::Mutex<ReloadStatus>>>,
 ) -> anyhow::Result<()> {
     // Attempt to parse config bytes as TOML OriginConfig; if fails keep current.
     let parsed: OriginConfig = if let Ok(s) = std::str::from_utf8(&uc.config) {
@@ -282,6 +350,11 @@ fn apply_remote_config(
                     version = uc.version,
                     "remote config parse failed; keeping current"
                 );
+                if let Some(rs) = reload_status {
+                    if let Ok(mut g) = rs.lock() {
+                        g.last_error = Some("remote config parse failed".into());
+                    }
+                }
                 return Err(anyhow::anyhow!("remote config parse failed"));
             }
         }
@@ -290,6 +363,11 @@ fn apply_remote_config(
             version = uc.version,
             "remote config not utf8; keeping current"
         );
+        if let Some(rs) = reload_status {
+            if let Ok(mut g) = rs.lock() {
+                g.last_error = Some("remote config parse failed".into());
+            }
+        }
         return Err(anyhow::anyhow!("remote config parse failed"));
     };
 
@@ -303,6 +381,11 @@ fn apply_remote_config(
                 last = cur.applied_version,
                 "stale remote config push ignored"
             );
+            if let Some(rs) = reload_status {
+                if let Ok(mut g) = rs.lock() {
+                    g.last_error = Some("stale remote config version".into());
+                }
+            }
             return Err(anyhow::anyhow!("stale remote config version"));
         }
         // Build the new config from the parsed payload, preserving local-only
@@ -322,12 +405,40 @@ fn apply_remote_config(
         }
         new_cfg.remotely_managed = cur.remotely_managed;
         new_cfg.applied_version = uc.version;
+        let new_remotely_managed = new_cfg.remotely_managed;
 
         let new_arc = Arc::new(new_cfg);
         let prev = config.compare_and_swap(&*cur, new_arc);
         if std::sync::Arc::ptr_eq(&*cur, &*prev) {
             // swap succeeded
             tracing::info!(version = uc.version, "remote config applied");
+            if let Some(rs) = reload_status {
+                if let Ok(mut g) = rs.lock() {
+                    g.applied_version = uc.version;
+                    g.remotely_managed = new_remotely_managed;
+                    g.last_error = None;
+                    g.reload_count += 1;
+                }
+            }
+            if let Some(ing) = ingress {
+                let cfg = config.load();
+                let rules: Vec<crate::ingress::IngressRule> = cfg
+                    .ingress
+                    .iter()
+                    .map(|r| {
+                        let mut rule =
+                            crate::ingress::IngressRule::new(&r.hostname, &r.path, &r.service_url);
+                        rule.methods = r.methods.clone();
+                        rule.weight = if r.weight == 0 { 1 } else { r.weight };
+                        rule.health_check_path = r.health_check_path.clone();
+                        rule
+                    })
+                    .collect();
+                crate::ingress::replace_ingress_table(
+                    ing,
+                    crate::ingress::IngressTable::from(rules),
+                );
+            }
             return Ok(());
         }
         // concurrent update; retry with latest snapshot
@@ -372,4 +483,311 @@ async fn write_frame(send: &mut quinn::SendStream, env: &Envelope) -> anyhow::Re
     send.write_all(&bytes).await?;
     send.flush().await?;
     Ok(())
+}
+
+async fn handle_http_proxy(
+    mut send: quinn::SendStream,
+    recv: quinn::RecvStream,
+    head: HttpRequestHead,
+    http_upstream: Option<std::net::SocketAddr>,
+    config: &SharedConfig<OriginConfig>,
+) {
+    let upstream = http_upstream.or_else(|| {
+        config
+            .load()
+            .local_target
+            .as_ref()
+            .and_then(|s| s.parse().ok())
+    });
+    if upstream.is_none() {
+        let resp = HttpResponseHead {
+            status: 502,
+            headers: vec![],
+            has_body: false,
+        };
+        let _ = write_frame(
+            &mut send,
+            &Envelope::new(
+                MessageKind::HttpResponseHead,
+                tunneld_proto::encode(&resp).unwrap(),
+            ),
+        )
+        .await;
+        let end = BodyEnd { trailers: vec![] };
+        let _ = write_frame(
+            &mut send,
+            &Envelope::new(MessageKind::BodyEnd, tunneld_proto::encode(&end).unwrap()),
+        )
+        .await;
+        let _ = send.finish();
+        return;
+    }
+    let upstream = upstream.unwrap();
+    let mut tcp = match tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        tokio::net::TcpStream::connect(upstream),
+    )
+    .await
+    {
+        Ok(Ok(t)) => t,
+        _ => {
+            let resp = HttpResponseHead {
+                status: 502,
+                headers: vec![],
+                has_body: false,
+            };
+            let _ = write_frame(
+                &mut send,
+                &Envelope::new(
+                    MessageKind::HttpResponseHead,
+                    tunneld_proto::encode(&resp).unwrap(),
+                ),
+            )
+            .await;
+            let end = BodyEnd { trailers: vec![] };
+            let _ = write_frame(
+                &mut send,
+                &Envelope::new(MessageKind::BodyEnd, tunneld_proto::encode(&end).unwrap()),
+            )
+            .await;
+            let _ = send.finish();
+            return;
+        }
+    };
+    // build request
+    let mut req = format!("{} {} HTTP/1.1\r\n", head.method, head.uri);
+    for (k, v) in &head.headers {
+        req.push_str(k);
+        req.push_str(": ");
+        req.push_str(&String::from_utf8_lossy(v));
+        req.push_str("\r\n");
+    }
+    req.push_str("\r\n");
+    let _ = tcp.write_all(req.as_bytes()).await;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    let (tr, mut tw) = tcp.into_split();
+    let mut tr = BufReader::new(tr);
+    // request body forwarding
+    if head.has_body {
+        // best-effort synchronous read
+        let mut recv = recv;
+        loop {
+            match read_frame(&mut recv).await {
+                Ok(env) => match env.kind {
+                    MessageKind::BodyChunk => {
+                        if let Ok(chunk) = tunneld_proto::decode::<BodyChunk>(&env.payload) {
+                            let _ = tw.write_all(&chunk.bytes).await;
+                        } else {
+                            break;
+                        }
+                    }
+                    MessageKind::BodyEnd => break,
+                    _ => break,
+                },
+                Err(_) => break,
+            }
+        }
+        let _ = tw.flush().await;
+    } else {
+        let _ = tw.shutdown().await;
+    }
+
+    // read response headers
+    let mut header_bytes = Vec::new();
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let n = tr.read_line(&mut line).await.unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        header_bytes.extend_from_slice(line.as_bytes());
+        if line == "\r\n" || line == "\n" {
+            break;
+        }
+        if header_bytes.len() > 65536 {
+            break;
+        }
+    }
+    let header_str = String::from_utf8_lossy(&header_bytes);
+    let mut lines = header_str.split("\r\n");
+    let status_line = lines.next().unwrap_or("");
+    let mut status = 502u16;
+    let parts: Vec<&str> = status_line.split_whitespace().collect();
+    if parts.len() >= 2 {
+        status = parts[1].parse().unwrap_or(502);
+    }
+    let mut headers: Vec<(String, Vec<u8>)> = Vec::new();
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = line.split_once(':') {
+            headers.push((k.trim().to_string(), v.trim().as_bytes().to_vec()));
+        }
+    }
+    // Determine response body framing from headers.
+    let mut content_length: Option<usize> = None;
+    let mut chunked = false;
+    for (k, v) in &headers {
+        if k.eq_ignore_ascii_case("content-length") {
+            if let Ok(n) = String::from_utf8_lossy(v).trim().parse::<usize>() {
+                content_length = Some(n);
+            }
+        }
+        if k.eq_ignore_ascii_case("transfer-encoding")
+            && String::from_utf8_lossy(v)
+                .to_ascii_lowercase()
+                .contains("chunked")
+        {
+            chunked = true;
+        }
+    }
+    let is_101 = status == 101;
+    let resp = HttpResponseHead {
+        status,
+        headers: headers.clone(),
+        has_body: !is_101,
+    };
+    let _ = write_frame(
+        &mut send,
+        &Envelope::new(
+            MessageKind::HttpResponseHead,
+            tunneld_proto::encode(&resp).unwrap(),
+        ),
+    )
+    .await;
+    if is_101 {
+        let _ = send.finish();
+        return;
+    }
+    // forward body respecting Content-Length or chunked transfer encoding.
+    let mut buf = [0u8; 8192];
+    if chunked {
+        // Decode chunked transfer encoding and forward the decoded bytes.
+        loop {
+            // read chunk size line
+            let mut size_line = String::new();
+            loop {
+                let mut c = [0u8; 1];
+                match tr.read(&mut c).await {
+                    Ok(0) => break,
+                    Ok(_) => {
+                        size_line.push(c[0] as char);
+                        if size_line.ends_with('\n') {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            let size_hex = size_line.split(';').next().unwrap_or("").trim();
+            let size = usize::from_str_radix(size_hex, 16).unwrap_or(0);
+            if size == 0 {
+                // consume trailers until blank line
+                loop {
+                    let mut tline = String::new();
+                    loop {
+                        let mut c = [0u8; 1];
+                        match tr.read(&mut c).await {
+                            Ok(0) => break,
+                            Ok(_) => {
+                                tline.push(c[0] as char);
+                                if tline.ends_with('\n') {
+                                    break;
+                                }
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                    if tline == "\r\n" || tline == "\n" || tline.is_empty() {
+                        break;
+                    }
+                }
+                break;
+            }
+            let mut remaining = size;
+            while remaining > 0 {
+                let to_read = remaining.min(buf.len());
+                let n = tr.read(&mut buf[..to_read]).await.unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                let chunk = BodyChunk {
+                    bytes: buf[..n].to_vec(),
+                };
+                if write_frame(
+                    &mut send,
+                    &Envelope::new(
+                        MessageKind::BodyChunk,
+                        tunneld_proto::encode(&chunk).unwrap(),
+                    ),
+                )
+                .await
+                .is_err()
+                {
+                    return;
+                }
+                remaining -= n;
+            }
+            // consume trailing CRLF after chunk data
+            let mut crlf = [0u8; 2];
+            let _ = tr.read_exact(&mut crlf).await;
+        }
+    } else if let Some(cl) = content_length {
+        let mut remaining = cl;
+        while remaining > 0 {
+            let to_read = remaining.min(buf.len());
+            let n = tr.read(&mut buf[..to_read]).await.unwrap_or(0);
+            if n == 0 {
+                break;
+            }
+            let chunk = BodyChunk {
+                bytes: buf[..n].to_vec(),
+            };
+            if write_frame(
+                &mut send,
+                &Envelope::new(
+                    MessageKind::BodyChunk,
+                    tunneld_proto::encode(&chunk).unwrap(),
+                ),
+            )
+            .await
+            .is_err()
+            {
+                break;
+            }
+            remaining -= n;
+        }
+    } else {
+        // No framing info: read until EOF (connection close).
+        loop {
+            let n = tr.read(&mut buf).await.unwrap_or(0);
+            if n == 0 {
+                break;
+            }
+            let chunk = BodyChunk {
+                bytes: buf[..n].to_vec(),
+            };
+            if write_frame(
+                &mut send,
+                &Envelope::new(
+                    MessageKind::BodyChunk,
+                    tunneld_proto::encode(&chunk).unwrap(),
+                ),
+            )
+            .await
+            .is_err()
+            {
+                break;
+            }
+        }
+    }
+    let end = BodyEnd { trailers: vec![] };
+    let _ = write_frame(
+        &mut send,
+        &Envelope::new(MessageKind::BodyEnd, tunneld_proto::encode(&end).unwrap()),
+    )
+    .await;
+    let _ = send.finish();
 }

@@ -18,6 +18,11 @@ struct Args {
     ingress_class: Option<String>,
     #[arg(long, default_value = "tunneld.io/tunnel-id")]
     annotation: String,
+    // Edge admin push configuration
+    #[arg(long, aliases = ["edge-url", "admin-url", "edge-admin-endpoint"])]
+    edge_admin_url: Option<String>,
+    #[arg(long, aliases = ["edge-token", "admin-token", "edge-admin-password"])]
+    edge_admin_token: Option<String>,
 }
 
 #[tokio::main]
@@ -33,6 +38,9 @@ async fn main() -> anyhow::Result<()> {
         poll_interval: Duration::from_secs(args.poll_seconds),
         annotation: args.annotation,
         ingress_class: args.ingress_class,
+        edge_admin_url: args.edge_admin_url,
+        edge_admin_token: args.edge_admin_token,
+        ..Default::default()
     };
     let state = Arc::new(EdgeState::new());
     let controller = K8sController::new(config, state);

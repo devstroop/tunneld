@@ -1,7 +1,9 @@
+use arc_swap::ArcSwap;
 use clap::Parser;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -22,8 +24,10 @@ use tunneld_proto::{
 
 use tunneld_core::config::{load_toml, shared_config, OriginConfig};
 use tunneld_core::shutdown::signal_token;
+use tunneld_origin::ingress::IngressTable;
 use tunneld_origin::management::{serve_management_with_shutdown, ManagementConfig};
-use tunneld_origin::supervisor::OriginSupervisor;
+use tunneld_origin::supervisor::{ConnTracker, OriginSupervisor, ReloadStatus};
+use tunneld_origin::SharedIngress;
 use uuid::Uuid;
 
 #[derive(Parser, Debug)]
@@ -88,6 +92,10 @@ async fn main() -> anyhow::Result<()> {
 
     let shutdown = signal_token();
 
+    let mgmt_ingress: SharedIngress = Arc::new(ArcSwap::from_pointee(IngressTable::default()));
+    let mgmt_tracker = ConnTracker::new();
+    let mgmt_reload = Arc::new(Mutex::new(ReloadStatus::default()));
+
     // management server
     let mgmt_addr: SocketAddr = args.management_listen.parse()?;
     if mgmt_addr.ip().is_unspecified() {
@@ -105,6 +113,10 @@ async fn main() -> anyhow::Result<()> {
         service_ip: args.management_service_ip.clone(),
         enable_diagnostics: args.management_diagnostics,
         admin_token: args.management_token.clone().filter(|t| !t.is_empty()),
+        config: None,
+        ingress: Some(mgmt_ingress.clone()),
+        conn_tracker: Some(mgmt_tracker.clone()),
+        reload_status: Some(mgmt_reload.clone()),
     };
     let shutdown_for_mgmt = shutdown.clone();
     let mut mgmt_task =
@@ -224,6 +236,9 @@ async fn main() -> anyhow::Result<()> {
             edge_addr: args.edge,
             server_name: "localhost".into(),
             token: shutdown.clone(),
+            tracker: mgmt_tracker.clone(),
+            ingress: Some(mgmt_ingress.clone()),
+            reload_status: Some(mgmt_reload.clone()),
         };
         let mut sup_handle = tokio::spawn(async move { supervisor.run().await });
 

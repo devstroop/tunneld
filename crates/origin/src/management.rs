@@ -16,6 +16,9 @@ use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
+use crate::ingress::SharedIngress;
+use crate::supervisor::{ConnTracker, ReloadStatus};
+use tunneld_core::config::{OriginConfig, SharedConfig};
 #[derive(Clone)]
 pub struct ManagementState {
     pub connector_id: Uuid,
@@ -26,6 +29,10 @@ pub struct ManagementState {
     pub metrics_handle: Option<PrometheusHandle>,
     pub loopback: bool,
     pub cached_ip: Option<String>,
+    pub config: Option<SharedConfig<OriginConfig>>,
+    pub ingress: Option<SharedIngress>,
+    pub conn_tracker: Option<ConnTracker>,
+    pub reload_status: Option<Arc<std::sync::Mutex<ReloadStatus>>>,
 }
 
 #[derive(Clone)]
@@ -36,6 +43,46 @@ pub struct ManagementConfig {
     pub service_ip: String,
     pub enable_diagnostics: bool,
     pub admin_token: Option<String>,
+    pub config: Option<SharedConfig<OriginConfig>>,
+    pub ingress: Option<SharedIngress>,
+    pub conn_tracker: Option<ConnTracker>,
+    pub reload_status: Option<Arc<std::sync::Mutex<ReloadStatus>>>,
+}
+
+impl Default for ManagementConfig {
+    fn default() -> Self {
+        Self {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            connector_id: uuid::Uuid::nil(),
+            label: String::new(),
+            service_ip: String::new(),
+            enable_diagnostics: false,
+            admin_token: None,
+            config: None,
+            ingress: None,
+            conn_tracker: None,
+            reload_status: None,
+        }
+    }
+}
+
+impl Default for ManagementState {
+    fn default() -> Self {
+        Self {
+            connector_id: uuid::Uuid::nil(),
+            hostname: String::new(),
+            service_ip: String::new(),
+            enable_diagnostics: false,
+            admin_token: None,
+            metrics_handle: None,
+            loopback: true,
+            cached_ip: None,
+            config: None,
+            ingress: None,
+            conn_tracker: None,
+            reload_status: None,
+        }
+    }
 }
 
 pub async fn serve_management(config: ManagementConfig) -> anyhow::Result<()> {
@@ -76,6 +123,10 @@ async fn serve_management_inner(
     .await
     .ok()
     .flatten();
+    let mgmt_config = config.config.clone();
+    let mgmt_ingress = config.ingress.clone();
+    let mgmt_tracker = config.conn_tracker.clone();
+    let mgmt_reload = config.reload_status.clone();
     let state = Arc::new(ManagementState {
         connector_id: config.connector_id,
         hostname,
@@ -85,6 +136,10 @@ async fn serve_management_inner(
         metrics_handle,
         loopback,
         cached_ip,
+        config: mgmt_config,
+        ingress: mgmt_ingress,
+        conn_tracker: mgmt_tracker,
+        reload_status: mgmt_reload,
     });
 
     let mut router = Router::new()
@@ -96,7 +151,16 @@ async fn serve_management_inner(
         .route("/hostdetails", get(host_details))
         .route("/details", get(host_details))
         .route("/logs", get(logs_ws))
-        .route("/metrics", get(metrics_handler));
+        .route("/metrics", get(metrics_handler))
+        .route("/ingress", get(ingress_handler))
+        .route("/ingress_table", get(ingress_handler))
+        .route("/connections", get(conn_tracker_handler))
+        .route("/conn_tracker", get(conn_tracker_handler))
+        .route("/connection_tracker", get(conn_tracker_handler))
+        .route("/tracker", get(conn_tracker_handler))
+        .route("/reload", get(reload_handler))
+        .route("/reload_status", get(reload_handler))
+        .route("/reload-status", get(reload_handler));
 
     if config.enable_diagnostics {
         router = router
@@ -130,10 +194,61 @@ async fn origin_health(
         return StatusCode::UNAUTHORIZED.into_response();
     }
     tunneld_core::metrics::admin_status();
+    // Build ingress snapshot.
+    let ingress_rules = if let Some(ing) = &state.ingress {
+        let table = ing.load();
+        table
+            .rules
+            .iter()
+            .map(|r| {
+                json!({
+                    "hostname": r.hostname,
+                    "path": r.path,
+                    "service_url": r.service_url,
+                    "methods": r.methods,
+                    "weight": r.weight,
+                    "health_check_path": r.health_check_path,
+                    "healthy": r.healthy.load(std::sync::atomic::Ordering::Relaxed),
+                })
+            })
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    let conn_tracker = if let Some(t) = &state.conn_tracker {
+        t.snapshot()
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), format!("{:?}", v)))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    } else {
+        std::collections::BTreeMap::new()
+    };
+    let reload_status = if let Some(rs) = &state.reload_status {
+        if let Ok(g) = rs.lock() {
+            json!({
+                "applied_version": g.applied_version,
+                "remotely_managed": g.remotely_managed,
+                "last_error": g.last_error,
+                "reload_count": g.reload_count,
+            })
+        } else {
+            json!({})
+        }
+    } else if let Some(cfg) = &state.config {
+        json!({
+            "applied_version": cfg.load().applied_version,
+            "remotely_managed": cfg.load().remotely_managed,
+        })
+    } else {
+        json!({})
+    };
     Json(json!({
         "status": "ok",
         "version": env!("CARGO_PKG_VERSION"),
         "connector_id": state.connector_id.to_string(),
+        "ingress": ingress_rules,
+        "conn_tracker": conn_tracker,
+        "reload_status": reload_status,
     }))
     .into_response()
 }
@@ -385,6 +500,86 @@ async fn pprof_goroutine(
         .insert("content-type", "application/octet-stream".parse().unwrap());
     *resp.status_mut() = StatusCode::OK;
     resp
+}
+
+async fn ingress_handler(
+    Extension(state): Extension<Arc<ManagementState>>,
+    headers: HeaderMap,
+    Query(q): Query<HostDetailsQuery>,
+) -> Response {
+    if !authorized(&state, &headers, &q.access_token, &q.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let rules = if let Some(ing) = &state.ingress {
+        let table = ing.load();
+        table
+            .rules
+            .iter()
+            .map(|r| {
+                json!({
+                    "hostname": r.hostname,
+                    "path": r.path,
+                    "service_url": r.service_url,
+                    "methods": r.methods,
+                    "weight": r.weight,
+                    "health_check_path": r.health_check_path,
+                    "healthy": r.healthy.load(std::sync::atomic::Ordering::Relaxed),
+                })
+            })
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    Json(json!({ "rules": rules })).into_response()
+}
+
+async fn conn_tracker_handler(
+    Extension(state): Extension<Arc<ManagementState>>,
+    headers: HeaderMap,
+    Query(q): Query<HostDetailsQuery>,
+) -> Response {
+    if !authorized(&state, &headers, &q.access_token, &q.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let snapshot = if let Some(t) = &state.conn_tracker {
+        t.snapshot()
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), format!("{:?}", v)))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    } else {
+        std::collections::BTreeMap::new()
+    };
+    Json(snapshot).into_response()
+}
+
+async fn reload_handler(
+    Extension(state): Extension<Arc<ManagementState>>,
+    headers: HeaderMap,
+    Query(q): Query<HostDetailsQuery>,
+) -> Response {
+    if !authorized(&state, &headers, &q.access_token, &q.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if let Some(rs) = &state.reload_status {
+        if let Ok(g) = rs.lock() {
+            return Json(json!({
+                "applied_version": g.applied_version,
+                "remotely_managed": g.remotely_managed,
+                "last_error": g.last_error,
+                "reload_count": g.reload_count,
+            }))
+            .into_response();
+        }
+    }
+    if let Some(cfg) = &state.config {
+        let c = cfg.load();
+        return Json(json!({
+            "applied_version": c.applied_version,
+            "remotely_managed": c.remotely_managed,
+        }))
+        .into_response();
+    }
+    Json(json!({})).into_response()
 }
 
 fn authorized(

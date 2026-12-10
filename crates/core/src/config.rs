@@ -3,6 +3,26 @@ use serde::Deserialize;
 use std::path::Path;
 use std::sync::Arc;
 
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct OriginIngressRule {
+    #[serde(default)]
+    pub hostname: String,
+    #[serde(default)]
+    pub path: String,
+    #[serde(default)]
+    pub service_url: String,
+    #[serde(default)]
+    pub methods: Vec<String>,
+    #[serde(default = "default_ingress_weight")]
+    pub weight: u32,
+    #[serde(default)]
+    pub health_check_path: Option<String>,
+}
+
+fn default_ingress_weight() -> u32 {
+    1
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct OriginConfig {
     #[serde(default)]
@@ -25,6 +45,8 @@ pub struct OriginConfig {
     pub local_target: Option<String>,
     #[serde(default)]
     pub route: Option<String>,
+    #[serde(default)]
+    pub ingress: Vec<OriginIngressRule>,
     /// Runtime L3 activation is currently gated on `TUNNELD_L3_ENABLED=1`
     /// (see origin/client/edge `run` paths); this field is reserved for
     /// config-driven activation.
@@ -124,6 +146,7 @@ impl Default for OriginConfig {
             remotely_managed: false,
             local_target: None,
             route: None,
+            ingress: Vec::new(),
             l3_enabled: false,
             l3_cidr: None,
             l3_mtu: None,

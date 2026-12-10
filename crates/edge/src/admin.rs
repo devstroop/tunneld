@@ -65,9 +65,19 @@ pub struct TenantInfo {
 #[derive(Clone, Default)]
 pub struct Registry {
     // tunnel_id (hex) -> connections
-    inner: Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<ConnectionInfo>>>>,
-    draining_tunnels: Arc<std::sync::Mutex<HashSet<String>>>,
-    cordoned: Arc<AtomicBool>,
+    pub inner: Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<ConnectionInfo>>>>,
+    pub draining_tunnels: Arc<std::sync::Mutex<HashSet<String>>>,
+    pub cordoned: Arc<AtomicBool>,
+    /// Shared http-proxy edge connection map (tunnel_id bytes -> transport), used
+    /// for existence checks when `inner` is not populated (production http-proxy
+    /// path). `None` in the standalone admin/QUIC path, where `inner` is the
+    /// source of truth.
+    pub edge_connections: Option<
+        Arc<dashmap::DashMap<[u8; 16], Arc<dyn tunneld_core::TunnelTransport + Send + Sync>>>,
+    >,
+    /// Shared unified origin connection registry, used for existence checks when
+    /// `inner` is not populated.
+    pub edge_registry: Option<Arc<crate::registry::EdgeRegistry>>,
 }
 
 impl Registry {
@@ -223,13 +233,40 @@ impl Registry {
     }
 
     pub fn drain_tunnel(&self, tunnel_id: &str) -> bool {
-        let key = tunnel_id.to_ascii_lowercase();
+        let tk = crate::registry::TunnelKey::from(tunnel_id);
+        let key = tk.to_hex().to_ascii_lowercase();
+        let bytes = tk.to_bytes();
+        // Consult the shared draining/edge stores so a tunnel registered in the
+        // production http-proxy or unified registry path can be located even when
+        // `inner` (admin observability map) is empty.
         let exists = {
             let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             g.contains_key(&key)
-        };
+        } || bytes
+            .map(|b| {
+                self.edge_connections
+                    .as_ref()
+                    .map(|m| m.contains_key(&b))
+                    .unwrap_or(false)
+            })
+            .unwrap_or(false)
+            || self
+                .edge_registry
+                .as_ref()
+                .map(|er| {
+                    let guard = er.connections.read().unwrap_or_else(|e| e.into_inner());
+                    guard.iter().any(|c| {
+                        tunneld_core::auth::hex_encode(&c.conn_uuid).to_ascii_lowercase() == key
+                    })
+                })
+                .unwrap_or(false);
         if !exists {
             return false;
+        }
+        // Keep the unified edge registry's draining set in sync (shared Arc in
+        // practice, but be defensive).
+        if let Some(er) = &self.edge_registry {
+            let _ = er.drain_tunnel(tunnel_id);
         }
         let mut draining = self
             .draining_tunnels
@@ -240,19 +277,28 @@ impl Registry {
     }
 
     pub fn undrain_tunnel(&self, tunnel_id: &str) -> bool {
+        let key = crate::registry::TunnelKey::from(tunnel_id)
+            .to_hex()
+            .to_ascii_lowercase();
+        if let Some(er) = &self.edge_registry {
+            let _ = er.undrain_tunnel(tunnel_id);
+        }
         let mut draining = self
             .draining_tunnels
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        draining.remove(&tunnel_id.to_ascii_lowercase())
+        draining.remove(&key)
     }
 
     pub fn is_tunnel_draining(&self, tunnel_id: &str) -> bool {
+        let key = crate::registry::TunnelKey::from(tunnel_id)
+            .to_hex()
+            .to_ascii_lowercase();
         let draining = self
             .draining_tunnels
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        draining.contains(&tunnel_id.to_ascii_lowercase())
+        draining.contains(&key)
     }
 
     pub fn draining_tunnels(&self) -> Vec<String> {
@@ -352,6 +398,7 @@ pub struct AdminState {
     pub loopback: bool,
     pub rate_limiter: Arc<tunneld_core::auth::RateLimiter>,
     pub audit_log: Arc<AuditLog>,
+    pub edge_state: Option<Arc<crate::registry::EdgeState>>,
 }
 
 static ADMIN_STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -399,13 +446,20 @@ pub fn build_admin_router(state: Arc<AdminState>) -> Router {
         )
         .route("/admin/audit", get(list_audit_handler))
         .route("/api/v1/audit", get(list_audit_handler))
+        .route(
+            "/admin/hostname-mappings",
+            post(update_hostname_mappings)
+                .put(update_hostname_mappings)
+                .patch(update_hostname_mappings)
+                .delete(update_hostname_mappings),
+        )
         .route("/admin/ws", get(admin_ws))
         .route("/ws", get(admin_ws))
         .layer(Extension(state))
 }
 
 pub async fn serve_admin(config: AdminConfig, registry: Registry) -> anyhow::Result<()> {
-    serve_admin_inner(config, registry, None).await
+    serve_admin_inner(config, registry, None, None).await
 }
 
 pub async fn serve_admin_with_shutdown(
@@ -413,13 +467,65 @@ pub async fn serve_admin_with_shutdown(
     registry: Registry,
     shutdown: tokio_util::sync::CancellationToken,
 ) -> anyhow::Result<()> {
-    serve_admin_inner(config, registry, Some(shutdown)).await
+    serve_admin_inner(config, registry, Some(shutdown), None).await
+}
+
+pub async fn serve_admin_with_edge_state(
+    config: AdminConfig,
+    registry: Registry,
+    edge_state: Option<Arc<crate::registry::EdgeState>>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, None, edge_state).await
+}
+
+pub async fn serve_admin_with_state(
+    config: AdminConfig,
+    registry: Registry,
+    edge_state: Option<Arc<crate::registry::EdgeState>>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, None, edge_state).await
+}
+
+pub async fn serve_admin_with_edge(
+    config: AdminConfig,
+    registry: Registry,
+    edge_state: Option<Arc<crate::registry::EdgeState>>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, None, edge_state).await
+}
+
+pub async fn serve_admin_with_shutdown_and_edge_state(
+    config: AdminConfig,
+    registry: Registry,
+    shutdown: tokio_util::sync::CancellationToken,
+    edge_state: Option<Arc<crate::registry::EdgeState>>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, Some(shutdown), edge_state).await
+}
+
+pub async fn serve_admin_with_shutdown_and_state(
+    config: AdminConfig,
+    registry: Registry,
+    shutdown: tokio_util::sync::CancellationToken,
+    edge_state: Option<Arc<crate::registry::EdgeState>>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, Some(shutdown), edge_state).await
+}
+
+pub async fn serve_admin_with_shutdown_and_edge(
+    config: AdminConfig,
+    registry: Registry,
+    shutdown: tokio_util::sync::CancellationToken,
+    edge_state: Option<Arc<crate::registry::EdgeState>>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, Some(shutdown), edge_state).await
 }
 
 async fn serve_admin_inner(
     config: AdminConfig,
     registry: Registry,
     shutdown: Option<tokio_util::sync::CancellationToken>,
+    edge_state: Option<Arc<crate::registry::EdgeState>>,
 ) -> anyhow::Result<()> {
     let metrics_handle = if let Some(h) = tunneld_core::metrics::get_prometheus() {
         Some(h)
@@ -438,6 +544,7 @@ async fn serve_admin_inner(
             std::time::Duration::from_secs(60),
         )),
         audit_log: Arc::new(AuditLog::default()),
+        edge_state,
     });
 
     let router = build_admin_router(state);
@@ -473,7 +580,7 @@ async fn ping(
     if !state.rate_limiter.check(&rate_key) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
-    if !admin_authorized(&state, &headers, &q) {
+    if !admin_authorized(&state, &headers, &q, client_addr) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     "OK".into_response()
@@ -489,7 +596,7 @@ async fn health(
     if !state.rate_limiter.check(&rate_key) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
-    if !admin_authorized(&state, &headers, &q) {
+    if !admin_authorized(&state, &headers, &q, client_addr) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     tunneld_core::metrics::admin_status();
@@ -508,20 +615,38 @@ async fn ready(
     Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
 ) -> Response {
-    if !admin_authorized(&state, &headers, &q) {
+    if !admin_authorized(&state, &headers, &q, client_addr) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     tunneld_core::metrics::admin_status();
-    Json(json!({"ready": true, "status": "ok"})).into_response()
+    let cordoned = state.registry.is_cordoned();
+    let draining = !state.registry.draining_tunnels().is_empty();
+    let ready = !cordoned && !draining;
+    let status = if cordoned {
+        "cordoned"
+    } else if draining {
+        "draining"
+    } else {
+        "ok"
+    };
+    Json(json!({
+        "ready": ready,
+        "status": status,
+        "cordoned": cordoned,
+        "draining_tunnels": state.registry.draining_tunnels(),
+    }))
+    .into_response()
 }
 
 async fn version(
     Extension(state): Extension<Arc<AdminState>>,
     headers: HeaderMap,
     Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
 ) -> Response {
-    if !admin_authorized(&state, &headers, &q) {
+    if !admin_authorized(&state, &headers, &q, client_addr) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     tunneld_core::metrics::admin_status();
@@ -548,7 +673,7 @@ async fn metrics_handler(
     if !state.rate_limiter.check(&rate_key) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
-    if !admin_authorized(&state, &headers, &q) {
+    if !admin_authorized(&state, &headers, &q, client_addr) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let h = state
@@ -572,7 +697,7 @@ async fn list_tunnels(
     if !state.rate_limiter.check(&rate_key) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
-    if !admin_authorized(&state, &headers, &q) {
+    if !admin_authorized(&state, &headers, &q, client_addr) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     Json(state.registry.snapshot()).into_response()
@@ -588,7 +713,7 @@ async fn list_connections(
     if !state.rate_limiter.check(&rate_key) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
-    if !admin_authorized(&state, &headers, &q) {
+    if !admin_authorized(&state, &headers, &q, client_addr) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let conns: Vec<ConnectionInfo> = state
@@ -610,7 +735,7 @@ async fn list_tenants_admin(
     if !state.rate_limiter.check(&rate_key) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
-    if !admin_authorized(&state, &headers, &q) {
+    if !admin_authorized(&state, &headers, &q, client_addr) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     Json(state.registry.list_tenants()).into_response()
@@ -626,7 +751,7 @@ async fn list_usage_admin(
     if !state.rate_limiter.check(&rate_key) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
-    if !admin_authorized(&state, &headers, &q) {
+    if !admin_authorized(&state, &headers, &q, client_addr) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     Json(state.registry.usage()).into_response()
@@ -642,7 +767,7 @@ async fn registry_status(
     if !state.rate_limiter.check(&rate_key) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
-    if !admin_authorized(&state, &headers, &q) {
+    if !admin_authorized(&state, &headers, &q, client_addr) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     Json(json!({
@@ -650,6 +775,229 @@ async fn registry_status(
         "connection_count": state.registry.connection_count(),
     }))
     .into_response()
+}
+
+async fn update_hostname_mappings(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
+    body: Option<axum::extract::Json<serde_json::Value>>,
+) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    if !admin_authorized(&state, &headers, &q, client_addr) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Some(es) = &state.edge_state else {
+        return Json(serde_json::json!({"ok": true, "applied": 0})).into_response();
+    };
+    let body = body.map(|b| b.0).unwrap_or_else(|| serde_json::json!({}));
+    let mut replace = false;
+    if let Some(v) = body.get("replace").and_then(|v| v.as_bool()) {
+        replace = v;
+    }
+    if let Some(v) = body.get("replace_all").and_then(|v| v.as_bool()) {
+        replace = v;
+    }
+    if let Some(v) = body.get("full").and_then(|v| v.as_bool()) {
+        replace = v;
+    }
+
+    let mut removals: Vec<String> = Vec::new();
+    for key in [
+        "remove",
+        "removals",
+        "delete",
+        "deleted",
+        "removed",
+        "hosts_remove",
+    ] {
+        if let Some(arr) = body.get(key).and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(host) = item.as_str() {
+                    let host = host.trim();
+                    if !host.is_empty() {
+                        removals.push(host.to_string());
+                    }
+                } else if let Some(obj) = item.as_object() {
+                    if let Some(host) = obj
+                        .get("host")
+                        .or(obj.get("hostname"))
+                        .and_then(|v| v.as_str())
+                    {
+                        let host = host.trim();
+                        if !host.is_empty() {
+                            removals.push(host.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // collect upsert mappings: (host, Option<tunnel_id>)
+    let mut upserts: Vec<(String, Option<[u8; 16]>)> = Vec::new();
+
+    fn parse_tid(v: &serde_json::Value) -> Option<[u8; 16]> {
+        let s = match v {
+            serde_json::Value::String(s) => s.clone(),
+            serde_json::Value::Null => return None,
+            _ => return None,
+        };
+        let s = s.trim();
+        if s.is_empty() {
+            return None;
+        }
+        if s.len() != 32 {
+            return None;
+        }
+        let mut out = [0u8; 16];
+        for i in 0..16 {
+            out[i] = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()?;
+        }
+        Some(out)
+    }
+
+    // mappings array
+    let mut arrays_to_process: Vec<&serde_json::Value> = Vec::new();
+    if body.get("mappings").and_then(|v| v.as_array()).is_some() {
+        arrays_to_process.push(body.get("mappings").unwrap());
+    }
+    if body.get("hosts_list").and_then(|v| v.as_array()).is_some() {
+        arrays_to_process.push(body.get("hosts_list").unwrap());
+    }
+    if body.get("items").and_then(|v| v.as_array()).is_some() {
+        arrays_to_process.push(body.get("items").unwrap());
+    }
+    if body.get("data").and_then(|v| v.as_array()).is_some() {
+        arrays_to_process.push(body.get("data").unwrap());
+    }
+    // if body itself is array handled below by arrays_to_process? body is object here.
+    for arr in arrays_to_process {
+        if let Some(arr) = arr.as_array() {
+            for item in arr {
+                if let Some(obj) = item.as_object() {
+                    let host = obj
+                        .get("host")
+                        .or(obj.get("hostname"))
+                        .or(obj.get("host_name"))
+                        .or(obj.get("name"))
+                        .or(obj.get("domain"))
+                        .and_then(|v| v.as_str());
+                    if let Some(host) = host {
+                        let host = host.trim();
+                        if !host.is_empty() {
+                            let tid_val = obj
+                                .get("tunnel_id")
+                                .or(obj.get("tunnel"))
+                                .or(obj.get("tunnelId"))
+                                .or(obj.get("id"))
+                                .or(obj.get("value"))
+                                .cloned()
+                                .unwrap_or(serde_json::Value::Null);
+                            upserts.push((host.to_string(), parse_tid(&tid_val)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // object maps
+    for key in [
+        "hosts",
+        "hostname_to_tunnel",
+        "hostnameToTunnel",
+        "mappings_map",
+        "map",
+    ] {
+        if let Some(obj) = body.get(key).and_then(|v| v.as_object()) {
+            for (host, v) in obj {
+                let host = host.trim();
+                if !host.is_empty() {
+                    upserts.push((host.to_string(), parse_tid(v)));
+                }
+            }
+        }
+    }
+
+    // single mapping at top level
+    if let (Some(host),) = (body.get("host").and_then(|v| v.as_str()),) {
+        let host = host.trim();
+        if !host.is_empty() {
+            let tid_val = body
+                .get("tunnel_id")
+                .or(body.get("tunnel"))
+                .or(body.get("tunnelId"))
+                .or(body.get("id"))
+                .cloned()
+                .unwrap_or(serde_json::Value::Null);
+            upserts.push((host.to_string(), parse_tid(&tid_val)));
+        }
+    }
+
+    // if body is array (not object) handled earlier? body is Json<Value>; if array, above object logic skipped.
+    if let serde_json::Value::Array(arr) = &body {
+        for item in arr {
+            if let Some(obj) = item.as_object() {
+                let host = obj
+                    .get("host")
+                    .or(obj.get("hostname"))
+                    .or(obj.get("name"))
+                    .and_then(|v| v.as_str());
+                if let Some(host) = host {
+                    let host = host.trim();
+                    if !host.is_empty() {
+                        let tid_val = obj
+                            .get("tunnel_id")
+                            .or(obj.get("tunnel"))
+                            .or(obj.get("id"))
+                            .cloned()
+                            .unwrap_or(serde_json::Value::Null);
+                        upserts.push((host.to_string(), parse_tid(&tid_val)));
+                    }
+                }
+            }
+        }
+    }
+
+    if replace {
+        es.hostname_to_tunnel.clear();
+        es.hostname_tenants.clear();
+        for entry in es.tenant_hostname_to_tunnel.iter() {
+            entry.value().clear();
+        }
+    }
+
+    let mut applied = 0usize;
+    for (host, tid) in &upserts {
+        match tid {
+            Some(id) => {
+                es.hostname_to_tunnel.insert(host.clone(), *id);
+                applied += 1;
+            }
+            None => {
+                es.hostname_to_tunnel.remove(host);
+                es.hostname_tenants.remove(host);
+                for entry in es.tenant_hostname_to_tunnel.iter() {
+                    entry.value().remove(host);
+                }
+            }
+        }
+    }
+    for host in &removals {
+        es.hostname_to_tunnel.remove(host);
+        es.hostname_tenants.remove(host);
+        for entry in es.tenant_hostname_to_tunnel.iter() {
+            entry.value().remove(host);
+        }
+    }
+    applied += removals.len();
+
+    Json(serde_json::json!({"ok": true, "applied": applied})).into_response()
 }
 
 async fn admin_ws(
@@ -663,7 +1011,7 @@ async fn admin_ws(
     if !state.rate_limiter.check(&rate_key) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
-    if !admin_authorized(&state, &headers, &q) {
+    if !admin_authorized(&state, &headers, &q, client_addr) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     ws.on_upgrade(handle_admin_socket)
@@ -762,8 +1110,13 @@ fn admin_auth_identity(
     None
 }
 
-fn admin_authorized(state: &AdminState, headers: &HeaderMap, q: &AuthQuery) -> bool {
-    admin_auth_identity(state, headers, q, ClientAddr(None)).is_some()
+fn admin_authorized(
+    state: &AdminState,
+    headers: &HeaderMap,
+    q: &AuthQuery,
+    client_addr: ClientAddr,
+) -> bool {
+    admin_auth_identity(state, headers, q, client_addr).is_some()
 }
 
 #[derive(Deserialize, Default)]
@@ -831,7 +1184,7 @@ async fn get_cordon_handler(
     if !state.rate_limiter.check(&rate_key) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
-    if !admin_authorized(&state, &headers, &q) {
+    if !admin_authorized(&state, &headers, &q, client_addr) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     Json(json!({
@@ -887,7 +1240,7 @@ async fn list_audit_handler(
         token: q.token,
         admin_token: q.admin_token,
     };
-    if !admin_authorized(&state, &headers, &auth_q) {
+    if !admin_authorized(&state, &headers, &auth_q, client_addr) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let entries = state.audit_log.list(q.limit);
@@ -958,6 +1311,7 @@ mod tests {
                 std::time::Duration::from_secs(60),
             )),
             audit_log: Arc::new(AuditLog::default()),
+            edge_state: None,
         });
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -20,6 +20,10 @@ pub struct EdgeState {
     pub tcp_target: Option<(String, u16)>,
     pub expected_account_tag: Option<String>,
     pub expected_tunnel_secret: Option<Vec<u8>>,
+    /// Whether the edge is cordoned (reject new work).
+    pub cordoned: Arc<std::sync::atomic::AtomicBool>,
+    /// Tunnel ids currently draining.
+    pub draining_tunnels: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
     // Multi-tenant additions
     pub connection_tenants: Arc<DashMap<[u8; 16], String>>,
     pub tenant_connections: Arc<DashMap<String, Vec<[u8; 16]>>>,
@@ -37,6 +41,8 @@ impl EdgeState {
             tcp_target: None,
             expected_account_tag: None,
             expected_tunnel_secret: None,
+            cordoned: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            draining_tunnels: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
             connection_tenants: Arc::new(DashMap::new()),
             tenant_connections: Arc::new(DashMap::new()),
             max_connections_per_tenant: None,
@@ -211,6 +217,56 @@ impl EdgeState {
             None => true,
         }
     }
+
+    pub fn is_cordoned(&self) -> bool {
+        self.cordoned.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub fn set_cordoned(&self, cordoned: bool) -> bool {
+        self.cordoned
+            .swap(cordoned, std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub fn drain_tunnel(&self, tunnel_id: impl AsRef<str>) -> bool {
+        let tid = tunnel_id.as_ref();
+        let bytes = match crate::registry::TunnelKey::from(tid).to_bytes() {
+            Some(b) => b,
+            None => return false,
+        };
+        if !self.conns.contains_key(&bytes) {
+            return false;
+        }
+        let key = crate::registry::TunnelKey::from(tid)
+            .to_hex()
+            .to_ascii_lowercase();
+        let mut g = self
+            .draining_tunnels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        g.insert(key);
+        true
+    }
+
+    pub fn is_tunnel_draining(&self, tunnel_id: impl AsRef<str>) -> bool {
+        let key = crate::registry::TunnelKey::from(tunnel_id.as_ref())
+            .to_hex()
+            .to_ascii_lowercase();
+        let g = self
+            .draining_tunnels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        g.contains(&key)
+    }
+
+    pub fn draining_tunnels(&self) -> Vec<String> {
+        let g = self
+            .draining_tunnels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut out: Vec<String> = g.iter().cloned().collect();
+        out.sort();
+        out
+    }
 }
 
 impl Default for EdgeState {
@@ -260,6 +316,8 @@ pub async fn spawn_edge(
         tcp_target,
         expected_account_tag: Some("dev".into()),
         expected_tunnel_secret: Some(vec![1, 2, 3]),
+        cordoned: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        draining_tunnels: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
         connection_tenants: Arc::new(DashMap::new()),
         tenant_connections: Arc::new(DashMap::new()),
         max_connections_per_tenant: None,
