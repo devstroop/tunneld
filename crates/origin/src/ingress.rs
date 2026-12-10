@@ -594,6 +594,44 @@ fn path_matches(pattern: &str, path: &str) -> bool {
     }
 }
 
+impl serde::Serialize for IngressRule {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct("IngressRule", 7)?;
+        state.serialize_field("hostname", &self.hostname)?;
+        state.serialize_field("path", &self.path)?;
+        state.serialize_field("service_url", &self.service_url)?;
+        state.serialize_field("methods", &self.methods)?;
+        state.serialize_field("weight", &self.weight)?;
+        state.serialize_field("health_check_path", &self.health_check_path)?;
+        state.serialize_field(
+            "healthy",
+            &self.healthy.load(std::sync::atomic::Ordering::Relaxed),
+        )?;
+        state.end()
+    }
+}
+
+impl serde::Serialize for IngressTable {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct("IngressTable", 3)?;
+        state.serialize_field("rules", &self.rules)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field(
+            "counter",
+            &self.counter.load(std::sync::atomic::Ordering::Relaxed),
+        )?;
+        state.end()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
