@@ -499,4 +499,87 @@ mod tests {
 
         server.await.unwrap();
     }
+
+    #[tokio::test]
+    async fn http2_multistream() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let transport = Http2Transport::server_handshake(tcp).await.unwrap();
+            for i in 0..3u8 {
+                let (mut stream, _) = transport.accept_bi().await.unwrap();
+                let mut buf = [0u8; 1];
+                stream.read_exact(&mut buf).await.unwrap();
+                assert_eq!(buf[0], i + 1);
+                stream.write_all(&[i + 10]).await.unwrap();
+                stream.flush().await.unwrap();
+            }
+        });
+
+        let tcp = TcpStream::connect(addr).await.unwrap();
+        let transport = Http2Transport::client_handshake(tcp).await.unwrap();
+        for i in 0..3u8 {
+            let (mut stream, _) = transport.open_bi().await.unwrap();
+            stream.write_all(&[i + 1]).await.unwrap();
+            stream.flush().await.unwrap();
+            let mut buf = [0u8; 1];
+            timeout(Duration::from_secs(2), stream.read_exact(&mut buf))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(buf[0], i + 10);
+        }
+
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn http2_concurrent() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let transport =
+                std::sync::Arc::new(Http2Transport::server_handshake(tcp).await.unwrap());
+            let mut handles = Vec::new();
+            for _ in 0..5 {
+                let t = transport.clone();
+                handles.push(tokio::spawn(async move {
+                    let (mut stream, _) = t.accept_bi().await.unwrap();
+                    let mut buf = [0u8; 2];
+                    stream.read_exact(&mut buf).await.unwrap();
+                    stream.write_all(&buf).await.unwrap();
+                    stream.flush().await.unwrap();
+                }));
+            }
+            for h in handles {
+                h.await.unwrap();
+            }
+        });
+
+        let tcp = TcpStream::connect(addr).await.unwrap();
+        let transport = std::sync::Arc::new(Http2Transport::client_handshake(tcp).await.unwrap());
+        let mut handles = Vec::new();
+        for i in 0..5u8 {
+            let t = transport.clone();
+            handles.push(tokio::spawn(async move {
+                let (mut stream, _) = t.open_bi().await.unwrap();
+                stream.write_all(&[i, i + 1]).await.unwrap();
+                stream.flush().await.unwrap();
+                let mut buf = [0u8; 2];
+                timeout(Duration::from_secs(2), stream.read_exact(&mut buf))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(buf, [i, i + 1]);
+            }));
+        }
+        for h in handles {
+            h.await.unwrap();
+        }
+        server.await.unwrap();
+    }
 }
