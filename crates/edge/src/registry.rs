@@ -718,6 +718,7 @@ impl EdgeState {
             cordoned: cordoned.clone(),
             edge_connections: Some(connections.clone()),
             edge_registry: Some(shared_edge_registry.clone()),
+            local_configurations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         };
         Self {
             connections,
