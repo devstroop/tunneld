@@ -66,6 +66,10 @@ async fn handle_request(
     state: Arc<EdgeState>,
     req: Request<hyper::body::Incoming>,
 ) -> Result<Response<http_body_util::combinators::BoxBody<Bytes, hyper::Error>>, hyper::Error> {
+    let _bp_guard = tunneld_core::backpressure::BackpressureGuard::new(state.stream_limiter.clone());
+    if !_bp_guard.acquired() {
+        return Ok(error_response(StatusCode::SERVICE_UNAVAILABLE));
+    }
     let host_header = req
         .headers()
         .get(hyper::header::HOST)
@@ -122,18 +126,10 @@ async fn handle_request(
         || parts.headers.contains_key(hyper::header::TRANSFER_ENCODING)
         || !collected.is_empty();
 
-    let tunnel_id = state
-        .hostname_to_tunnel
-        .iter()
-        .find(|e| e.key().eq_ignore_ascii_case(&host))
-        .map(|e| *e.value());
-    let tunnel_id = match tunnel_id {
-        Some(t) => t,
+    let (_tunnel_id, conn) = match crate::router::resolve_transport_for_host(&state, &host) {
+        Some((t, Some(c))) => (t, c),
+        Some((_, None)) => return Ok(error_response(StatusCode::BAD_GATEWAY)),
         None => return Ok(error_response(StatusCode::NOT_FOUND)),
-    };
-    let conn = match state.connections.get(&tunnel_id) {
-        Some(c) => c.value().clone(),
-        None => return Ok(error_response(StatusCode::BAD_GATEWAY)),
     };
 
     let (stream, _) = match conn.open_bi().await {

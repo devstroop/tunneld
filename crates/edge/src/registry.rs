@@ -559,6 +559,8 @@ pub struct EdgeState {
     pub tunnel_secret_hash_str: Arc<std::sync::Mutex<Option<String>>>,
     /// Expected access token hash for Zero Trust eyeball access (Argon2id/legacy).
     pub access_token_hash_str: Arc<std::sync::Mutex<Option<String>>>,
+    /// Concurrent stream/request limiter for eyeball backpressure.
+    pub stream_limiter: Arc<tunneld_core::backpressure::StreamLimiter>,
 }
 
 static TENANT_REGISTRATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -577,6 +579,7 @@ impl EdgeState {
             default_tenant_max_connections: None,
             tunnel_secret_hash_str: Arc::new(std::sync::Mutex::new(None)),
             access_token_hash_str: Arc::new(std::sync::Mutex::new(None)),
+            stream_limiter: Arc::new(tunneld_core::backpressure::StreamLimiter::new(4096)),
         }
     }
 

@@ -417,11 +417,7 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
     }
     // ownership: tunnel must be present in the configured allowlist.
     // An empty allowlist admits nothing (no implicit allow-all).
-    let allowed = !state.hostname_to_tunnel.is_empty()
-        && state
-            .hostname_to_tunnel
-            .iter()
-            .any(|e| *e.value() == reg.tunnel_id);
+    let allowed = crate::router::is_tunnel_allowed(&state, reg.tunnel_id);
     if !allowed {
         tracing::warn!(tunnel_id = ?reg.tunnel_id, "origin registration rejected: not in allowlist");
         return;
