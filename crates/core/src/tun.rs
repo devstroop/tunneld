@@ -432,7 +432,10 @@ mod macos {
                 )
             };
             let name = if ret == 0 {
-                let n = name_buf.iter().position(|&c| c == 0).unwrap_or(name_buf.len());
+                let n = name_buf
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(name_buf.len());
                 let s = String::from_utf8_lossy(&name_buf[..n]).to_string();
                 if s.is_empty() {
                     cfg.name.clone()

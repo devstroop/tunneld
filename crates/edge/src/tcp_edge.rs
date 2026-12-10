@@ -48,9 +48,8 @@ impl EdgeState {
     pub fn from_config(config: &tunneld_core::config::EdgeConfig) -> Self {
         let mut state = Self::new();
         state.max_connections_per_tenant = config.max_connections_per_tenant;
-        state.default_tenant_max_connections = config
-            .default_tenant_max_connections
-            .or_else(|| {
+        state.default_tenant_max_connections =
+            config.default_tenant_max_connections.or_else(|| {
                 config
                     .default_tenant_quota
                     .as_ref()
@@ -58,7 +57,9 @@ impl EdgeState {
             });
         if let Some(limits) = &config.tenant_limits {
             for (tenant, limit) in limits {
-                state.tenant_connection_limits.insert(tenant.clone(), *limit);
+                state
+                    .tenant_connection_limits
+                    .insert(tenant.clone(), *limit);
             }
         }
         if let Some(quotas) = &config.tenant_quotas {
@@ -75,12 +76,8 @@ impl EdgeState {
                 }
                 let limit = tenant
                     .max_connections
-                    .or_else(|| {
-                        tenant.quota.as_ref().and_then(|q| q.max_connections)
-                    })
-                    .or_else(|| {
-                        tenant.quotas.as_ref().and_then(|q| q.max_connections)
-                    });
+                    .or_else(|| tenant.quota.as_ref().and_then(|q| q.max_connections))
+                    .or_else(|| tenant.quotas.as_ref().and_then(|q| q.max_connections));
                 if let Some(limit) = limit {
                     state
                         .tenant_connection_limits
@@ -112,9 +109,15 @@ impl EdgeState {
 
     // --- tenant helpers (parity with registry::EdgeState) ---
 
-    pub fn register_connection_tenant(&self, tunnel_id: [u8; 16], tenant: impl Into<String>) -> bool {
+    pub fn register_connection_tenant(
+        &self,
+        tunnel_id: [u8; 16],
+        tenant: impl Into<String>,
+    ) -> bool {
         let tenant = tenant.into();
-        let _guard = TCP_TENANT_REGISTRATION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = TCP_TENANT_REGISTRATION_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if let Some(existing) = self.connection_tenants.get(&tunnel_id) {
             let existing = existing.clone();
             if existing == tenant {
@@ -157,7 +160,11 @@ impl EdgeState {
         true
     }
 
-    pub fn try_register_connection_tenant(&self, tunnel_id: [u8; 16], tenant: impl Into<String>) -> bool {
+    pub fn try_register_connection_tenant(
+        &self,
+        tunnel_id: [u8; 16],
+        tenant: impl Into<String>,
+    ) -> bool {
         self.register_connection_tenant(tunnel_id, tenant)
     }
 

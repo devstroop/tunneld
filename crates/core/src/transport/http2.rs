@@ -199,23 +199,20 @@ impl Http2Transport {
                     Some(Ok((request, mut respond))) => {
                         if *request.method() == Method::CONNECT {
                             let recv = request.into_body();
-                            match respond.send_response(Response::new(()), false) {
-                                Ok(send) => {
-                                    let stream = Http2Stream {
-                                        send,
-                                        recv,
-                                        read_buf: None,
-                                    };
-                                    {
-                                        let mut q = queue_for_driver
-                                            .queue
-                                            .lock()
-                                            .unwrap_or_else(|e| e.into_inner());
-                                        q.push_back(stream);
-                                    }
-                                    queue_for_driver.notify.notify_one();
+                            if let Ok(send) = respond.send_response(Response::new(()), false) {
+                                let stream = Http2Stream {
+                                    send,
+                                    recv,
+                                    read_buf: None,
+                                };
+                                {
+                                    let mut q = queue_for_driver
+                                        .queue
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner());
+                                    q.push_back(stream);
                                 }
-                                Err(_) => {}
+                                queue_for_driver.notify.notify_one();
                             }
                         } else {
                             let _ = respond.send_response(

@@ -2,13 +2,16 @@ use tunneld_edge::registry::EdgeState;
 
 #[test]
 fn tenant_hostname_isolation() {
-    let mut state = EdgeState::new();
+    let state = EdgeState::new();
     // tenant A claims example.com
     assert!(state.claim_hostname("tenant-a", "example.com", [1u8; 16]));
     // tenant B cannot claim the same hostname
     assert!(!state.claim_hostname("tenant-b", "example.com", [2u8; 16]));
     // owner remains tenant A
-    assert_eq!(state.hostname_owner("example.com").as_deref(), Some("tenant-a"));
+    assert_eq!(
+        state.hostname_owner("example.com").as_deref(),
+        Some("tenant-a")
+    );
     assert!(state.is_hostname_owned_by("tenant-a", "example.com"));
     assert!(!state.is_hostname_owned_by("tenant-b", "example.com"));
     // tunnel lookup scoped by tenant
@@ -39,8 +42,8 @@ fn tenant_connection_limits() {
 
 #[test]
 fn admin_tenant_aggregation() {
-    use tunneld_edge::admin::Registry;
     use tunneld_edge::admin::ConnectionInfo;
+    use tunneld_edge::admin::Registry;
     let reg = Registry::new();
     reg.register(
         [1u8; 16],

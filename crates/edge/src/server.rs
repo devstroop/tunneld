@@ -382,11 +382,9 @@ impl Drop for OriginCleanupGuard {
         }
         self.state.unregister_connection_tenant(self.tunnel_id);
         self.state.unclaim_hostnames_for_tunnel(self.tunnel_id);
-        self.state
-            .connections
-            .remove_if(&self.tunnel_id, |_, v| {
-                std::sync::Arc::ptr_eq(v, &self.transport)
-            });
+        self.state.connections.remove_if(&self.tunnel_id, |_, v| {
+            std::sync::Arc::ptr_eq(v, &self.transport)
+        });
     }
 }
 

@@ -131,8 +131,8 @@ impl K8sController {
     pub async fn sync_ingresses(&self, ingresses: &[Ingress]) -> usize {
         let filtered: Vec<Ingress> = ingresses
             .iter()
+            .filter(|&i| ingress_class_matches(i, &self.config))
             .cloned()
-            .filter(|i| ingress_class_matches(i, &self.config))
             .collect();
         let mut managed = self.managed.lock().await;
         apply_ingresses(
