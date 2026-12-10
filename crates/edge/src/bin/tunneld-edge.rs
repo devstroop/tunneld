@@ -602,6 +602,10 @@ async fn handle_stream(
                     conn_uuid: conn_uuid_str.clone(),
                     tunnel_id: admin::hex_encode(&reg.tunnel_id),
                     account_tag: reg.auth.account_tag.clone(),
+                    tenant_id: reg.auth.account_tag.clone(),
+                    tenant: reg.auth.account_tag.clone(),
+                    account_id: reg.auth.account_tag.clone(),
+                    account: reg.auth.account_tag.clone(),
                     remote: conn.remote_address().to_string(),
                 },
             );
@@ -845,6 +849,10 @@ async fn handle_transport(
                         conn_uuid: conn_uuid_str.clone(),
                         tunnel_id: admin::hex_encode(&reg.tunnel_id),
                         account_tag: reg.auth.account_tag.clone(),
+                        tenant_id: reg.auth.account_tag.clone(),
+                        tenant: reg.auth.account_tag.clone(),
+                        account_id: reg.auth.account_tag.clone(),
+                        account: reg.auth.account_tag.clone(),
                         remote: peer.to_string(),
                     },
                 );

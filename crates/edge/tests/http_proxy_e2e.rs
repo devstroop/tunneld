@@ -48,9 +48,7 @@ async fn http_get_end_to_end() {
 
     let tunnel_id = [1u8; 16];
     let state = Arc::new(EdgeState::new());
-    state
-        .hostname_to_tunnel
-        .insert("example.com".to_string(), tunnel_id);
+    state.claim_hostname("dev", "example.com", tunnel_id);
 
     let edge_cfg = EdgeConfig {
         quic_listen: quic_addr,

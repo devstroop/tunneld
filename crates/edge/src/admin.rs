@@ -21,6 +21,10 @@ pub struct ConnectionInfo {
     pub conn_uuid: String,
     pub tunnel_id: String,
     pub account_tag: String,
+    pub tenant_id: String,
+    pub tenant: String,
+    pub account_id: String,
+    pub account: String,
     pub remote: String,
 }
 
@@ -28,6 +32,32 @@ pub struct ConnectionInfo {
 pub struct TunnelStatus {
     pub tunnel_id: String,
     pub connections: Vec<ConnectionInfo>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct TenantUsage {
+    pub tenant_id: String,
+    pub tenant: String,
+    pub id: String,
+    pub name: String,
+    pub connections: usize,
+    pub connection_count: usize,
+    pub tunnels: usize,
+    pub tunnel_count: usize,
+    pub requests: u64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct TenantInfo {
+    pub tenant_id: String,
+    pub tenant: String,
+    pub id: String,
+    pub name: String,
+    pub connection_count: usize,
+    pub connections: usize,
+    pub tunnel_count: usize,
+    pub tunnels: usize,
+    pub usage: TenantUsage,
 }
 
 #[derive(Clone, Default)]
@@ -97,6 +127,95 @@ impl Registry {
     pub fn connection_count(&self) -> usize {
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.values().map(|v| v.len()).sum()
+    }
+
+    // --- tenant aggregation ---
+
+    fn tenant_id_of(conn: &ConnectionInfo) -> String {
+        if !conn.tenant_id.is_empty() {
+            conn.tenant_id.clone()
+        } else if !conn.tenant.is_empty() {
+            conn.tenant.clone()
+        } else if !conn.account_id.is_empty() {
+            conn.account_id.clone()
+        } else if !conn.account.is_empty() {
+            conn.account.clone()
+        } else {
+            conn.account_tag.clone()
+        }
+    }
+
+    pub fn tenants(&self) -> Vec<String> {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out: Vec<String> = g
+            .values()
+            .flatten()
+            .map(Self::tenant_id_of)
+            .filter(|t| !t.is_empty())
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    pub fn list_tenants(&self) -> Vec<TenantInfo> {
+        self.tenants()
+            .into_iter()
+            .map(|t| {
+                let usage = self.tenant_usage(&t);
+                TenantInfo {
+                    tenant_id: t.clone(),
+                    tenant: t.clone(),
+                    id: t.clone(),
+                    name: t.clone(),
+                    connection_count: usage.connections,
+                    connections: usage.connections,
+                    tunnel_count: usage.tunnels,
+                    tunnels: usage.tunnels,
+                    usage: usage.clone(),
+                }
+            })
+            .collect()
+    }
+
+    pub fn tenant_usage(&self, tenant: &str) -> TenantUsage {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut connections = 0usize;
+        let mut tunnels = std::collections::HashSet::new();
+        for (tunnel_key, conns) in g.iter() {
+            for c in conns {
+                if Self::tenant_id_of(c) == tenant {
+                    connections += 1;
+                    tunnels.insert(tunnel_key.clone());
+                }
+            }
+        }
+        TenantUsage {
+            tenant_id: tenant.to_string(),
+            tenant: tenant.to_string(),
+            id: tenant.to_string(),
+            name: tenant.to_string(),
+            connections,
+            connection_count: connections,
+            tunnels: tunnels.len(),
+            tunnel_count: tunnels.len(),
+            requests: 0,
+        }
+    }
+
+    pub fn usage(&self) -> Vec<TenantUsage> {
+        self.tenants()
+            .into_iter()
+            .map(|t| self.tenant_usage(&t))
+            .collect()
+    }
+
+    pub fn usage_by_tenant(&self) -> Vec<TenantUsage> {
+        self.usage()
+    }
+
+    pub fn tenant_connection_count(&self, tenant: &str) -> usize {
+        self.tenant_usage(tenant).connections
     }
 }
 
@@ -168,6 +287,14 @@ async fn serve_admin_inner(
         .route("/admin/registry", get(registry_status))
         .route("/registry", get(registry_status))
         .route("/status", get(registry_status))
+        .route("/admin/tenants", get(list_tenants_admin))
+        .route("/tenants", get(list_tenants_admin))
+        .route("/api/tenants", get(list_tenants_admin))
+        .route("/api/v1/tenants", get(list_tenants_admin))
+        .route("/admin/usage", get(list_usage_admin))
+        .route("/usage", get(list_usage_admin))
+        .route("/api/usage", get(list_usage_admin))
+        .route("/api/v1/usage", get(list_usage_admin))
         .route("/admin/ws", get(admin_ws))
         .route("/ws", get(admin_ws))
         .layer(Extension(state.clone()));
@@ -328,6 +455,38 @@ async fn list_connections(
         .flat_map(|t| t.connections)
         .collect();
     Json(conns).into_response()
+}
+
+async fn list_tenants_admin(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
+) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    if !admin_authorized(&state, &headers, &q) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(state.registry.list_tenants()).into_response()
+}
+
+async fn list_usage_admin(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
+) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    if !admin_authorized(&state, &headers, &q) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(state.registry.usage()).into_response()
 }
 
 async fn registry_status(
