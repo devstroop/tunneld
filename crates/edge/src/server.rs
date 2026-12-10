@@ -304,6 +304,27 @@ pub async fn run_edge(config: EdgeConfig, state: Arc<EdgeState>) -> anyhow::Resu
     Ok(())
 }
 
+/// Run the http-proxy edge with an in-process Kubernetes ingress controller
+/// sharing the same `EdgeState`, so reconciled hostname mappings affect routing.
+pub async fn run_edge_with_k8s(
+    config: EdgeConfig,
+    state: Arc<EdgeState>,
+    k8s_config: K8sConfig,
+) -> anyhow::Result<()> {
+    let controller = K8sController::new(k8s_config, state.clone());
+    let ctrl_state = state.clone();
+    let ctrl_handle = tokio::spawn(async move {
+        if let Err(e) = controller.run().await {
+            tracing::warn!(%e, "k8s ingress controller stopped");
+        }
+        let _ = ctrl_state;
+    });
+    let res = run_edge(config, state).await;
+    ctrl_handle.abort();
+    let _ = ctrl_handle.await;
+    res
+}
+
 async fn run_quic_listener(listen: SocketAddr, state: Arc<EdgeState>) -> anyhow::Result<()> {
     #[cfg(not(feature = "dev-tls"))]
     {
