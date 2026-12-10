@@ -15,14 +15,17 @@ pub async fn run_dns_proxy(listen: SocketAddr, resolver: SocketAddr) -> anyhow::
     // Reuse a single receive buffer across iterations to avoid per-query
     // allocations under load.
     let mut buf = vec![0u8; 65535];
+    let mut backoff = Duration::from_millis(10);
     loop {
         let (n, src) = match sock.recv_from(&mut buf).await {
-            Ok(r) => r,
+            Ok(r) => {
+                backoff = Duration::from_millis(10);
+                r
+            }
             Err(e) => {
-                tracing::debug!(%e, "dns listen recv failed; continuing");
-                // Avoid a tight busy-loop if the socket is persistently
-                // broken; the buffer is untouched on error.
-                tokio::time::sleep(Duration::from_millis(10)).await;
+                tracing::warn!(%e, "dns listen recv failed; backing off");
+                tokio::time::sleep(backoff).await;
+                backoff = (backoff * 2).min(Duration::from_secs(1));
                 continue;
             }
         };
