@@ -139,6 +139,32 @@ impl Default for OriginConfig {
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
+pub struct TenantQuota {
+    #[serde(default, alias = "max_connections", alias = "max-connections")]
+    pub max_connections: Option<usize>,
+    #[serde(default, alias = "max_tunnels", alias = "max-tunnels")]
+    pub max_tunnels: Option<usize>,
+    #[serde(default, alias = "requests_per_minute", alias = "requests-per-minute", alias = "rpm")]
+    pub requests_per_minute: Option<u64>,
+    #[serde(default, alias = "max_bandwidth", alias = "max-bandwidth")]
+    pub max_bandwidth: Option<u64>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct TenantConfig {
+    #[serde(default, alias = "id", alias = "tenant", alias = "account", alias = "account_tag")]
+    pub tenant_id: String,
+    #[serde(default, alias = "name")]
+    pub name: Option<String>,
+    #[serde(default, alias = "max_connections", alias = "max-connections")]
+    pub max_connections: Option<usize>,
+    #[serde(default)]
+    pub quota: Option<TenantQuota>,
+    #[serde(default)]
+    pub quotas: Option<TenantQuota>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
 pub struct EdgeConfig {
     #[serde(default)]
     pub listen: String,
@@ -150,6 +176,19 @@ pub struct EdgeConfig {
     pub service_token_hash: Option<String>,
     #[serde(default, alias = "max_connections", alias = "max-connections")]
     pub max_connections: Option<usize>,
+    // Multi-tenant / per-tenant limits and quotas.
+    #[serde(default, alias = "max_connections_per_tenant", alias = "max-connections-per-tenant", alias = "per_tenant_max_connections", alias = "tenant_max_connections", alias = "max_tenant_connections")]
+    pub max_connections_per_tenant: Option<usize>,
+    #[serde(default, alias = "default_tenant_max_connections", alias = "default-tenant-max-connections", alias = "default_tenant_connections")]
+    pub default_tenant_max_connections: Option<usize>,
+    #[serde(default, alias = "default_tenant_quota", alias = "default-tenant-quota")]
+    pub default_tenant_quota: Option<TenantQuota>,
+    #[serde(default, alias = "tenant_quotas", alias = "tenant-quotas", alias = "quotas")]
+    pub tenant_quotas: Option<std::collections::HashMap<String, TenantQuota>>,
+    #[serde(default, alias = "tenants", alias = "tenant_configs", alias = "tenant-configs")]
+    pub tenants: Option<Vec<TenantConfig>>,
+    #[serde(default, alias = "tenant_limits", alias = "tenant-limits")]
+    pub tenant_limits: Option<std::collections::HashMap<String, usize>>,
     #[serde(default, alias = "access_token", alias = "access-token")]
     pub access_token: Option<String>,
     #[serde(default, alias = "access_token_hash", alias = "access-token-hash")]
