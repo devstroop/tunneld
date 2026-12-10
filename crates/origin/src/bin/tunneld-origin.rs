@@ -506,3 +506,26 @@ fn is_fallback_scheme(s: &str) -> bool {
         || s.starts_with("http2://")
         || s.starts_with("h2://")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scheme_parsing_http2() {
+        for scheme in ["http2://", "h2://"] {
+            let url = format!("{}127.0.0.1:4433", scheme);
+            let (prefer_quic, addr, server_name) = parse_target(&url).unwrap();
+            assert!(!prefer_quic);
+            assert_eq!(addr, "127.0.0.1:4433".parse().unwrap());
+            assert!(!server_name.is_empty());
+        }
+    }
+
+    #[test]
+    fn scheme_fallback_includes_http2() {
+        assert!(is_fallback_scheme("http2://127.0.0.1:4433"));
+        assert!(is_fallback_scheme("h2://127.0.0.1:4433"));
+        assert!(!is_fallback_scheme("quic://127.0.0.1:4433"));
+    }
+}
