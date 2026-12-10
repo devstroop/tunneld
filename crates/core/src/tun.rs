@@ -1,4 +1,4 @@
-//! TUN device helpers (Linux). Gated by runtime privilege checks.
+//! TUN device helpers. Linux (TUN), macOS (utun) and Windows (Wintun, optional).
 
 use std::net::IpAddr;
 
@@ -24,7 +24,7 @@ impl std::fmt::Display for PrivilegeError {
 
 impl std::error::Error for PrivilegeError {}
 
-/// Check whether the process appears to have CAP_NET_ADMIN (TUN).
+/// Check whether the process appears to have TUN privileges.
 pub fn check_privileges() -> Result<(), PrivilegeError> {
     check_tun_privileges()
 }
@@ -33,7 +33,6 @@ pub fn check_privileges() -> Result<(), PrivilegeError> {
 pub fn check_tun_privileges() -> Result<(), PrivilegeError> {
     #[cfg(target_os = "linux")]
     {
-        // Root always has it; otherwise inspect /proc/self/status CapEff.
         if unsafe { libc::geteuid() } == 0 {
             return Ok(());
         }
@@ -134,7 +133,6 @@ mod linux {
                 .write(true)
                 .open("/dev/net/tun")?;
 
-            // Ensure the descriptor is non-blocking for use with AsyncFd.
             unsafe {
                 let flags = libc::fcntl(file.as_raw_fd(), libc::F_GETFL);
                 if flags < 0 {
@@ -151,8 +149,6 @@ mod linux {
                 }
             }
 
-            // Prepare ifreq in a scoped block so non-Send libc::ifreq is dropped
-            // before any await point, keeping this future Send.
             let name = {
                 let mut ifr: libc::ifreq = unsafe { std::mem::zeroed() };
                 let name_bytes = cfg.name.as_bytes();
@@ -185,10 +181,8 @@ mod linux {
                 }
             };
 
-            // Configure address via iproute2 if available.
             let addr_str = cfg.address.to_string();
             let cidr = format!("{}/{}", addr_str, cfg.prefix_len);
-            // Critical configuration: fail if address assignment or link-up fails.
             let addr_args = ["addr", "add", &cidr, "dev", &name];
             let status = tokio::process::Command::new("ip")
                 .args(addr_args)
@@ -215,7 +209,6 @@ mod linux {
                 ));
             }
 
-            // Non-critical: warn but continue if MTU cannot be set.
             let mtu_str = cfg.mtu.to_string();
             let mtu_args = ["link", "set", "dev", &name, "mtu", &mtu_str];
             match tokio::process::Command::new("ip")
