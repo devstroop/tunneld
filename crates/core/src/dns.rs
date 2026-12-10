@@ -17,13 +17,20 @@ pub async fn run_dns_proxy(listen: SocketAddr, resolver: SocketAddr) -> anyhow::
     let mut buf = vec![0u8; 65535];
     loop {
         let (n, src) = match sock.recv_from(&mut buf).await {
-        Ok(r) => r,
-        Err(e) => {
-            tracing::debug!(%e, "dns listen recv failed; continuing");
-            continue;
-        }
-    };
+            Ok(r) => r,
+            Err(e) => {
+                tracing::debug!(%e, "dns listen recv failed; continuing");
+                // Avoid a tight busy-loop if the socket is persistently
+                // broken; the buffer is untouched on error.
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                continue;
+            }
+        };
+        // Copy the received bytes out before reusing `buf` for the next
+        // receive. `buf` must not be referenced after this point: it is
+        // reused by the outer loop and would alias in-flight queries.
         let query = buf[..n].to_vec();
+        debug_assert_eq!(query.len(), n);
         let client_sock = sock.clone();
         let permit = match sem.clone().try_acquire_owned() {
             Ok(p) => p,
@@ -64,15 +71,16 @@ pub async fn run_dns_proxy(listen: SocketAddr, resolver: SocketAddr) -> anyhow::
                         tracing::debug!("dns upstream response timed out");
                         break;
                     }
-                    match tokio::time::timeout(remaining, upstream_sock.recv_from(&mut ubuf)).await {
+                    match tokio::time::timeout(remaining, upstream_sock.recv_from(&mut ubuf)).await
+                    {
                         Ok(Ok((m, _))) => {
                             // A response matches only if it carries at least the
                             // 2-byte transaction id and that id equals query_id.
                             // Any other datagram (including short/malformed
                             // ones) counts toward the ignored cap so it cannot
                             // be streamed to exhaust the deadline.
-                            let matches = m >= 2
-                                && u16::from_be_bytes([ubuf[0], ubuf[1]]) == query_id;
+                            let matches =
+                                m >= 2 && u16::from_be_bytes([ubuf[0], ubuf[1]]) == query_id;
                             if matches {
                                 let _ = client_sock.send_to(&ubuf[..m], src).await;
                                 break;
