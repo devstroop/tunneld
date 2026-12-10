@@ -55,6 +55,8 @@ async fn http_get_end_to_end() {
     let edge_cfg = EdgeConfig {
         quic_listen: quic_addr,
         eyeball_listen: eyeball_addr,
+        access_token: None,
+        access_token_hash: None,
     };
     tokio::spawn(run_edge(edge_cfg, state.clone()));
 
@@ -64,7 +66,12 @@ async fn http_get_end_to_end() {
             hostname: "*".into(),
             path: "*".into(),
             service_url: format!("http://{}", local_addr),
+            methods: Vec::new(),
+            weight: 1,
+            health_check_path: None,
+            healthy: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
         }],
+        ..Default::default()
     };
     let shared: SharedIngress = Arc::new(ArcSwap::from_pointee(ingress_table));
     tokio::spawn(run_origin(quic_addr, tunnel_id, shared, "dev".into()));

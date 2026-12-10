@@ -77,6 +77,29 @@ async fn handle_request(
         return Ok(error_response(StatusCode::BAD_REQUEST));
     }
 
+    // Zero Trust access token enforcement.
+    // Fail closed: a poisoned mutex is treated as "enforcement active but no
+    // usable hash", denying all traffic rather than silently bypassing.
+    let expected_access = match state.access_token_hash_str.lock() {
+        Ok(g) => g.clone(),
+        Err(_) => {
+            return Ok(error_response(StatusCode::UNAUTHORIZED));
+        }
+    };
+    if let Some(expected) = expected_access {
+        let provided = req
+            .headers()
+            .get(hyper::header::AUTHORIZATION)
+            .and_then(|h| h.to_str().ok())
+            .and_then(|s| s.strip_prefix("Bearer "));
+        let ok = provided
+            .map(|t| tunneld_core::auth::verify_secret_auto(t.as_bytes(), &expected))
+            .unwrap_or(false);
+        if !ok {
+            return Ok(error_response(StatusCode::UNAUTHORIZED));
+        }
+    }
+
     let (parts, body) = req.into_parts();
     let collected =
         match tokio::time::timeout(std::time::Duration::from_secs(30), body.collect()).await {

@@ -1,4 +1,5 @@
 use arc_swap::ArcSwap;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
@@ -6,23 +7,105 @@ pub struct IngressRule {
     pub hostname: String,    // exact, wildcard "*" or "*.example.com"
     pub path: String,        // path prefix or "*" catch-all
     pub service_url: String, // e.g. http://127.0.0.1:8080
+    /// Allowed HTTP methods. Empty or contains "*" means all methods.
+    pub methods: Vec<String>,
+    /// Relative weight for load balancing among equally-specific rules.
+    /// A value of 0 is treated as 1.
+    pub weight: u32,
+    /// Optional HTTP path used for active health checks.
+    pub health_check_path: Option<String>,
+    /// Shared health flag updated by the background health checker.
+    pub healthy: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Default for IngressRule {
+    fn default() -> Self {
+        Self {
+            hostname: String::new(),
+            path: String::new(),
+            service_url: String::new(),
+            methods: Vec::new(),
+            weight: 1,
+            health_check_path: None,
+            healthy: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        }
+    }
+}
+
+impl IngressRule {
+    pub fn new(hostname: &str, path: &str, service_url: &str) -> Self {
+        Self {
+            hostname: hostname.into(),
+            path: path.into(),
+            service_url: service_url.into(),
+            methods: Vec::new(),
+            weight: 1,
+            health_check_path: None,
+            healthy: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        }
+    }
+
+    pub fn method_allowed(&self, method: &str) -> bool {
+        if self.methods.is_empty() {
+            return true;
+        }
+        self.methods
+            .iter()
+            .any(|m| m == "*" || m.eq_ignore_ascii_case(method))
+    }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct IngressTable {
     pub rules: Vec<IngressRule>,
+    /// Per-table counter driving weighted load balancing among equally-specific
+    /// rules. Scoped to this table (rather than a process-global) so that
+    /// selection is reproducible and isolated from unrelated traffic.
+    ///
+    /// A single counter is shared across all host/path specificity tiers, so
+    /// load-balancing rotation is coupled across unrelated selections under
+    /// mixed traffic. Use a per-tier counter if precise per-tier balancing
+    /// matters.
+    ///
+    /// This is an `Arc<AtomicU64>`, so cloning an `IngressTable` shares the
+    /// same counter (clones coordinate their load balancing). Use
+    /// `IngressTable::new`/`Default` to obtain an independent counter.
+    pub counter: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
+
+// Counter is now scoped to each IngressTable (see `IngressTable::counter`).
 
 impl IngressTable {
     pub fn match_rule(&self, host: &str, path: &str) -> Option<IngressRule> {
+        self.match_rule_with_method(host, path, None)
+    }
+
+    /// Match a rule, optionally filtering by HTTP method.
+    ///
+    /// Among rules with equal host/path specificity, selection is weighted by
+    /// each rule's `weight` (a value of 0 is treated as 1) and rotates across
+    /// calls using this table's own counter, so equally-specific rules are
+    /// load-balanced rather than always resolving to the first declared rule.
+    pub fn match_rule_with_method(
+        &self,
+        host: &str,
+        path: &str,
+        method: Option<&str>,
+    ) -> Option<IngressRule> {
         let host = tunneld_core::strip_port(host).to_ascii_lowercase();
-        let mut best: Option<(usize, usize, IngressRule)> = None; // (host specificity, path len, rule)
+        // Collect all matching rules.
+        let mut candidates: Vec<(usize, usize, IngressRule)> = Vec::new(); // (host_spec, path_len, rule)
         for r in &self.rules {
             if !host_matches(&r.hostname, &host) {
                 continue;
             }
             if !path_matches(&r.path, path) {
                 continue;
+            }
+            if let Some(m) = method {
+                if !r.method_allowed(m) {
+                    continue;
+                }
             }
             let host_spec = if r.hostname == "*" {
                 0
@@ -36,22 +119,346 @@ impl IngressTable {
             } else {
                 r.path.len()
             };
-            let candidate = (host_spec, path_len, r.clone());
-            match &best {
-                Some((hs, pl, _)) => {
-                    // First declared rule wins on exact ties (host_spec, path_len).
-                    if host_spec > *hs || (host_spec == *hs && path_len > *pl) {
-                        best = Some(candidate);
-                    }
-                }
-                None => best = Some(candidate),
+            candidates.push((host_spec, path_len, r.clone()));
+        }
+        if candidates.is_empty() {
+            return None;
+        }
+        // Recompute the best specificity tier from healthy candidates first, so
+        // a fully-unhealthy higher-specificity tier can be abandoned in favor of
+        // a healthy lower-specificity backend; fall back to all candidates when
+        // no healthy backend exists.
+        let healthy_candidates: Vec<_> = candidates
+            .iter()
+            .filter(|(_, _, r)| r.healthy.load(std::sync::atomic::Ordering::Acquire))
+            .cloned()
+            .collect();
+        let pool = if healthy_candidates.is_empty() {
+            &candidates
+        } else {
+            &healthy_candidates
+        };
+        let best_key = pool.iter().map(|(hs, pl, _)| (*hs, *pl)).max().unwrap();
+        let tier: Vec<IngressRule> = pool
+            .iter()
+            .filter(|(hs, pl, _)| (*hs, *pl) == best_key)
+            .map(|(_, _, r)| r.clone())
+            .collect();
+        // Prefer healthy backends within the chosen tier; fall back to all
+        // (including unhealthy) if none in the tier are healthy.
+        let healthy: Vec<IngressRule> = tier
+            .iter()
+            .filter(|r| r.healthy.load(std::sync::atomic::Ordering::Acquire))
+            .cloned()
+            .collect();
+        let tier = if healthy.is_empty() { tier } else { healthy };
+        if tier.is_empty() {
+            return None;
+        }
+        if tier.len() == 1 {
+            return tier.into_iter().next();
+        }
+        // Weighted selection among the tied tier.
+        let total: u64 = tier.iter().map(|r| r.weight.max(1) as u64).sum();
+        let idx = self.counter.fetch_add(1, Ordering::Relaxed) % total;
+        let mut acc = 0u64;
+        for r in &tier {
+            acc += r.weight.max(1) as u64;
+            if idx < acc {
+                return Some(r.clone());
             }
         }
-        best.map(|x| x.2)
+        // Defensive fallback: should be unreachable for non-empty tiers. Log
+        // rather than assert/panic, then degrade gracefully to the last entry.
+        tracing::warn!("weighted selection did not resolve within the tier; using last entry");
+        tier.last().cloned()
     }
 }
 
+/// Shared, atomically-swappable ingress table.
+///
+/// Replacing the table (e.g. on config reload) installs a fresh table; unless
+/// the new table reuses a counter via `IngressTable::with_counter`, accumulated
+/// load-balancing state resets with the old table. Prefer
+/// `replace_ingress_table` when swapping tables so the previous counter is
+/// carried over automatically.
 pub type SharedIngress = Arc<ArcSwap<IngressTable>>;
+
+/// Replace the table stored in `shared` while preserving the previous table's
+/// load-balancing counter.
+///
+/// Config reloads that build a new `IngressTable` (for example via
+/// `IngressTable::new` or `From`) would otherwise reset accumulated
+/// load-balancing state. This helper carries the previous counter over so
+/// balancing continuity is preserved. Use `shared.store(...)` directly only when
+/// a fresh counter is explicitly desired.
+pub fn replace_ingress_table(shared: &SharedIngress, mut new_table: IngressTable) {
+    let previous = shared.load();
+    new_table.counter = previous.counter.clone();
+    // Carry over health state for matching backends so a reload does not
+    // reset a known-bad backend to healthy. Matching is by service_url and
+    // health_check_path.
+    for new_rule in &mut new_table.rules {
+        if let Some(prev) = previous.rules.iter().find(|p| {
+            // Carry health state over for the same backend endpoint. Require the
+            // routing host, path, and methods to match as well, so distinct
+            // rules that merely share a service URL do not inherit each other's
+            // health.
+            p.hostname == new_rule.hostname
+                && p.path == new_rule.path
+                && p.service_url == new_rule.service_url
+                && p.methods == new_rule.methods
+                && p.health_check_path == new_rule.health_check_path
+        }) {
+            new_rule.healthy = prev.healthy.clone();
+        }
+    }
+    shared.store(Arc::new(new_table));
+}
+
+pub async fn run_health_checks(shared: SharedIngress) {
+    use std::collections::{HashMap, HashSet};
+    use std::time::Duration;
+
+    // Hysteresis thresholds: a backend must fail/succeed this many times in a
+    // row before its health flag flips, so a single transient probe result can
+    // no longer flap the state.
+    const FAILURE_THRESHOLD: u32 = 2;
+    const SUCCESS_THRESHOLD: u32 = 2;
+
+    // Per-backend consecutive-outcome counters, keyed by the health flag's Arc
+    // pointer. Streaks are cleared whenever the set of flags changes (see
+    // below), so a reused allocation cannot inherit stale state.
+    let mut streaks: HashMap<usize, (u32, u32)> = HashMap::new();
+    // Identity (routing metadata) last observed for each health flag, used to
+    // reset streaks when a reused Arc now backs a different rule.
+    let mut arc_identities: HashMap<usize, String> = HashMap::new();
+    // Track the set of health flags seen last cycle; if it changes (backend
+    // replacement/reload), drop all streaks so a reused URL cannot inherit
+    // stale consecutive counts from a previous backend.
+    let mut previous_arcs: HashSet<usize> = HashSet::new();
+
+    loop {
+        let table = shared.load();
+
+        // Collect the probe targets up front so we can probe them concurrently
+        // instead of serially.
+        let targets: Vec<(Arc<std::sync::atomic::AtomicBool>, String, String)> = table
+            .rules
+            .iter()
+            .filter_map(|rule| {
+                rule.health_check_path.as_ref().and_then(|path| {
+                    let normalized = if path.starts_with('/') {
+                        path.clone()
+                    } else {
+                        format!("/{}", path)
+                    };
+                    let url = format!("{}{}", rule.service_url.trim_end_matches('/'), normalized);
+                    if url.parse::<hyper::Uri>().is_err() {
+                        tracing::warn!(%url, "invalid health-check URL; skipping probe");
+                        return None;
+                    }
+                    let identity = format!(
+                        "{}\x00{}\x00{}\x00{}\x00{}\x00{:?}",
+                        rule.hostname,
+                        rule.path,
+                        rule.service_url,
+                        rule.methods.join(","),
+                        rule.weight,
+                        rule.health_check_path
+                    );
+                    Some((rule.healthy.clone(), url, identity))
+                })
+            })
+            .collect();
+
+        let current_arcs: HashSet<usize> = targets
+            .iter()
+            .map(|(healthy, _, _)| Arc::as_ptr(healthy) as usize)
+            .collect();
+        if current_arcs != previous_arcs {
+            streaks.clear();
+            arc_identities.clear();
+            previous_arcs = current_arcs;
+        }
+        // Reset streaks for any reused Arc whose rule identity changed.
+        for (healthy, _, identity) in &targets {
+            let key = Arc::as_ptr(healthy) as usize;
+            if let Some(prev) = arc_identities.get(&key) {
+                if prev != identity {
+                    streaks.remove(&key);
+                }
+            }
+            arc_identities.insert(key, identity.clone());
+        }
+
+        let futures = targets.iter().map(|(healthy, url, _)| {
+            let healthy = healthy.clone();
+            let url = url.clone();
+            async move {
+                let result = http_probe(&url).await;
+                (healthy, url, result)
+            }
+        });
+        let results = futures::future::join_all(futures).await;
+
+        // Re-load the active table before applying results so that a reload
+        // which swapped the table mid-cycle does not cause us to update
+        // orphaned flags that the proxy no longer reads.
+        let active_table = shared.load();
+        let active_arcs: HashSet<usize> = active_table
+            .rules
+            .iter()
+            .map(|r| Arc::as_ptr(&r.healthy) as usize)
+            .collect();
+
+        for (healthy, _url, ok) in results {
+            let key = Arc::as_ptr(&healthy) as usize;
+            // Skip results for backends that are no longer in the active table.
+            if !active_arcs.contains(&key) {
+                continue;
+            }
+            let entry = streaks.entry(key).or_insert((0, 0));
+            if ok {
+                entry.0 = entry.0.saturating_add(1);
+                entry.1 = 0;
+                if entry.0 >= SUCCESS_THRESHOLD {
+                    healthy.store(true, Ordering::Release);
+                }
+            } else {
+                entry.1 = entry.1.saturating_add(1);
+                entry.0 = 0;
+                if entry.1 >= FAILURE_THRESHOLD {
+                    healthy.store(false, Ordering::Release);
+                }
+            }
+        }
+
+        // Drop counters/identities for backends that are no longer present in
+        // the active table to avoid unbounded growth across config reloads.
+        streaks.retain(|key, _| active_arcs.contains(key));
+        arc_identities.retain(|key, _| active_arcs.contains(key));
+
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
+static HEALTH_HTTP_CLIENT: std::sync::OnceLock<
+    std::sync::Arc<
+        hyper_util::client::legacy::Client<
+            hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
+            http_body_util::Full<bytes::Bytes>,
+        >,
+    >,
+> = std::sync::OnceLock::new();
+
+fn health_http_client() -> std::sync::Arc<
+    hyper_util::client::legacy::Client<
+        hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
+        http_body_util::Full<bytes::Bytes>,
+    >,
+> {
+    HEALTH_HTTP_CLIENT
+        .get_or_init(|| {
+            // Combine native system roots with the Mozilla webpki set so that
+            // backends using either public or private/internal CAs can be
+            // probed successfully.
+            let mut roots = rustls::RootCertStore::empty();
+            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            let native = rustls_native_certs::load_native_certs();
+            for cert in native.certs {
+                let _ = roots.add(cert);
+            }
+            let tls_config = rustls::ClientConfig::builder()
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            let https = hyper_rustls::HttpsConnectorBuilder::new()
+                .with_tls_config(tls_config)
+                .https_or_http()
+                .enable_http1()
+                .build();
+            std::sync::Arc::new(
+                hyper_util::client::legacy::Client::builder(hyper_util::rt::TokioExecutor::new())
+                    .build(https),
+            )
+        })
+        .clone()
+}
+
+async fn http_probe(url: &str) -> bool {
+    use std::time::Duration;
+    let uri: hyper::Uri = match url.parse() {
+        Ok(u) => u,
+        Err(_) => return false,
+    };
+    let client = health_http_client();
+    let req = match hyper::Request::builder()
+        .uri(uri)
+        .body(http_body_util::Full::new(bytes::Bytes::new()))
+    {
+        Ok(r) => r,
+        Err(_) => return false,
+    };
+    // Wrap the entire request + body collection in the timeout so a backend
+    // that sends headers promptly but stalls the body cannot hang the probe.
+    let res = tokio::time::timeout(Duration::from_secs(2), async {
+        let resp = client.request(req).await?;
+        let ok = resp.status().is_success();
+        // Drain the body (bounded) so a misbehaving backend cannot exhaust
+        // memory or hold the probe open.
+        use http_body_util::BodyExt;
+        let mut body = resp.into_body();
+        let mut total = 0usize;
+        const MAX_BODY: usize = 64 * 1024;
+        while total < MAX_BODY {
+            match body.frame().await {
+                Some(Ok(frame)) => {
+                    if let Some(data) = frame.data_ref() {
+                        if total + data.len() > MAX_BODY {
+                            break;
+                        }
+                        total += data.len();
+                    }
+                }
+                _ => break,
+            }
+        }
+        Ok::<bool, hyper_util::client::legacy::Error>(ok)
+    })
+    .await;
+    match res {
+        Ok(Ok(ok)) => ok,
+        _ => false,
+    }
+}
+
+impl IngressTable {
+    /// Construct a table from a list of rules with a fresh load-balancing counter.
+    pub fn new(rules: Vec<IngressRule>) -> Self {
+        Self::with_counter(
+            rules,
+            std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        )
+    }
+
+    /// Construct a table from a list of rules, reusing an existing counter.
+    ///
+    /// Reusing a counter preserves load-balancing continuity across table
+    /// replacements (for example, config reloads); `IngressTable::new` mints a
+    /// fresh counter instead.
+    pub fn with_counter(
+        rules: Vec<IngressRule>,
+        counter: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    ) -> Self {
+        Self { rules, counter }
+    }
+}
+
+impl From<Vec<IngressRule>> for IngressTable {
+    fn from(rules: Vec<IngressRule>) -> Self {
+        Self::new(rules)
+    }
+}
 
 fn host_matches(pattern: &str, host: &str) -> bool {
     if pattern.eq_ignore_ascii_case("*") {
@@ -59,13 +466,8 @@ fn host_matches(pattern: &str, host: &str) -> bool {
     }
     let pattern_lc = pattern.to_ascii_lowercase();
     if let Some(suffix) = pattern_lc.strip_prefix("*.") {
-        // Hostnames are case-insensitive; compare both branches case-insensitively.
-        // Standard wildcard semantics: *.example.com matches a leading label only,
-        // not the apex domain example.com.
         let suffix = suffix.to_ascii_lowercase();
         let host = host.to_ascii_lowercase();
-        // Standard wildcard semantics: exactly one leading label, not the apex
-        // and not a multi-label prefix.
         let prefix = match host.strip_suffix(&format!(".{}", suffix)) {
             Some(p) => p,
             None => return false,
@@ -80,13 +482,11 @@ fn path_matches(pattern: &str, path: &str) -> bool {
         return true;
     }
     if pattern.is_empty() {
-        // An empty pattern is not a catch-all; treat it as an exact "/" match.
         return path == "/" || path.is_empty();
     }
     if let Some(prefix) = pattern.strip_suffix('*') {
         return path.starts_with(prefix);
     }
-    // prefix match with a path boundary so `/api` does not match `/apiv2`.
     if path == pattern {
         return true;
     }
@@ -101,14 +501,15 @@ fn path_matches(pattern: &str, path: &str) -> bool {
 mod tests {
     use super::*;
 
+    fn rule(h: &str, p: &str, url: &str) -> IngressRule {
+        IngressRule::new(h, p, url)
+    }
+
     #[test]
     fn wildcard_host_matching_is_case_insensitive() {
         let table = IngressTable {
-            rules: vec![IngressRule {
-                hostname: "*.Example.com".into(),
-                path: "*".into(),
-                service_url: "http://127.0.0.1:1".into(),
-            }],
+            rules: vec![rule("*.Example.com", "*", "http://127.0.0.1:1")],
+            ..Default::default()
         };
         assert!(table.match_rule("foo.example.com", "/").is_some());
         assert!(table.match_rule("FOO.EXAMPLE.COM", "/").is_some());
@@ -120,12 +521,43 @@ mod tests {
     #[test]
     fn exact_host_matching_is_case_insensitive() {
         let table = IngressTable {
-            rules: vec![IngressRule {
-                hostname: "Example.com".into(),
-                path: "*".into(),
-                service_url: "http://127.0.0.1:1".into(),
-            }],
+            rules: vec![rule("Example.com", "*", "http://127.0.0.1:1")],
+            ..Default::default()
         };
         assert!(table.match_rule("example.com", "/").is_some());
+    }
+
+    #[test]
+    fn method_filtering() {
+        let mut r = rule("example.com", "*", "http://127.0.0.1:1");
+        r.methods = vec!["GET".into()];
+        let table = IngressTable {
+            rules: vec![r],
+            ..Default::default()
+        };
+        assert!(table
+            .match_rule_with_method("example.com", "/", Some("GET"))
+            .is_some());
+        assert!(table
+            .match_rule_with_method("example.com", "/", Some("POST"))
+            .is_none());
+        // no method specified => allowed
+        assert!(table.match_rule("example.com", "/").is_some());
+    }
+
+    #[test]
+    fn weighted_selection_stays_in_tier() {
+        let mut a = rule("example.com", "/", "http://a");
+        a.weight = 1;
+        let mut b = rule("example.com", "/", "http://b");
+        b.weight = 1;
+        let table = IngressTable {
+            rules: vec![a, b],
+            ..Default::default()
+        };
+        for _ in 0..10 {
+            let r = table.match_rule("example.com", "/").unwrap();
+            assert!(r.service_url == "http://a" || r.service_url == "http://b");
+        }
     }
 }

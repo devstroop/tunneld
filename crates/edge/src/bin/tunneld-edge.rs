@@ -30,6 +30,10 @@ struct Args {
     service_token: Option<String>,
     #[arg(long)]
     service_token_hash: Option<String>,
+    #[arg(long)]
+    access_token: Option<String>,
+    #[arg(long)]
+    access_token_hash: Option<String>,
     /// Allow running without a configured service token (development only).
     #[arg(long, alias = "dev", alias = "dev_mode", alias = "dev-mode")]
     dev_mode: bool,
@@ -127,7 +131,7 @@ async fn main() -> anyhow::Result<()> {
         .or_else(tunneld_core::tracing_init::sample_rate_from_env);
     tunneld_core::tracing_init::init_with_options(json_logs, sample_rate, None);
 
-    let cfg: Option<EdgeConfig> = match &args.config {
+    let mut cfg: Option<EdgeConfig> = match &args.config {
         Some(p) => Some(tunneld_core::config::load_toml(std::path::Path::new(p))?),
         None => None,
     };
@@ -168,6 +172,41 @@ async fn main() -> anyhow::Result<()> {
             "no service token configured; refusing to start without authentication. \
              Pass --service-token/--service-token-hash or run with --dev-mode for development."
         );
+    }
+
+    // Resolve Zero Trust access token (if any) using the same precedence as the
+    // service token: explicit token (hashed) over a provided hash, CLI over
+    // config. (Resolved for consistency; the http-proxy edge reads its own
+    // config/env independently to avoid mutating process-global state.)
+    let access_expected = if let Some(h) = &args.access_token_hash {
+        Some(h.clone())
+    } else if let Some(t) = &args.access_token {
+        Some(tunneld_core::auth::hash_secret_argon2(t.as_bytes())?)
+    } else if let Some(c) = &cfg {
+        if let Some(h) = &c.access_token_hash {
+            Some(h.clone())
+        } else if let Some(t) = &c.access_token {
+            Some(tunneld_core::auth::hash_secret_argon2(t.as_bytes())?)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    // Consume the resolved hash: when supplied via CLI, fold it into the
+    // in-memory config so the override is reflected in `cfg`.
+    // Propagate the resolved hash both into the in-memory config (when loaded)
+    // and into the environment, so an in-process http-proxy edge (run_edge)
+    // honors CLI/config overrides even when no config file is loaded.
+    if let Some(h) = &access_expected {
+        if let Some(c) = cfg.as_mut() {
+            c.access_token = None;
+            c.access_token_hash = Some(h.clone());
+        }
+        std::env::set_var("TUNNELD_ACCESS_TOKEN_HASH", h);
+    }
+    if access_expected.is_some() {
+        tracing::info!("Zero Trust access token configured");
     }
 
     // metrics

@@ -7,7 +7,9 @@ pub mod supervisor;
 
 pub use connection::OriginConnection;
 pub use error::*;
-pub use ingress::{IngressRule, IngressTable, SharedIngress};
+pub use ingress::{
+    replace_ingress_table, run_health_checks, IngressRule, IngressTable, SharedIngress,
+};
 pub use origin_agent::OriginAgent;
 pub use proxy::{handle_data_stream, run_origin};
 pub use supervisor::*;

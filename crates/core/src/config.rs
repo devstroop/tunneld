@@ -148,6 +148,10 @@ pub struct EdgeConfig {
     pub service_token: Option<String>,
     #[serde(default)]
     pub service_token_hash: Option<String>,
+    #[serde(default, alias = "access_token", alias = "access-token")]
+    pub access_token: Option<String>,
+    #[serde(default, alias = "access_token_hash", alias = "access-token-hash")]
+    pub access_token_hash: Option<String>,
     /// Runtime L3 activation is currently gated on `TUNNELD_L3_ENABLED=1`
     /// (see origin/client/edge `run` paths); this field is reserved for
     /// config-driven activation.
