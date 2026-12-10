@@ -14,6 +14,7 @@ pub use error::*;
 pub use registry::*;
 pub use server::*;
 pub use tcp_edge::spawn_edge;
+pub use tcp_edge::spawn_edge_with_config;
 pub use tcp_edge::EdgeHandle;
 
 pub fn crate_name() -> &'static str {

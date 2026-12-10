@@ -30,6 +30,8 @@ pub struct EdgeState {
     pub max_connections_per_tenant: Option<usize>,
     pub default_tenant_max_connections: Option<usize>,
     pub tenant_connection_limits: Arc<DashMap<String, usize>>,
+    /// Concurrent stream/request limiter for backpressure.
+    pub stream_limiter: Arc<tunneld_core::backpressure::StreamLimiter>,
 }
 
 static TCP_TENANT_REGISTRATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -48,6 +50,7 @@ impl EdgeState {
             max_connections_per_tenant: None,
             default_tenant_max_connections: None,
             tenant_connection_limits: Arc::new(DashMap::new()),
+            stream_limiter: Arc::new(tunneld_core::backpressure::StreamLimiter::new(4096)),
         }
     }
 
@@ -91,6 +94,8 @@ impl EdgeState {
                 }
             }
         }
+        let stream_limit = config.stream_limit();
+        state.stream_limiter = Arc::new(tunneld_core::backpressure::StreamLimiter::new(stream_limit));
         state
     }
 
@@ -297,11 +302,12 @@ pub struct EdgeHandle {
 }
 
 #[cfg(feature = "dev-tls")]
-pub async fn spawn_edge(
+pub async fn spawn_edge_with_config(
     tcp_proxy: bool,
     http_proxy: bool,
     socks_proxy: bool,
     tcp_target: Option<(String, u16)>,
+    config: &tunneld_core::config::EdgeConfig,
 ) -> anyhow::Result<EdgeHandle> {
     // QUIC origin listener
     let server_config = dev_server_config();
@@ -311,19 +317,11 @@ pub async fn spawn_edge(
     let endpoint = quinn::Endpoint::server(server_config, "127.0.0.1:0".parse()?)?;
     let origin_addr = endpoint.local_addr()?;
 
-    let state = Arc::new(EdgeState {
-        conns: Arc::new(DashMap::new()),
-        tcp_target,
-        expected_account_tag: Some("dev".into()),
-        expected_tunnel_secret: Some(vec![1, 2, 3]),
-        cordoned: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        draining_tunnels: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
-        connection_tenants: Arc::new(DashMap::new()),
-        tenant_connections: Arc::new(DashMap::new()),
-        max_connections_per_tenant: None,
-        default_tenant_max_connections: None,
-        tenant_connection_limits: Arc::new(DashMap::new()),
-    });
+    let mut state = EdgeState::from_config(config);
+    state.tcp_target = tcp_target;
+    state.expected_account_tag = Some("dev".into());
+    state.expected_tunnel_secret = Some(vec![1, 2, 3]);
+    let state = Arc::new(state);
 
     let shutdown = tokio_util::sync::CancellationToken::new();
 
@@ -437,12 +435,37 @@ pub async fn spawn_edge(
     })
 }
 
+#[cfg(feature = "dev-tls")]
+pub async fn spawn_edge(
+    tcp_proxy: bool,
+    http_proxy: bool,
+    socks_proxy: bool,
+    tcp_target: Option<(String, u16)>,
+) -> anyhow::Result<EdgeHandle> {
+    let config = tunneld_core::config::EdgeConfig::default();
+    spawn_edge_with_config(tcp_proxy, http_proxy, socks_proxy, tcp_target, &config).await
+}
+
 #[cfg(not(feature = "dev-tls"))]
 pub async fn spawn_edge(
     tcp_proxy: bool,
     http_proxy: bool,
     socks_proxy: bool,
     tcp_target: Option<(String, u16)>,
+) -> anyhow::Result<EdgeHandle> {
+    let _ = (tcp_proxy, http_proxy, socks_proxy, tcp_target);
+    Err(anyhow::anyhow!(
+        "dev-tls feature is required for spawn_edge without configured certificates"
+    ))
+}
+
+#[cfg(not(feature = "dev-tls"))]
+pub async fn spawn_edge_with_config(
+    tcp_proxy: bool,
+    http_proxy: bool,
+    socks_proxy: bool,
+    tcp_target: Option<(String, u16)>,
+    _config: &tunneld_core::config::EdgeConfig,
 ) -> anyhow::Result<EdgeHandle> {
     let _ = (tcp_proxy, http_proxy, socks_proxy, tcp_target);
     Err(anyhow::anyhow!(
