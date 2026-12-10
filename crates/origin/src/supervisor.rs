@@ -1,3 +1,4 @@
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -9,6 +10,7 @@ use tracing::info;
 use tunneld_core::config::{watch_config, OriginConfig, SharedConfig};
 
 use crate::connection::OriginConnection;
+use crate::ingress::SharedIngress;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnState {
@@ -56,6 +58,14 @@ impl ConnTracker {
     }
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ReloadStatus {
+    pub applied_version: i32,
+    pub remotely_managed: bool,
+    pub last_error: Option<String>,
+    pub reload_count: u64,
+}
+
 /// Compute `(to_spawn, to_drain)` connection indices to reconcile `current`
 /// active indices toward `target_ha` (clamped to at least 1).
 pub fn compute_reconcile_actions(current: &[u8], target_ha: u8) -> (Vec<u8>, Vec<u8>) {
@@ -81,6 +91,9 @@ pub struct OriginSupervisor {
     pub edge_addr: String,
     pub server_name: String,
     pub token: CancellationToken,
+    pub tracker: ConnTracker,
+    pub ingress: Option<SharedIngress>,
+    pub reload_status: Option<Arc<Mutex<ReloadStatus>>>,
 }
 
 impl OriginSupervisor {
@@ -95,6 +108,9 @@ impl OriginSupervisor {
             edge_addr,
             server_name: "localhost".to_string(),
             token,
+            tracker: ConnTracker::new(),
+            ingress: None,
+            reload_status: None,
         }
     }
 
@@ -105,6 +121,21 @@ impl OriginSupervisor {
 
     pub fn with_server_name(mut self, name: impl Into<String>) -> Self {
         self.server_name = name.into();
+        self
+    }
+
+    pub fn with_tracker(mut self, tracker: ConnTracker) -> Self {
+        self.tracker = tracker;
+        self
+    }
+
+    pub fn with_ingress(mut self, ingress: SharedIngress) -> Self {
+        self.ingress = Some(ingress);
+        self
+    }
+
+    pub fn with_reload_status(mut self, status: Arc<Mutex<ReloadStatus>>) -> Self {
+        self.reload_status = Some(status);
         self
     }
 
@@ -119,6 +150,9 @@ impl OriginSupervisor {
         let child_tok = self.token.child_token();
         let tok_run = child_tok.clone();
         let tracker = tracker.clone();
+        let http_upstream = None;
+        let ingress = self.ingress.clone();
+        let reload_status = self.reload_status.clone();
         tracker.set_state(conn_index, ConnState::Connecting);
         let handle = tokio::spawn(async move {
             let conn = OriginConnection {
@@ -127,6 +161,9 @@ impl OriginSupervisor {
                 conn_index,
                 config: cfg,
                 token: tok_run,
+                http_upstream,
+                ingress,
+                reload_status,
             };
             conn.run_with_tracker(Some(tracker.clone())).await;
             tracker.set_state(conn_index, ConnState::Disconnected);
@@ -144,7 +181,7 @@ impl OriginSupervisor {
             });
         }
 
-        let tracker = ConnTracker::new();
+        let tracker = self.tracker.clone();
         let mut active: HashMap<u8, (CancellationToken, JoinHandle<()>)> = HashMap::new();
 
         // Initial spawn + periodic reconciliation against config.ha_connections.
@@ -199,6 +236,21 @@ impl OriginSupervisor {
     }
 }
 
+
+impl Default for OriginSupervisor {
+    fn default() -> Self {
+        Self {
+            config: tunneld_core::config::shared_config(OriginConfig::default()),
+            config_path: None,
+            edge_addr: String::new(),
+            server_name: "localhost".to_string(),
+            token: tokio_util::sync::CancellationToken::new(),
+            tracker: ConnTracker::new(),
+            ingress: None,
+            reload_status: None,
+        }
+    }
+}
 // Convenience free function for spawning N connections.
 pub async fn spawn_connections(
     config: SharedConfig<OriginConfig>,
