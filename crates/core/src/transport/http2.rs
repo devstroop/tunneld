@@ -61,6 +61,22 @@ impl AsyncRead for Http2Stream {
     }
 }
 
+impl Drop for Http2Stream {
+    fn drop(&mut self) {
+        // Best-effort graceful close of the HTTP/2 stream so peers observe
+        // END_STREAM instead of a reset when the stream is dropped.
+        //
+        // `send_data` is synchronous and never panics on a dropped/closed or
+        // already-ended sender: it surfaces those conditions as an `Err` from
+        // the underlying h2 stream. We only trace the failure at debug level
+        // because this runs during destruction, where propagating an error is
+        // impossible and a reset fallback is acceptable.
+        if let Err(e) = self.send.send_data(Bytes::new(), true) {
+            tracing::debug!(error = %e, "http2 send_data failed during stream drop");
+        }
+    }
+}
+
 impl AsyncWrite for Http2Stream {
     fn poll_write(
         mut self: Pin<&mut Self>,
