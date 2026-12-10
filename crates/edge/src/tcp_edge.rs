@@ -20,6 +20,208 @@ pub struct EdgeState {
     pub tcp_target: Option<(String, u16)>,
     pub expected_account_tag: Option<String>,
     pub expected_tunnel_secret: Option<Vec<u8>>,
+    // Multi-tenant additions
+    pub connection_tenants: Arc<DashMap<[u8; 16], String>>,
+    pub tenant_connections: Arc<DashMap<String, Vec<[u8; 16]>>>,
+    pub max_connections_per_tenant: Option<usize>,
+    pub default_tenant_max_connections: Option<usize>,
+    pub tenant_connection_limits: Arc<DashMap<String, usize>>,
+}
+
+static TCP_TENANT_REGISTRATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+impl EdgeState {
+    pub fn new() -> Self {
+        Self {
+            conns: Arc::new(DashMap::new()),
+            tcp_target: None,
+            expected_account_tag: None,
+            expected_tunnel_secret: None,
+            connection_tenants: Arc::new(DashMap::new()),
+            tenant_connections: Arc::new(DashMap::new()),
+            max_connections_per_tenant: None,
+            default_tenant_max_connections: None,
+            tenant_connection_limits: Arc::new(DashMap::new()),
+        }
+    }
+
+    pub fn from_config(config: &tunneld_core::config::EdgeConfig) -> Self {
+        let mut state = Self::new();
+        state.max_connections_per_tenant = config.max_connections_per_tenant;
+        state.default_tenant_max_connections = config
+            .default_tenant_max_connections
+            .or_else(|| {
+                config
+                    .default_tenant_quota
+                    .as_ref()
+                    .and_then(|q| q.max_connections)
+            });
+        if let Some(limits) = &config.tenant_limits {
+            for (tenant, limit) in limits {
+                state.tenant_connection_limits.insert(tenant.clone(), *limit);
+            }
+        }
+        if let Some(quotas) = &config.tenant_quotas {
+            for (tenant, quota) in quotas {
+                if let Some(limit) = quota.max_connections {
+                    state.tenant_connection_limits.insert(tenant.clone(), limit);
+                }
+            }
+        }
+        if let Some(tenants) = &config.tenants {
+            for tenant in tenants {
+                if tenant.tenant_id.is_empty() {
+                    continue;
+                }
+                let limit = tenant
+                    .max_connections
+                    .or_else(|| {
+                        tenant.quota.as_ref().and_then(|q| q.max_connections)
+                    })
+                    .or_else(|| {
+                        tenant.quotas.as_ref().and_then(|q| q.max_connections)
+                    });
+                if let Some(limit) = limit {
+                    state
+                        .tenant_connection_limits
+                        .insert(tenant.tenant_id.clone(), limit);
+                }
+            }
+        }
+        state
+    }
+
+    pub fn new_with_config(config: &tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(config)
+    }
+    pub fn with_config(config: &tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(config)
+    }
+    pub fn from_edge_config(config: &tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(config)
+    }
+    pub fn from_core_config(config: &tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(config)
+    }
+    pub fn load_config(config: &tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(config)
+    }
+    pub fn load(config: &tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(config)
+    }
+
+    // --- tenant helpers (parity with registry::EdgeState) ---
+
+    pub fn register_connection_tenant(&self, tunnel_id: [u8; 16], tenant: impl Into<String>) -> bool {
+        let tenant = tenant.into();
+        let _guard = TCP_TENANT_REGISTRATION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = self.connection_tenants.get(&tunnel_id) {
+            let existing = existing.clone();
+            if existing == tenant {
+                let mut present = false;
+                if let Some(v) = self.tenant_connections.get(&tenant) {
+                    present = v.contains(&tunnel_id);
+                }
+                if !present {
+                    if !self.can_register_connection(&tenant) {
+                        return false;
+                    }
+                    let mut entry = self.tenant_connections.entry(tenant.clone()).or_default();
+                    if !entry.contains(&tunnel_id) {
+                        entry.push(tunnel_id);
+                    }
+                }
+                return true;
+            }
+            if !self.can_register_connection(&tenant) {
+                return false;
+            }
+            if let Some(mut v) = self.tenant_connections.get_mut(&existing) {
+                v.retain(|x| *x != tunnel_id);
+            }
+            self.connection_tenants.insert(tunnel_id, tenant.clone());
+            let mut entry = self.tenant_connections.entry(tenant.clone()).or_default();
+            if !entry.contains(&tunnel_id) {
+                entry.push(tunnel_id);
+            }
+            return true;
+        }
+        if !self.can_register_connection(&tenant) {
+            return false;
+        }
+        self.connection_tenants.insert(tunnel_id, tenant.clone());
+        self.tenant_connections
+            .entry(tenant.clone())
+            .or_default()
+            .push(tunnel_id);
+        true
+    }
+
+    pub fn try_register_connection_tenant(&self, tunnel_id: [u8; 16], tenant: impl Into<String>) -> bool {
+        self.register_connection_tenant(tunnel_id, tenant)
+    }
+
+    pub fn unregister_connection_tenant(&self, tunnel_id: [u8; 16]) {
+        if let Some((_, tenant)) = self.connection_tenants.remove(&tunnel_id) {
+            if let Some(mut v) = self.tenant_connections.get_mut(&tenant) {
+                v.retain(|x| *x != tunnel_id);
+            }
+        }
+    }
+
+    pub fn tenant_for_connection(&self, tunnel_id: [u8; 16]) -> Option<String> {
+        self.connection_tenants.get(&tunnel_id).map(|v| v.clone())
+    }
+
+    pub fn connections_for_tenant(&self, tenant: &str) -> Vec<[u8; 16]> {
+        self.tenant_connections
+            .get(tenant)
+            .map(|v| v.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn connection_count_for_tenant(&self, tenant: &str) -> usize {
+        if let Some(v) = self.tenant_connections.get(tenant) {
+            return v.len();
+        }
+        self.connection_tenants
+            .iter()
+            .filter(|e| e.value() == tenant)
+            .count()
+    }
+
+    pub fn tenant_connection_limit(&self, tenant: &str) -> Option<usize> {
+        self.tenant_connection_limits
+            .get(tenant)
+            .map(|v| *v)
+            .or(self.max_connections_per_tenant)
+            .or(self.default_tenant_max_connections)
+    }
+
+    pub fn can_register_connection(&self, tenant: &str) -> bool {
+        match self.tenant_connection_limit(tenant) {
+            Some(limit) => self.connection_count_for_tenant(tenant) < limit,
+            None => true,
+        }
+    }
+}
+
+impl Default for EdgeState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl From<&tunneld_core::config::EdgeConfig> for EdgeState {
+    fn from(config: &tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(config)
+    }
+}
+
+impl From<tunneld_core::config::EdgeConfig> for EdgeState {
+    fn from(config: tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(&config)
+    }
 }
 
 pub struct EdgeHandle {
@@ -51,6 +253,11 @@ pub async fn spawn_edge(
         tcp_target,
         expected_account_tag: Some("dev".into()),
         expected_tunnel_secret: Some(vec![1, 2, 3]),
+        connection_tenants: Arc::new(DashMap::new()),
+        tenant_connections: Arc::new(DashMap::new()),
+        max_connections_per_tenant: None,
+        default_tenant_max_connections: None,
+        tenant_connection_limits: Arc::new(DashMap::new()),
     });
 
     let shutdown = tokio_util::sync::CancellationToken::new();
