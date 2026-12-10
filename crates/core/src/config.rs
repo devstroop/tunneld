@@ -574,6 +574,40 @@ pub struct EdgeConfig {
         alias = "minimum_tls_version"
     )]
     pub tls_min_version: Option<String>,
+    // Multi-PoP mesh / anycast gossip.
+    #[serde(
+        default,
+        alias = "peers",
+        alias = "peer_list",
+        alias = "peer-list",
+        alias = "peers_list",
+        alias = "pop_peers",
+        alias = "pop-peers",
+        alias = "mesh_peers",
+        alias = "mesh-peers",
+        alias = "edge_peers",
+        alias = "edge-peers",
+        alias = "peer_urls",
+        alias = "peer-urls"
+    )]
+    pub peers: Vec<String>,
+    #[serde(
+        default,
+        alias = "anycast_address",
+        alias = "anycast-address",
+        alias = "anycast_addr",
+        alias = "anycast-addr",
+        alias = "anycast",
+        alias = "anycast_listen",
+        alias = "anycast-listen",
+        alias = "anycast_bind",
+        alias = "anycast-bind"
+    )]
+    pub anycast_address: Option<String>,
+    #[serde(default, alias = "pop_id", alias = "pop-id", alias = "pop")]
+    pub pop_id: Option<String>,
+    #[serde(default, alias = "region", alias = "pop_region")]
+    pub region: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
