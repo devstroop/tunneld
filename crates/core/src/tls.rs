@@ -407,14 +407,21 @@ pub fn load_certified_key(
         .ok_or_else(|| anyhow::anyhow!("no pkcs8 key found"))??;
     let key_der = key;
     // Reuse the provider installed by install_crypto() above so that key
-    // parsing cannot diverge from the active crypto provider.
-    let provider = rustls::crypto::CryptoProvider::get_default().cloned().unwrap_or_else(|| {
-        if post_quantum_enabled() {
-            std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider())
-        } else {
-            std::sync::Arc::new(rustls::crypto::ring::default_provider())
+    // parsing cannot diverge from the active crypto provider. If, for some
+    // reason, no default is installed (e.g. install failed), construct one
+    // and install it as the default so subsequent calls agree rather than
+    // silently diverging.
+    let provider = match rustls::crypto::CryptoProvider::get_default().cloned() {
+        Some(p) => p,
+        None => {
+            // Ensure a provider is installed; fail fast rather than
+            // constructing a divergent instance if installation is impossible.
+            install_crypto();
+            rustls::crypto::CryptoProvider::get_default()
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("no crypto provider could be installed"))?
         }
-    });
+    };
     let certified = rustls::sign::CertifiedKey::from_der(certs, key_der.into(), &provider)?;
     Ok(Arc::new(certified))
 }
