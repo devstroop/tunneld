@@ -338,6 +338,36 @@ async fn run_quic_listener(listen: SocketAddr, state: Arc<EdgeState>) -> anyhow:
     }
 }
 
+struct OriginCleanupGuard {
+    state: Arc<EdgeState>,
+    tunnel_id: [u8; 16],
+    transport: Arc<dyn tunneld_core::TunnelTransport + Send + Sync>,
+}
+
+impl Drop for OriginCleanupGuard {
+    fn drop(&mut self) {
+        // Only clean up if this guard still owns the registration, so a
+        // re-registered tunnel (new transport) is not clobbered by a stale
+        // guard.
+        let is_current = self
+            .state
+            .connections
+            .get(&self.tunnel_id)
+            .map(|v| std::sync::Arc::ptr_eq(v.value(), &self.transport))
+            .unwrap_or(false);
+        if !is_current {
+            return;
+        }
+        self.state.unregister_connection_tenant(self.tunnel_id);
+        self.state.unclaim_hostnames_for_tunnel(self.tunnel_id);
+        self.state
+            .connections
+            .remove_if(&self.tunnel_id, |_, v| {
+                std::sync::Arc::ptr_eq(v, &self.transport)
+            });
+    }
+}
+
 async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>) {
     let transport = transport_from_conn(conn.clone());
     // accept registration stream
@@ -377,6 +407,33 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
         return;
     }
 
+    let tenant = reg.auth.account_tag.clone();
+    if tenant.is_empty() {
+        tracing::warn!(tunnel_id = ?reg.tunnel_id, "origin registration rejected: missing tenant identity");
+        return;
+    }
+
+    // Multi-tenant: hostname ownership must be scoped to this tenant when configured.
+    // A hostname tracked for this tunnel without a resolvable tenant owner is
+    // treated as a rejection (no silent bypass).
+    let owns_host = state
+        .hostname_to_tunnel
+        .iter()
+        .any(|e| *e.value() == reg.tunnel_id);
+    if owns_host {
+        match state.hostname_owner_by_tunnel(reg.tunnel_id) {
+            Some(owner) if owner == tenant => {}
+            Some(owner) => {
+                tracing::warn!(tenant = %tenant, owner = %owner, "origin registration rejected: hostname owned by another tenant");
+                return;
+            }
+            None => {
+                tracing::warn!(tenant = %tenant, "origin registration rejected: hostname has no resolvable tenant owner");
+                return;
+            }
+        }
+    }
+
     // Validate the tunnel secret when one is configured.
     let expected_str = state
         .tunnel_secret_hash_str
@@ -389,7 +446,34 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
             return;
         }
     }
+
+    // Multi-tenant: enforce per-tenant connection limits (after validation).
+    if !state.can_register_connection(&tenant) {
+        tracing::warn!(tenant = %tenant, "origin registration rejected: tenant connection limit");
+        return;
+    }
+
+    // Register the connection in the transport map first, then record tenant
+    // ownership atomically (re-checking the cap) so concurrent registrations
+    // cannot exceed the configured limit.
     state.connections.insert(reg.tunnel_id, transport.clone());
+    if !state.register_connection_tenant(reg.tunnel_id, tenant.clone()) {
+        state
+            .connections
+            .remove_if(&reg.tunnel_id, |_, v| std::sync::Arc::ptr_eq(v, &transport));
+        tracing::warn!(tenant = %tenant, "origin registration rejected: tenant connection limit");
+        // Close the registration stream so the origin does not hang.
+        drop(framed);
+        return;
+    }
+
+    // Cleanup runs via the guard on scope exit (and promptly when dropped).
+    let cleanup_guard = OriginCleanupGuard {
+        state: state.clone(),
+        tunnel_id: reg.tunnel_id,
+        transport: transport.clone(),
+    };
+
     let resp = RegisterConnectionResponse {
         conn_uuid: [0u8; 16],
         location: "local".into(),
@@ -400,14 +484,16 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
         Ok(p) => p,
         Err(e) => {
             tracing::error!(%e, "encode register response");
+            drop(cleanup_guard);
             return;
         }
     };
-    let resp_env = Envelope::new(MessageKind::RegisterConnectionResponse, resp_payload);
-    let bytes = match tunneld_proto::encode(&resp_env) {
+    let env = Envelope::new(MessageKind::RegisterConnectionResponse, resp_payload);
+    let bytes = match tunneld_proto::encode(&env) {
         Ok(b) => b,
         Err(e) => {
             tracing::error!(%e, "encode register response envelope");
+            drop(cleanup_guard);
             return;
         }
     };
@@ -415,11 +501,8 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
         tracing::error!(%e, "send register response");
     }
     let _ = framed.flush().await;
-    // keep connection alive
+
+    // Keep the connection alive; cleanup runs via the guard on scope exit.
     conn.closed().await;
-    // Only evict if this connection is still the registered one, so a
-    // re-registered tunnel is not dropped by stale cleanup.
-    state
-        .connections
-        .remove_if(&reg.tunnel_id, |_, v| std::sync::Arc::ptr_eq(v, &transport));
+    drop(cleanup_guard);
 }
