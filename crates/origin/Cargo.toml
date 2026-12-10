@@ -38,6 +38,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 clap.workspace = true
 rand = "0.8"
+url = "2"
 axum = { version = "0.8", features = ["ws"] }
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
