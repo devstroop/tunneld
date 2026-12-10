@@ -428,36 +428,8 @@ pub async fn run_origin(
     // weakly-held health-check task is not silently terminated while the
     // origin is still running.
     let _ingress_keepalive = ingress.clone();
-    // Spawn background health checks once per live ingress instance. The guard
-    // is keyed by the Arc pointer but pruned of dropped instances, so a later
-    // allocation reusing an address is not mistaken for an already-started one.
-    use std::collections::HashMap;
-    use std::sync::{Arc, LazyLock, Mutex, Weak};
-    static STARTED: LazyLock<
-        Mutex<HashMap<usize, Weak<arc_swap::ArcSwap<crate::ingress::IngressTable>>>>,
-    > = LazyLock::new(|| Mutex::new(HashMap::new()));
-    let key = Arc::as_ptr(&ingress) as usize;
-    let newly_started = {
-        let mut guard = STARTED.lock().unwrap_or_else(|e| e.into_inner());
-        // Prune entries whose instance has been dropped.
-        guard.retain(|_, w| w.strong_count() > 0);
-        use std::collections::hash_map::Entry;
-        match guard.entry(key) {
-            Entry::Occupied(_) => false,
-            Entry::Vacant(v) => {
-                v.insert(Arc::downgrade(&ingress));
-                true
-            }
-        }
-    };
-    if newly_started {
-        // Pass a weak reference so the spawned task does not keep the ingress
-        // instance alive (which would prevent pruning / leak tasks).
-        let weak = std::sync::Arc::downgrade(&ingress);
-        tokio::spawn(async move {
-            crate::ingress::run_health_checks(weak).await;
-        });
-    }
+    // Spawn background health checks once per live ingress instance.
+    crate::ingress::spawn_health_checks(ingress.clone());
     use quinn::crypto::rustls::QuicClientConfig;
     use std::time::Duration;
     use tunneld_core::tls::dev_client_config;

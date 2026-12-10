@@ -55,7 +55,7 @@ impl IngressRule {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct IngressTable {
     pub rules: Vec<IngressRule>,
     /// Per-table counter driving weighted load balancing among equally-specific
@@ -71,6 +71,27 @@ pub struct IngressTable {
     /// same counter (clones coordinate their load balancing). Use
     /// `IngressTable::new`/`Default` to obtain an independent counter.
     pub counter: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// Stable identity for this table instance, used to deduplicate background
+    /// tasks (such as health checks) across reloads without relying on pointer
+    /// identity. Carried over by `replace_ingress_table`.
+    pub id: u64,
+}
+
+impl Default for IngressTable {
+    fn default() -> Self {
+        Self {
+            rules: Vec::new(),
+            counter: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            id: next_id(),
+        }
+    }
+}
+
+static NEXT_HEALTH_CHECK_ID: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(1);
+
+fn next_id() -> u64 {
+    NEXT_HEALTH_CHECK_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 // Counter is now scoped to each IngressTable (see `IngressTable::counter`).
@@ -224,6 +245,9 @@ impl IntoWeakIngress for &SharedIngress {
 pub fn replace_ingress_table(shared: &SharedIngress, mut new_table: IngressTable) {
     let previous = shared.load();
     new_table.counter = previous.counter.clone();
+    // Carry the stable health-check identity over so background tasks are not
+    // duplicated or skipped across reloads.
+    new_table.id = previous.id;
     // Carry over health state for matching backends so a reload does not
     // reset a known-bad backend to healthy. Matching is by service_url and
     // health_check_path.
@@ -386,6 +410,33 @@ pub async fn run_health_checks<I: IntoWeakIngress>(ingress: I) {
     }
 }
 
+/// Spawn background health checks for `ingress` exactly once per live instance.
+pub fn spawn_health_checks(ingress: SharedIngress) {
+    use std::collections::HashMap;
+    use std::sync::{Arc, LazyLock, Mutex, Weak};
+    static STARTED: LazyLock<Mutex<HashMap<u64, Weak<arc_swap::ArcSwap<IngressTable>>>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+    let key = ingress.load().id;
+    let newly_started = {
+        let mut guard = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+        guard.retain(|_, w| w.strong_count() > 0);
+        use std::collections::hash_map::Entry;
+        match guard.entry(key) {
+            Entry::Occupied(_) => false,
+            Entry::Vacant(v) => {
+                v.insert(Arc::downgrade(&ingress));
+                true
+            }
+        }
+    };
+    if newly_started {
+        let weak = Arc::downgrade(&ingress);
+        tokio::spawn(async move {
+            run_health_checks(weak).await;
+        });
+    }
+}
+
 static HEALTH_HTTP_CLIENT: std::sync::OnceLock<
     std::sync::Arc<
         hyper_util::client::legacy::Client<
@@ -493,7 +544,11 @@ impl IngressTable {
         rules: Vec<IngressRule>,
         counter: std::sync::Arc<std::sync::atomic::AtomicU64>,
     ) -> Self {
-        Self { rules, counter }
+        Self {
+            rules,
+            counter,
+            id: next_id(),
+        }
     }
 }
 
@@ -601,6 +656,7 @@ mod tests {
         let table = IngressTable {
             rules,
             counter: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            ..Default::default()
         };
         let start = Instant::now();
         for i in 0..100 {
