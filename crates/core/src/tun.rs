@@ -53,7 +53,23 @@ pub fn check_tun_privileges() -> Result<(), PrivilegeError> {
             message: "CAP_NET_ADMIN not available; run with elevated privileges".into(),
         })
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        if unsafe { libc::geteuid() } == 0 {
+            Ok(())
+        } else {
+            Err(PrivilegeError {
+                message: "root privileges required for utun; run with sudo".into(),
+            })
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Err(PrivilegeError {
+            message: "TUN not supported on Windows: Wintun crate unavailable".into(),
+        })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
         Err(PrivilegeError {
             message: "TUN not supported on this platform".into(),
@@ -85,7 +101,23 @@ pub fn check_raw_socket_privileges() -> Result<(), PrivilegeError> {
             message: "CAP_NET_RAW not available; run with elevated privileges".into(),
         })
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        if unsafe { libc::geteuid() } == 0 {
+            Ok(())
+        } else {
+            Err(PrivilegeError {
+                message: "root privileges required for raw sockets; run with sudo".into(),
+            })
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Err(PrivilegeError {
+            message: "raw sockets not supported on Windows".into(),
+        })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
         Err(PrivilegeError {
             message: "raw sockets not supported on this platform".into(),
@@ -103,12 +135,21 @@ pub fn is_supported() -> bool {
     {
         std::path::Path::new("/dev/net/tun").exists()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        true
+    }
+    #[cfg(target_os = "windows")]
+    {
+        false
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
         false
     }
 }
 
+// ---------- Linux ----------
 #[cfg(target_os = "linux")]
 mod linux {
     use super::TunConfig;
@@ -314,7 +355,11 @@ mod tests {
     fn supported_reflects_platform() {
         #[cfg(target_os = "linux")]
         assert!(is_supported() || !is_supported());
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
+        assert!(is_supported());
+        #[cfg(target_os = "windows")]
+        assert!(!is_supported());
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         assert!(!is_supported());
     }
 }
