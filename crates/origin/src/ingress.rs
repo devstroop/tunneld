@@ -265,7 +265,10 @@ pub async fn run_health_checks<I: IntoWeakIngress>(ingress: I) {
     loop {
         let shared = match weak.upgrade() {
             Some(s) => s,
-            None => return,
+            None => {
+                tracing::warn!("ingress table dropped; stopping health checks");
+                return;
+            }
         };
         let table = shared.load();
 
