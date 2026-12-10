@@ -541,26 +541,341 @@ use tunneld_core::TunnelTransport;
 pub struct EdgeState {
     pub connections: Arc<DashMap<[u8; 16], Arc<dyn TunnelTransport + Send + Sync>>>,
     pub hostname_to_tunnel: Arc<DashMap<String, [u8; 16]>>,
+    /// Tenant (account) that owns each connection.
+    pub connection_tenants: Arc<DashMap<[u8; 16], String>>,
+    /// Connections grouped by tenant.
+    pub tenant_connections: Arc<DashMap<String, Vec<[u8; 16]>>>,
+    /// Tenant that owns each hostname (hostname ownership scoped per tenant).
+    pub hostname_tenants: Arc<DashMap<String, String>>,
+    /// Tenant-scoped hostname -> tunnel map.
+    pub tenant_hostname_to_tunnel: Arc<DashMap<String, Arc<DashMap<String, [u8; 16]>>>>,
+    /// Per-tenant connection limits (overrides config).
+    pub tenant_connection_limits: Arc<DashMap<String, usize>>,
+    /// Global per-tenant limit from config (None = unlimited).
+    pub max_connections_per_tenant: Option<usize>,
+    pub default_tenant_max_connections: Option<usize>,
     /// Expected tunnel secret hash (Argon2id PHC or legacy hex). `None` disables.
     pub tunnel_secret_hash_str: Arc<std::sync::Mutex<Option<String>>>,
     /// Expected access token hash for Zero Trust eyeball access (Argon2id/legacy).
     pub access_token_hash_str: Arc<std::sync::Mutex<Option<String>>>,
 }
 
+static TENANT_REGISTRATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 impl EdgeState {
     pub fn new() -> Self {
         Self {
             connections: Arc::new(DashMap::new()),
             hostname_to_tunnel: Arc::new(DashMap::new()),
+            connection_tenants: Arc::new(DashMap::new()),
+            tenant_connections: Arc::new(DashMap::new()),
+            hostname_tenants: Arc::new(DashMap::new()),
+            tenant_hostname_to_tunnel: Arc::new(DashMap::new()),
+            tenant_connection_limits: Arc::new(DashMap::new()),
+            max_connections_per_tenant: None,
+            default_tenant_max_connections: None,
             tunnel_secret_hash_str: Arc::new(std::sync::Mutex::new(None)),
             access_token_hash_str: Arc::new(std::sync::Mutex::new(None)),
         }
     }
+
+    /// Build an `EdgeState` from a core `EdgeConfig`, applying tenant
+    /// quotas/limits at runtime.
+    pub fn from_config(config: &tunneld_core::config::EdgeConfig) -> Self {
+        let mut state = Self::new();
+        state.max_connections_per_tenant = config.max_connections_per_tenant;
+        state.default_tenant_max_connections = config
+            .default_tenant_max_connections
+            .or_else(|| {
+                config
+                    .default_tenant_quota
+                    .as_ref()
+                    .and_then(|q| q.max_connections)
+            });
+        if let Some(limits) = &config.tenant_limits {
+            for (tenant, limit) in limits {
+                state
+                    .tenant_connection_limits
+                    .insert(tenant.clone(), *limit);
+            }
+        }
+        if let Some(quotas) = &config.tenant_quotas {
+            for (tenant, quota) in quotas {
+                if let Some(limit) = quota.max_connections {
+                    state
+                        .tenant_connection_limits
+                        .insert(tenant.clone(), limit);
+                }
+            }
+        }
+        if let Some(tenants) = &config.tenants {
+            for tenant in tenants {
+                if tenant.tenant_id.is_empty() {
+                    continue;
+                }
+                let limit = tenant
+                    .max_connections
+                    .or_else(|| {
+                        tenant
+                            .quota
+                            .as_ref()
+                            .and_then(|q| q.max_connections)
+                    })
+                    .or_else(|| {
+                        tenant
+                            .quotas
+                            .as_ref()
+                            .and_then(|q| q.max_connections)
+                    });
+                if let Some(limit) = limit {
+                    state
+                        .tenant_connection_limits
+                        .insert(tenant.tenant_id.clone(), limit);
+                }
+            }
+        }
+        state
+    }
+
+    pub fn new_with_config(config: &tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(config)
+    }
+
+    pub fn with_config(config: &tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(config)
+    }
+
+    pub fn from_edge_config(config: &tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(config)
+    }
+
+    pub fn from_core_config(config: &tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(config)
+    }
+
+    pub fn load_config(config: &tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(config)
+    }
+
+    pub fn load(config: &tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(config)
+    }
+
+    // --- tenant helpers ---
+
+    pub fn register_connection_tenant(&self, tunnel_id: [u8; 16], tenant: impl Into<String>) -> bool {
+        let tenant = tenant.into();
+        // Serialize check-and-register across all EdgeState instances to
+        // avoid TOCTOU races on the per-tenant cap.
+        let _guard = TENANT_REGISTRATION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // Idempotent: if this tunnel is already tracked, adjust tenant
+        // ownership without double-counting.
+        if let Some(existing) = self.connection_tenants.get(&tunnel_id) {
+            let existing = existing.clone();
+            if existing == tenant {
+                let mut present = false;
+                if let Some(v) = self.tenant_connections.get(&tenant) {
+                    present = v.contains(&tunnel_id);
+                }
+                if !present {
+                    if !self.can_register_connection(&tenant) {
+                        return false;
+                    }
+                    let mut entry = self.tenant_connections.entry(tenant.clone()).or_default();
+                    if !entry.contains(&tunnel_id) {
+                        entry.push(tunnel_id);
+                    }
+                }
+                return true;
+            }
+            // Move between tenants: enforce destination cap before moving.
+            if !self.can_register_connection(&tenant) {
+                return false;
+            }
+            if let Some(mut v) = self.tenant_connections.get_mut(&existing) {
+                v.retain(|x| *x != tunnel_id);
+            }
+            self.connection_tenants.insert(tunnel_id, tenant.clone());
+            let mut entry = self.tenant_connections.entry(tenant.clone()).or_default();
+            if !entry.contains(&tunnel_id) {
+                entry.push(tunnel_id);
+            }
+            return true;
+        }
+        // Enforce per-tenant cap atomically.
+        if !self.can_register_connection(&tenant) {
+            return false;
+        }
+        self.connection_tenants.insert(tunnel_id, tenant.clone());
+        self.tenant_connections
+            .entry(tenant.clone())
+            .or_default()
+            .push(tunnel_id);
+        true
+    }
+
+    pub fn try_register_connection_tenant(&self, tunnel_id: [u8; 16], tenant: impl Into<String>) -> bool {
+        self.register_connection_tenant(tunnel_id, tenant)
+    }
+
+    pub fn unregister_connection_tenant(&self, tunnel_id: [u8; 16]) {
+        if let Some((_, tenant)) = self.connection_tenants.remove(&tunnel_id) {
+            if let Some(mut v) = self.tenant_connections.get_mut(&tenant) {
+                v.retain(|x| *x != tunnel_id);
+            }
+        }
+    }
+
+    pub fn tenant_for_connection(&self, tunnel_id: [u8; 16]) -> Option<String> {
+        self.connection_tenants.get(&tunnel_id).map(|v| v.clone())
+    }
+
+    pub fn connections_for_tenant(&self, tenant: &str) -> Vec<[u8; 16]> {
+        self.tenant_connections
+            .get(tenant)
+            .map(|v| v.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn connection_count_for_tenant(&self, tenant: &str) -> usize {
+        // Authoritative count derived from the tracked tenant connection list,
+        // self-healing if the separate counter drifts.
+        if let Some(v) = self.tenant_connections.get(tenant) {
+            return v.len();
+        }
+        self.connection_tenants
+            .iter()
+            .filter(|e| e.value() == tenant)
+            .count()
+    }
+
+    pub fn tenant_connection_limit(&self, tenant: &str) -> Option<usize> {
+        self.tenant_connection_limits
+            .get(tenant)
+            .map(|v| *v)
+            .or(self.max_connections_per_tenant)
+            .or(self.default_tenant_max_connections)
+    }
+
+    pub fn can_register_connection(&self, tenant: &str) -> bool {
+        match self.tenant_connection_limit(tenant) {
+            Some(limit) => self.connection_count_for_tenant(tenant) < limit,
+            None => true,
+        }
+    }
+
+    /// Scope hostname ownership to a tenant. Returns false if already owned by another tenant.
+    pub fn claim_hostname(&self, tenant: impl Into<String>, host: impl Into<String>, tunnel_id: [u8; 16]) -> bool {
+        let tenant = tenant.into();
+        let host = host.into();
+        if let Some(owner) = self.hostname_tenants.get(&host) {
+            if *owner != tenant {
+                return false;
+            }
+        }
+        self.hostname_tenants.insert(host.clone(), tenant.clone());
+        // tenant-scoped map
+        let tenant_map = self
+            .tenant_hostname_to_tunnel
+            .entry(tenant.clone())
+            .or_insert_with(|| Arc::new(DashMap::new()))
+            .clone();
+        tenant_map.insert(host.clone(), tunnel_id);
+        // global allowlist (backward compat) only if not owned by another tenant
+        self.hostname_to_tunnel.insert(host, tunnel_id);
+        true
+    }
+
+    pub fn hostname_owner(&self, host: &str) -> Option<String> {
+        self.hostname_tenants.get(host).map(|v| v.clone())
+    }
+
+    pub fn tunnel_for_tenant_hostname(&self, tenant: &str, host: &str) -> Option<[u8; 16]> {
+        self.tenant_hostname_to_tunnel
+            .get(tenant)
+            .and_then(|m| m.get(host).map(|v| *v))
+    }
+
+    pub fn is_hostname_owned_by(&self, tenant: &str, host: &str) -> bool {
+        self.hostname_owner(host).map(|o| o == tenant).unwrap_or(false)
+    }
+
+    /// Release all hostname ownership entries that still point at `tunnel_id`.
+    pub fn unclaim_hostnames_for_tunnel(&self, tunnel_id: [u8; 16]) {
+        let hosts: Vec<String> = self
+            .hostname_to_tunnel
+            .iter()
+            .filter(|e| *e.value() == tunnel_id)
+            .map(|e| e.key().clone())
+            .collect();
+        for host in hosts {
+            self.hostname_to_tunnel.remove(&host);
+            self.hostname_tenants.remove(&host);
+            for entry in self.tenant_hostname_to_tunnel.iter() {
+                entry.value().remove(&host);
+            }
+        }
+    }
+
+    // aliases
+    pub fn unclaim_hostnames(&self, tunnel_id: [u8; 16]) {
+        self.unclaim_hostnames_for_tunnel(tunnel_id)
+    }
+    pub fn release_hostnames(&self, tunnel_id: [u8; 16]) {
+        self.unclaim_hostnames_for_tunnel(tunnel_id)
+    }
+    pub fn release_hostnames_for_tunnel(&self, tunnel_id: [u8; 16]) {
+        self.unclaim_hostnames_for_tunnel(tunnel_id)
+    }
+    pub fn release_hostname_by_tunnel(&self, tunnel_id: [u8; 16]) {
+        self.unclaim_hostnames_for_tunnel(tunnel_id)
+    }
+    pub fn unclaim_hostname_by_tunnel(&self, tunnel_id: [u8; 16]) {
+        self.unclaim_hostnames_for_tunnel(tunnel_id)
+    }
+
+    /// Find the tenant that owns the hostname mapped to a tunnel id (if any).
+    pub fn hostname_owner_by_tunnel(&self, tunnel_id: [u8; 16]) -> Option<String> {
+        for entry in self.hostname_to_tunnel.iter() {
+            if *entry.value() == tunnel_id {
+                let host = entry.key().clone();
+                if let Some(owner) = self.hostname_tenants.get(&host) {
+                    return Some(owner.clone());
+                }
+                return None;
+            }
+        }
+        None
+    }
+
+    // aliases
+    pub fn register_hostname(&self, tenant: impl Into<String>, host: impl Into<String>, tunnel_id: [u8; 16]) -> bool {
+        self.claim_hostname(tenant, host, tunnel_id)
+    }
+    pub fn set_hostname_owner(&self, tenant: impl Into<String>, host: impl Into<String>, tunnel_id: [u8; 16]) -> bool {
+        self.claim_hostname(tenant, host, tunnel_id)
+    }
+    pub fn owns_hostname(&self, tenant: &str, host: &str) -> bool {
+        self.is_hostname_owned_by(tenant, host)
+    }
+
 }
 
 impl Default for EdgeState {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl From<&tunneld_core::config::EdgeConfig> for EdgeState {
+    fn from(config: &tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(config)
+    }
+}
+
+impl From<tunneld_core::config::EdgeConfig> for EdgeState {
+    fn from(config: tunneld_core::config::EdgeConfig) -> Self {
+        Self::from_config(&config)
     }
 }
 
