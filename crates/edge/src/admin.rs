@@ -4,7 +4,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, FromRequestParts, Query};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Extension;
 use axum::{Json, Router};
 use http::request::Parts;
@@ -226,6 +226,7 @@ pub struct AdminState {
     pub metrics_handle: Option<PrometheusHandle>,
     pub loopback: bool,
     pub rate_limiter: Arc<tunneld_core::auth::RateLimiter>,
+    pub edge_state: Option<Arc<crate::registry::EdgeState>>,
 }
 
 static ADMIN_STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -237,7 +238,7 @@ pub struct AdminConfig {
 }
 
 pub async fn serve_admin(config: AdminConfig, registry: Registry) -> anyhow::Result<()> {
-    serve_admin_inner(config, registry, None).await
+    serve_admin_inner(config, registry, None, None).await
 }
 
 pub async fn serve_admin_with_shutdown(
@@ -245,13 +246,65 @@ pub async fn serve_admin_with_shutdown(
     registry: Registry,
     shutdown: tokio_util::sync::CancellationToken,
 ) -> anyhow::Result<()> {
-    serve_admin_inner(config, registry, Some(shutdown)).await
+    serve_admin_inner(config, registry, Some(shutdown), None).await
+}
+
+pub async fn serve_admin_with_edge_state(
+    config: AdminConfig,
+    registry: Registry,
+    edge_state: Option<Arc<crate::registry::EdgeState>>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, None, edge_state).await
+}
+
+pub async fn serve_admin_with_state(
+    config: AdminConfig,
+    registry: Registry,
+    edge_state: Option<Arc<crate::registry::EdgeState>>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, None, edge_state).await
+}
+
+pub async fn serve_admin_with_edge(
+    config: AdminConfig,
+    registry: Registry,
+    edge_state: Option<Arc<crate::registry::EdgeState>>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, None, edge_state).await
+}
+
+pub async fn serve_admin_with_shutdown_and_edge_state(
+    config: AdminConfig,
+    registry: Registry,
+    shutdown: tokio_util::sync::CancellationToken,
+    edge_state: Option<Arc<crate::registry::EdgeState>>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, Some(shutdown), edge_state).await
+}
+
+pub async fn serve_admin_with_shutdown_and_state(
+    config: AdminConfig,
+    registry: Registry,
+    shutdown: tokio_util::sync::CancellationToken,
+    edge_state: Option<Arc<crate::registry::EdgeState>>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, Some(shutdown), edge_state).await
+}
+
+pub async fn serve_admin_with_shutdown_and_edge(
+    config: AdminConfig,
+    registry: Registry,
+    shutdown: tokio_util::sync::CancellationToken,
+    edge_state: Option<Arc<crate::registry::EdgeState>>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, Some(shutdown), edge_state).await
 }
 
 async fn serve_admin_inner(
     config: AdminConfig,
     registry: Registry,
     shutdown: Option<tokio_util::sync::CancellationToken>,
+    edge_state: Option<Arc<crate::registry::EdgeState>>,
 ) -> anyhow::Result<()> {
     let metrics_handle = if let Some(h) = tunneld_core::metrics::get_prometheus() {
         Some(h)
@@ -269,6 +322,7 @@ async fn serve_admin_inner(
             1000,
             std::time::Duration::from_secs(60),
         )),
+        edge_state,
     });
 
     let router = Router::new()
@@ -295,6 +349,7 @@ async fn serve_admin_inner(
         .route("/usage", get(list_usage_admin))
         .route("/api/usage", get(list_usage_admin))
         .route("/api/v1/usage", get(list_usage_admin))
+        .route("/admin/hostname-mappings", post(update_hostname_mappings).put(update_hostname_mappings).patch(update_hostname_mappings).delete(update_hostname_mappings))
         .route("/admin/ws", get(admin_ws))
         .route("/ws", get(admin_ws))
         .layer(Extension(state.clone()));
@@ -507,6 +562,200 @@ async fn registry_status(
         "connection_count": state.registry.connection_count(),
     }))
     .into_response()
+}
+
+async fn update_hostname_mappings(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
+    body: Option<axum::extract::Json<serde_json::Value>>,
+) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    if !admin_authorized(&state, &headers, &q) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Some(es) = &state.edge_state else {
+        return Json(serde_json::json!({"ok": true, "applied": 0})).into_response();
+    };
+    let body = body.map(|b| b.0).unwrap_or_else(|| serde_json::json!({}));
+    let mut replace = false;
+    if let Some(v) = body.get("replace").and_then(|v| v.as_bool()) {
+        replace = v;
+    }
+    if let Some(v) = body.get("replace_all").and_then(|v| v.as_bool()) {
+        replace = v;
+    }
+    if let Some(v) = body.get("full").and_then(|v| v.as_bool()) {
+        replace = v;
+    }
+
+    let mut removals: Vec<String> = Vec::new();
+    for key in ["remove", "removals", "delete", "deleted", "removed", "hosts_remove"] {
+        if let Some(arr) = body.get(key).and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(host) = item.as_str() {
+                    let host = host.trim();
+                    if !host.is_empty() {
+                        removals.push(host.to_string());
+                    }
+                } else if let Some(obj) = item.as_object() {
+                    if let Some(host) = obj.get("host").or(obj.get("hostname")).and_then(|v| v.as_str()) {
+                        let host = host.trim();
+                        if !host.is_empty() {
+                            removals.push(host.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // collect upsert mappings: (host, Option<tunnel_id>)
+    let mut upserts: Vec<(String, Option<[u8; 16]>)> = Vec::new();
+
+    fn parse_tid(v: &serde_json::Value) -> Option<[u8; 16]> {
+        let s = match v {
+            serde_json::Value::String(s) => s.clone(),
+            serde_json::Value::Null => return None,
+            _ => return None,
+        };
+        let s = s.trim();
+        if s.is_empty() {
+            return None;
+        }
+        if s.len() != 32 {
+            return None;
+        }
+        let mut out = [0u8; 16];
+        for i in 0..16 {
+            out[i] = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()?;
+        }
+        Some(out)
+    }
+
+    // mappings array
+    let mut arrays_to_process: Vec<&serde_json::Value> = Vec::new();
+    if body.get("mappings").and_then(|v| v.as_array()).is_some() {
+        arrays_to_process.push(body.get("mappings").unwrap());
+    }
+    if body.get("hosts_list").and_then(|v| v.as_array()).is_some() {
+        arrays_to_process.push(body.get("hosts_list").unwrap());
+    }
+    if body.get("items").and_then(|v| v.as_array()).is_some() {
+        arrays_to_process.push(body.get("items").unwrap());
+    }
+    if body.get("data").and_then(|v| v.as_array()).is_some() {
+        arrays_to_process.push(body.get("data").unwrap());
+    }
+    // if body itself is array handled below by arrays_to_process? body is object here.
+    for arr in arrays_to_process {
+        if let Some(arr) = arr.as_array() {
+            for item in arr {
+                if let Some(obj) = item.as_object() {
+                    let host = obj.get("host")
+                        .or(obj.get("hostname"))
+                        .or(obj.get("host_name"))
+                        .or(obj.get("name"))
+                        .or(obj.get("domain"))
+                        .and_then(|v| v.as_str());
+                    if let Some(host) = host {
+                        let host = host.trim();
+                        if !host.is_empty() {
+                            let tid_val = obj.get("tunnel_id")
+                                .or(obj.get("tunnel"))
+                                .or(obj.get("tunnelId"))
+                                .or(obj.get("id"))
+                                .or(obj.get("value"))
+                                .cloned()
+                                .unwrap_or(serde_json::Value::Null);
+                            upserts.push((host.to_string(), parse_tid(&tid_val)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // object maps
+    for key in ["hosts", "hostname_to_tunnel", "hostnameToTunnel", "mappings_map", "map"] {
+        if let Some(obj) = body.get(key).and_then(|v| v.as_object()) {
+            for (host, v) in obj {
+                let host = host.trim();
+                if !host.is_empty() {
+                    upserts.push((host.to_string(), parse_tid(v)));
+                }
+            }
+        }
+    }
+
+    // single mapping at top level
+    if let (Some(host),) = (body.get("host").and_then(|v| v.as_str()),) {
+        let host = host.trim();
+        if !host.is_empty() {
+            let tid_val = body.get("tunnel_id")
+                .or(body.get("tunnel"))
+                .or(body.get("tunnelId"))
+                .or(body.get("id"))
+                .cloned()
+                .unwrap_or(serde_json::Value::Null);
+            upserts.push((host.to_string(), parse_tid(&tid_val)));
+        }
+    }
+
+    // if body is array (not object) handled earlier? body is Json<Value>; if array, above object logic skipped.
+    if let serde_json::Value::Array(arr) = &body {
+        for item in arr {
+            if let Some(obj) = item.as_object() {
+                let host = obj.get("host").or(obj.get("hostname")).or(obj.get("name")).and_then(|v| v.as_str());
+                if let Some(host) = host {
+                    let host = host.trim();
+                    if !host.is_empty() {
+                        let tid_val = obj.get("tunnel_id").or(obj.get("tunnel")).or(obj.get("id")).cloned().unwrap_or(serde_json::Value::Null);
+                        upserts.push((host.to_string(), parse_tid(&tid_val)));
+                    }
+                }
+            }
+        }
+    }
+
+    if replace {
+        es.hostname_to_tunnel.clear();
+        es.hostname_tenants.clear();
+        for entry in es.tenant_hostname_to_tunnel.iter() {
+            entry.value().clear();
+        }
+    }
+
+    let mut applied = 0usize;
+    for (host, tid) in &upserts {
+        match tid {
+            Some(id) => {
+                es.hostname_to_tunnel.insert(host.clone(), *id);
+                applied += 1;
+            }
+            None => {
+                es.hostname_to_tunnel.remove(host);
+                es.hostname_tenants.remove(host);
+                for entry in es.tenant_hostname_to_tunnel.iter() {
+                    entry.value().remove(host);
+                }
+            }
+        }
+    }
+    for host in &removals {
+        es.hostname_to_tunnel.remove(host);
+        es.hostname_tenants.remove(host);
+        for entry in es.tenant_hostname_to_tunnel.iter() {
+            entry.value().remove(host);
+        }
+    }
+    applied += removals.len();
+
+    Json(serde_json::json!({"ok": true, "applied": applied})).into_response()
 }
 
 async fn admin_ws(
