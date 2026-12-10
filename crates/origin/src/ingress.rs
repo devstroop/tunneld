@@ -71,6 +71,8 @@ pub struct IngressTable {
     /// same counter (clones coordinate their load balancing). Use
     /// `IngressTable::new`/`Default` to obtain an independent counter.
     pub counter: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// Concurrent stream limiter for backpressure on this origin.
+    pub stream_limiter: std::sync::Arc<tunneld_core::backpressure::StreamLimiter>,
     /// Stable identity for this table instance, used to deduplicate background
     /// tasks (such as health checks) across reloads without relying on pointer
     /// identity. Carried over by `replace_ingress_table`.
@@ -82,6 +84,7 @@ impl Default for IngressTable {
         Self {
             rules: Vec::new(),
             counter: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            stream_limiter: std::sync::Arc::new(tunneld_core::backpressure::StreamLimiter::new(4096)),
             id: next_id(),
         }
     }
@@ -236,6 +239,10 @@ impl IntoWeakIngress for &SharedIngress {
 /// Replace the table stored in `shared` while preserving the previous table's
 /// load-balancing counter.
 ///
+/// Note: a fresh `StreamLimiter` is installed from the new table/config. In-flight
+/// streams acquired against the previous limiter are not migrated, so a lowered
+/// limit may be transiently exceeded until those streams complete.
+///
 /// Config reloads that build a new `IngressTable` (for example via
 /// `IngressTable::new` or `From`) would otherwise reset accumulated
 /// load-balancing state. This helper carries the previous counter over so
@@ -244,6 +251,9 @@ impl IntoWeakIngress for &SharedIngress {
 pub fn replace_ingress_table(shared: &SharedIngress, mut new_table: IngressTable) {
     let previous = shared.load();
     new_table.counter = previous.counter.clone();
+    // Do not carry the previous stream limiter over: reloads must be able to
+    // apply an updated configured stream limit. The new table's limiter (built
+    // from the current config) takes effect.
     // Carry the stable health-check identity over so background tasks are not
     // duplicated or skipped across reloads.
     new_table.id = previous.id;
@@ -543,11 +553,105 @@ impl IngressTable {
         rules: Vec<IngressRule>,
         counter: std::sync::Arc<std::sync::atomic::AtomicU64>,
     ) -> Self {
+        Self::with_counter_and_limit(rules, counter, 4096)
+    }
+
+    /// Construct a table from rules, reusing a counter and applying an explicit
+    /// stream limit.
+    pub fn with_counter_and_limit(
+        rules: Vec<IngressRule>,
+        counter: std::sync::Arc<std::sync::atomic::AtomicU64>,
+        max_streams: usize,
+    ) -> Self {
         Self {
             rules,
             counter,
+            stream_limiter: std::sync::Arc::new(
+                tunneld_core::backpressure::StreamLimiter::new(max_streams),
+            ),
             id: next_id(),
         }
+    }
+
+    /// Construct a table from rules with a fresh counter and an explicit stream
+    /// limit.
+    pub fn new_with_limit(rules: Vec<IngressRule>, max_streams: usize) -> Self {
+        Self::with_counter_and_limit(
+            rules,
+            std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            max_streams,
+        )
+    }
+
+    /// Alias for [`IngressTable::new_with_limit`].
+    pub fn with_limit(rules: Vec<IngressRule>, max_streams: usize) -> Self {
+        Self::new_with_limit(rules, max_streams)
+    }
+
+    /// Build an [`IngressTable`] from an [`OriginConfig`], deriving rules and
+    /// the stream limit from configuration.
+    pub fn from_config(config: &tunneld_core::config::OriginConfig) -> Self {
+        let cfg = config;
+        let rules: Vec<IngressRule> = cfg
+            .ingress
+            .iter()
+            .map(|r| {
+                let mut rule = IngressRule::new(&r.hostname, &r.path, &r.service_url);
+                rule.methods = r.methods.clone();
+                rule.weight = if r.weight == 0 { 1 } else { r.weight };
+                rule.health_check_path = r.health_check_path.clone();
+                rule
+            })
+            .collect();
+        let max_streams = cfg.stream_limit();
+        Self::new_with_limit(rules, max_streams)
+    }
+
+    /// Alias for [`IngressTable::from_config`].
+    pub fn from_origin_config(config: &tunneld_core::config::OriginConfig) -> Self {
+        Self::from_config(config)
+    }
+
+    /// Alias for [`IngressTable::from_config`].
+    pub fn from_core_config(config: &tunneld_core::config::OriginConfig) -> Self {
+        Self::from_config(config)
+    }
+
+    /// Alias for [`IngressTable::from_config`].
+    pub fn new_with_config(config: &tunneld_core::config::OriginConfig) -> Self {
+        Self::from_config(config)
+    }
+
+    /// Alias for [`IngressTable::from_config`].
+    pub fn with_config(config: &tunneld_core::config::OriginConfig) -> Self {
+        Self::from_config(config)
+    }
+
+    /// Alias for [`IngressTable::from_config`].
+    pub fn load_config(config: &tunneld_core::config::OriginConfig) -> Self {
+        Self::from_config(config)
+    }
+
+    /// Alias for [`IngressTable::from_config`].
+    pub fn load(config: &tunneld_core::config::OriginConfig) -> Self {
+        Self::from_config(config)
+    }
+
+    /// Derive the configured stream limit from an [`OriginConfig`].
+    pub fn stream_limit_from_config(config: &tunneld_core::config::OriginConfig) -> usize {
+        config.stream_limit()
+    }
+}
+
+impl From<tunneld_core::config::OriginConfig> for IngressTable {
+    fn from(config: tunneld_core::config::OriginConfig) -> Self {
+        Self::from_config(&config)
+    }
+}
+
+impl From<&tunneld_core::config::OriginConfig> for IngressTable {
+    fn from(config: &tunneld_core::config::OriginConfig) -> Self {
+        Self::from_config(config)
     }
 }
 
