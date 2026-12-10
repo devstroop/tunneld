@@ -44,6 +44,7 @@ arc-swap = "1"
 notify = "7"
 metrics = "0.24"
 metrics-exporter-prometheus = "0.16"
+jsonwebtoken = { version = "12", features = ["rust_crypto", "use_pem"] }
 
 [workspace.lints.clippy]
 while_let_loop = "allow"
