@@ -19,15 +19,23 @@ File example: `examples/origin.toml`. Schema (`OriginConfig`):
 | `remotely_managed` | bool | `false` | Whether config is remotely managed. |
 | `local_target` | string | `null` | Local target for client-access bridge mode. |
 | `route` | string | `null` | Route label registered with the edge. |
-| `l3_enabled` | bool | `false` | Reserved for L3 activation (aliases: `icmp_l3`, `l3`, `enable_l3`, ...). Runtime gate `TUNNELD_L3_ENABLED=1` still required. |
-| `l3_cidr` | string | `null` | CIDR for the L3 interface (alias `l3_cidr`, `icmp_l3_cidr`). |
+| `l3_enabled` | bool | `false` | Reserved for L3 activation. Runtime gate `TUNNELD_L3_ENABLED=1` still required. |
+| `l3_cidr` | string | `null` | CIDR for the L3 interface. |
 | `l3_mtu` | integer (u16) | `null` | MTU for the L3 interface. |
-| `dev_mode` | bool | `false` | Disable auth (loopback only). Aliases: `dev`, `dev-mode`, `insecure`, `allow_unauthenticated`. |
+| `dev_mode` | bool | `false` | Disable auth (loopback only). |
+| `cert_path` | string | `null` | TLS client certificate path (aliases: `cert`, `tls_cert`). |
+| `key_path` | string | `null` | TLS client key path. |
+| `certs_dir` | string | `null` | Directory of TLS certificates. |
+| `ca_path` | string | `null` | CA bundle for verifying the edge. |
+| `pinned_cert` | string | `null` | Pinned edge certificate. |
+| `tls_min_version` | string | `null` | Minimum TLS version (`1.2` or `1.3`). |
+| `post_quantum` | bool | `false` | Use post-quantum crypto provider. |
 
 CLI flags (origin): `--edge`, `--config`, `--account-tag`, `--tunnel-secret`,
 `--ha-connections`, `--target`, `--account`, `--service-token`, `--dev-mode`,
 `--management-listen`, `--management-label`, `--management-service-ip`,
-`--management-diagnostics`, `--management-token`.
+`--management-diagnostics`, `--management-token`,
+`--cert`, `--key`, `--certs-dir`, `--ca`, `--pinned-cert`, `--tls-min`.
 
 ## Edge (`tunneld-edge`)
 
@@ -38,15 +46,32 @@ File example: `examples/edge.toml`. Schema (`EdgeConfig`):
 | `listen` | string | `""` | Listen address (overrides `--listen`). |
 | `domain` | string | `""` | Domain/SNI hint. |
 | `service_token` | string | `null` | Service token (hashed for client auth). |
-| `service_token_hash` | string | `null` | Pre-hashed service token (hex, 32 bytes). |
-| `max_connections` | integer | `null` | Maximum concurrent edge connections (QUIC and TCP fallback). |
-| `l3_enabled` | bool | `false` | Reserved L3 flag (same aliases as origin). |
+| `service_token_hash` | string | `null` | Pre-hashed service token (Argon2id PHC or hex). |
+| `access_token` | string | `null` | Zero Trust access token (hashed). |
+| `access_token_hash` | string | `null` | Pre-hashed access token. |
+| `max_connections` | integer | `null` | Maximum concurrent edge connections. |
+| `max_connections_per_tenant` | integer | `null` | Default per-tenant connection limit. |
+| `default_tenant_max_connections` | integer | `null` | Fallback per-tenant limit. |
+| `default_tenant_quota` | object | `null` | Default tenant quota. |
+| `tenant_quotas` | array | `[]` | Per-tenant quota overrides. |
+| `tenants` | array | `[]` | Tenant definitions. |
+| `tenant_limits` | array | `[]` | Per-tenant connection limits. |
+| `l3_enabled` | bool | `false` | Reserved L3 flag. |
 | `l3_cidr` | string | `null` | L3 CIDR. |
 | `l3_mtu` | integer (u16) | `null` | L3 MTU. |
 | `dev_mode` | bool | `false` | Disable auth (loopback only). |
+| `cert_path` | string | `null` | TLS server certificate. |
+| `key_path` | string | `null` | TLS server key. |
+| `certs_dir` | string | `null` | Directory of TLS certificates (SNI). |
+| `ca_path` | string | `null` | CA bundle. |
+| `pinned_cert` | string | `null` | Pinned certificate. |
+| `tls_min_version` | string | `null` | Minimum TLS version. |
+| `post_quantum` | bool | `false` | Use post-quantum crypto provider. |
 
 CLI flags (edge): `--listen`, `--config`, `--service-token`,
-`--service-token-hash`, `--dev-mode`, `--admin-listen`, `--admin-token`.
+`--service-token-hash`, `--access-token`, `--access-token-hash`,
+`--max-connections`, `--dev-mode`, `--admin-listen`, `--admin-token`,
+`--cert`, `--key`, `--certs-dir`, `--ca`, `--pinned-cert`, `--tls-min`.
 
 ## Client (`tunneld-client`)
 
@@ -62,9 +87,19 @@ File example: `examples/client.toml`. Schema (`ClientConfig`):
 | `l3_cidr` | string | `null` | L3 CIDR. |
 | `l3_mtu` | integer (u16) | `null` | L3 MTU. |
 | `dev_mode` | bool | `false` | Disable auth (loopback only). |
+| `ca_path` | string | `null` | CA bundle for verifying the edge. |
+| `pinned_cert` | string | `null` | Pinned edge certificate. |
+| `tls_min_version` | string | `null` | Minimum TLS version. |
+| `post_quantum` | bool | `false` | Use post-quantum crypto provider. |
 
 CLI flags (client): `--config`, `--edge`, `--service-token`,
 `--local-listen`, `--target`, `--dev-mode`.
+
+## L3 / split tunnel
+
+`L3Config` fields: `enabled`, `cidr`, `mtu`, `origin_ip`,
+`include_routes` (CIDRs routed through the tunnel; empty = all),
+`exclude_routes` (CIDRs excluded from the tunnel).
 
 ## Environment variables
 
@@ -74,10 +109,15 @@ CLI flags (client): `--config`, `--edge`, `--service-token`,
 | `TUNNELD_L3_IFACE` | TUN interface name (default `tun-tunneld`). |
 | `TUNNELD_L3_IP` | TUN IP address (origin default `10.0.0.1`, client default `10.0.0.2`). |
 | `TUNNELD_PRIVILEGED_E2E=1` | Enable privileged TUN integration tests. |
+| `TUNNELD_POST_QUANTUM=1` | Use post-quantum crypto provider. |
+| `TUNNELD_TUNNEL_SECRET` | Hashed into edge service token at startup. |
+| `TUNNELD_ACCESS_TOKEN` | Hashed into edge access token at startup. |
+| `TUNNELD_ACCESS_TOKEN_HASH` | Pre-hashed edge access token. |
 | `RUST_LOG` | Tracing filter (e.g. `info`, `tunneld_edge=debug`). |
 
 ## Hot reload
 
 Origins in config-managed mode watch their config file (via `notify`) and
 hot-reload on change. `applied_version` and `remotely_managed` are preserved
-across reloads. Other binaries read config once at startup.
+across reloads. Other binaries read config once at startup. Ingress tables can
+be swapped at runtime via `replace_ingress_table` while preserving health state.
