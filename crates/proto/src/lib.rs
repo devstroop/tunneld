@@ -352,3 +352,54 @@ mod tests {
         assert!(matches!(res, Err(ProtoError::FrameTooLarge(_, _))));
     }
 }
+
+#[cfg(test)]
+mod protocol_wiring_tests {
+    use super::*;
+
+    #[test]
+    fn send_local_configuration_roundtrip() {
+        let msg = SendLocalConfiguration {
+            config_hash: 42,
+            routes: vec![1, 2, 3],
+        };
+        let bytes = encode(&msg).unwrap();
+        let dec: SendLocalConfiguration = decode(&bytes).unwrap();
+        assert_eq!(dec.config_hash, 42);
+        assert_eq!(dec.routes, vec![1, 2, 3]);
+        let env = Envelope::new(MessageKind::SendLocalConfiguration, bytes);
+        let env_bytes = encode(&env).unwrap();
+        let env_dec: Envelope = decode(&env_bytes).unwrap();
+        assert_eq!(env_dec.kind, MessageKind::SendLocalConfiguration);
+    }
+
+    #[test]
+    fn heartbeat_envelope_roundtrip() {
+        let env = Envelope::new(MessageKind::Heartbeat, vec![]);
+        let bytes = encode(&env).unwrap();
+        let dec: Envelope = decode(&bytes).unwrap();
+        assert_eq!(dec.kind, MessageKind::Heartbeat);
+        let ack = Envelope::new(MessageKind::HeartbeatAck, vec![]);
+        let ack_bytes = encode(&ack).unwrap();
+        let ack_dec: Envelope = decode(&ack_bytes).unwrap();
+        assert_eq!(ack_dec.kind, MessageKind::HeartbeatAck);
+    }
+
+    #[test]
+    fn datagram_session_roundtrip() {
+        let reg = RegisterDatagramSession {
+            session_id: 7,
+            dst_ip: vec![127, 0, 0, 1],
+            dst_port: 8080,
+            close_after_idle_ms: 1000,
+        };
+        let bytes = encode(&reg).unwrap();
+        let dec: RegisterDatagramSession = decode(&bytes).unwrap();
+        assert_eq!(dec.session_id, 7);
+        assert_eq!(dec.dst_port, 8080);
+        let env = Envelope::new(MessageKind::RegisterDatagramSession, bytes);
+        let env_bytes = encode(&env).unwrap();
+        let env_dec: Envelope = decode(&env_bytes).unwrap();
+        assert_eq!(env_dec.kind, MessageKind::RegisterDatagramSession);
+    }
+}
