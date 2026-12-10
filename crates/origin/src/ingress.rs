@@ -593,15 +593,15 @@ mod tests {
         use std::time::Instant;
         let mut rules = Vec::new();
         for i in 0..1_000 {
-            let mut r = IngressRule::new(
-                &format!("host{}.example.com", i),
-                "/",
-                "http://127.0.0.1:1",
-            );
+            let mut r =
+                IngressRule::new(&format!("host{}.example.com", i), "/", "http://127.0.0.1:1");
             r.weight = (i as u32 % 5) + 1;
             rules.push(r);
         }
-        let table = IngressTable { rules, counter: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)) };
+        let table = IngressTable {
+            rules,
+            counter: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        };
         let start = Instant::now();
         for i in 0..100 {
             let _ = table.match_rule(&format!("host{}.example.com", i % 1_000), "/api");
