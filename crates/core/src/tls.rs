@@ -1,6 +1,6 @@
 use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig, ServerConfig};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 #[cfg(feature = "dev-tls")]
 pub fn dev_client_config() -> Arc<ClientConfig> {
@@ -76,8 +76,18 @@ fn post_quantum_enabled() -> bool {
         .unwrap_or(false)
 }
 
+static CRYPTO_PQ: OnceLock<bool> = OnceLock::new();
+
 pub fn install_crypto() {
-    let pq = post_quantum_enabled();
+    let requested = post_quantum_enabled();
+    let pq = *CRYPTO_PQ.get_or_init(|| requested);
+    if pq != requested {
+        tracing::warn!(
+            requested_pq = requested,
+            installed_pq = pq,
+            "TUNNELD_POST_QUANTUM changed after crypto provider selection; using previously selected setting"
+        );
+    }
     if let Some(existing) = rustls::crypto::CryptoProvider::get_default() {
         // A provider is already installed; rustls does not allow replacing it.
         // Warn if its post-quantum capability does not match the requested
@@ -96,9 +106,13 @@ pub fn install_crypto() {
         return;
     }
     if pq {
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        if let Err(err) = rustls::crypto::aws_lc_rs::default_provider().install_default() {
+            tracing::warn!(?err, "failed to install aws-lc-rs crypto provider");
+        }
     } else {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        if let Err(err) = rustls::crypto::ring::default_provider().install_default() {
+            tracing::warn!(?err, "failed to install ring crypto provider");
+        }
     }
 }
 
