@@ -429,8 +429,9 @@ pub async fn run_origin(
     // allocation reusing an address is not mistaken for an already-started one.
     use std::collections::HashMap;
     use std::sync::{Arc, LazyLock, Mutex, Weak};
-    static STARTED: LazyLock<Mutex<HashMap<usize, Weak<arc_swap::ArcSwap<crate::ingress::IngressTable>>>>> =
-        LazyLock::new(|| Mutex::new(HashMap::new()));
+    static STARTED: LazyLock<
+        Mutex<HashMap<usize, Weak<arc_swap::ArcSwap<crate::ingress::IngressTable>>>>,
+    > = LazyLock::new(|| Mutex::new(HashMap::new()));
     let key = Arc::as_ptr(&ingress) as usize;
     let newly_started = {
         let mut guard = STARTED.lock().unwrap_or_else(|e| e.into_inner());

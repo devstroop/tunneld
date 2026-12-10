@@ -8,7 +8,8 @@ pub mod supervisor;
 pub use connection::OriginConnection;
 pub use error::*;
 pub use ingress::{
-    replace_ingress_table, run_health_checks, IngressRule, IngressTable, SharedIngress, WeakIngress, IntoWeakIngress,
+    replace_ingress_table, run_health_checks, IngressRule, IngressTable, IntoWeakIngress,
+    SharedIngress, WeakIngress,
 };
 pub use origin_agent::OriginAgent;
 pub use proxy::{handle_data_stream, run_origin};

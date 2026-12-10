@@ -107,7 +107,6 @@ impl ClientIpAllocator {
     }
 }
 
-
 /// Split-tunnel decision: returns true if `ip` should be routed through the
 /// tunnel given include/exclude CIDR lists.
 pub fn split_tunnel_allowed(ip: IpAddr, includes: &[String], excludes: &[String]) -> bool {
@@ -137,7 +136,6 @@ fn cidr_contains(cidr: &str, ip: IpAddr) -> bool {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,11 +159,27 @@ mod tests {
         use std::net::IpAddr;
         let includes = vec!["10.0.0.0/8".to_string()];
         let excludes = vec!["10.1.2.3/32".to_string()];
-        assert!(!split_tunnel_allowed("10.1.2.3".parse::<IpAddr>().unwrap(), &includes, &excludes));
-        assert!(split_tunnel_allowed("10.5.0.1".parse::<IpAddr>().unwrap(), &includes, &excludes));
-        assert!(!split_tunnel_allowed("192.168.1.1".parse::<IpAddr>().unwrap(), &includes, &excludes));
+        assert!(!split_tunnel_allowed(
+            "10.1.2.3".parse::<IpAddr>().unwrap(),
+            &includes,
+            &excludes
+        ));
+        assert!(split_tunnel_allowed(
+            "10.5.0.1".parse::<IpAddr>().unwrap(),
+            &includes,
+            &excludes
+        ));
+        assert!(!split_tunnel_allowed(
+            "192.168.1.1".parse::<IpAddr>().unwrap(),
+            &includes,
+            &excludes
+        ));
         // empty includes => all allowed (subject to excludes)
-        assert!(split_tunnel_allowed("192.168.1.1".parse::<IpAddr>().unwrap(), &[], &[]));
+        assert!(split_tunnel_allowed(
+            "192.168.1.1".parse::<IpAddr>().unwrap(),
+            &[],
+            &[]
+        ));
     }
 
     #[test]

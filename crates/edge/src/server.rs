@@ -236,7 +236,9 @@ pub async fn run_edge(config: EdgeConfig, state: Arc<EdgeState>) -> anyhow::Resu
             Ok(h) => access_hash = Some(h),
             Err(e) => {
                 tracing::error!(%e, "failed to hash access token");
-                return Err(anyhow::anyhow!("failed to hash configured access token: {e}"));
+                return Err(anyhow::anyhow!(
+                    "failed to hash configured access token: {e}"
+                ));
             }
         }
     } else if let Some(hash) = &config.access_token_hash {
