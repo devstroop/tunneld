@@ -14,6 +14,17 @@ pub fn dev_client_config() -> Arc<ClientConfig> {
 }
 
 #[cfg(feature = "dev-tls")]
+pub fn dev_http2_client_config() -> Arc<ClientConfig> {
+    install_crypto();
+    let mut cfg = ClientConfig::builder()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(NoVerifier))
+        .with_no_client_auth();
+    cfg.alpn_protocols = vec![b"h2".to_vec()];
+    Arc::new(cfg)
+}
+
+#[cfg(feature = "dev-tls")]
 #[derive(Debug)]
 struct NoVerifier;
 #[cfg(feature = "dev-tls")]
@@ -62,7 +73,7 @@ pub fn dev_server_config() -> Arc<ServerConfig> {
         .with_no_client_auth()
         .with_single_cert(vec![cert_der], key_der.into())
         .unwrap();
-    cfg.alpn_protocols = vec![b"tunneld/1".to_vec()];
+    cfg.alpn_protocols = vec![b"h2".to_vec(), b"tunneld/1".to_vec()];
     Arc::new(cfg)
 }
 
@@ -447,7 +458,7 @@ pub fn server_config_with_resolver(
     let mut cfg = ServerConfig::builder_with_protocol_versions(&versions)
         .with_no_client_auth()
         .with_cert_resolver(resolver);
-    cfg.alpn_protocols = vec![b"tunneld/1".to_vec()];
+    cfg.alpn_protocols = vec![b"h2".to_vec(), b"tunneld/1".to_vec()];
     Arc::new(cfg)
 }
 

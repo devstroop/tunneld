@@ -37,5 +37,6 @@ pub enum TransportError {
     Other(String),
 }
 
+pub mod http2;
 pub mod quic;
 pub mod yamux;

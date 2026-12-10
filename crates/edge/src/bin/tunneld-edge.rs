@@ -10,6 +10,7 @@ use quinn::crypto::rustls::QuicServerConfig;
 use tunneld_core::config::EdgeConfig;
 #[cfg(feature = "dev-tls")]
 use tunneld_core::tls::dev_server_config;
+use tunneld_core::transport::http2::Http2Transport;
 use tunneld_core::transport::quic::QuinnBiStream;
 use tunneld_core::transport::yamux::YamuxTransport;
 use tunneld_core::TunnelTransport;
@@ -395,15 +396,63 @@ async fn main() -> anyhow::Result<()> {
                 _ = shutdown_tcp.cancelled() => break,
                 res = tcp_listener.accept() => {
                     match res {
-                        Ok((stream, peer)) => {
+                        Ok((mut stream, peer)) => {
                             let cfg = tcp_tls_cfg.clone();
                             let admin_registry = tcp_admin_registry.clone();
                             let expected = tcp_expected.clone();
                             let dev_mode = tcp_dev_mode;
                             let peer_addr = peer;
+                            let permit = if let Some(sem) = &tcp_conn_semaphore {
+                                match sem.clone().try_acquire_owned() {
+                                    Ok(p) => Some(p),
+                                    Err(_) => {
+                                        tracing::warn!(%peer, "max connections reached; rejecting TCP fallback");
+                                        let _ = stream.shutdown().await;
+                                        continue;
+                                    }
+                                }
+                            } else {
+                                None
+                            };
                             tokio::spawn(async move {
-                                match YamuxTransport::accept_tls(stream, cfg).await {
-                                    Ok(t) => handle_transport(Box::new(t), admin_registry, expected, dev_mode, peer_addr).await,
+                                let _permit = permit;
+                                let acceptor = tokio_rustls::TlsAcceptor::from(cfg.clone());
+                                match acceptor.accept(stream).await {
+                                    Ok(tls) => {
+                                        let is_h2 = tls
+                                            .get_ref()
+                                            .1
+                                            .alpn_protocol()
+                                            .map(|p| p == b"h2")
+                                            .unwrap_or(false);
+                                        if is_h2 {
+                                            match Http2Transport::server_handshake(tls).await {
+                                                Ok(t) => {
+                                                    handle_transport(
+                                                        Box::new(t),
+                                                        admin_registry,
+                                                        expected,
+                                                        dev_mode,
+                                                        peer_addr,
+                                                    )
+                                                    .await
+                                                }
+                                                Err(e) => {
+                                                    tracing::warn!(%peer, %e, "http2 accept error")
+                                                }
+                                            }
+                                        } else {
+                                            let transport = YamuxTransport::new_server_io(tls);
+                                            handle_transport(
+                                                Box::new(transport),
+                                                admin_registry,
+                                                expected,
+                                                dev_mode,
+                                                peer_addr,
+                                            )
+                                            .await;
+                                        }
+                                    }
                                     Err(e) => tracing::warn!(%peer, %e, "tls accept error"),
                                 }
                             });
@@ -837,6 +886,9 @@ async fn handle_transport(
                 if send.flush().await.is_err() {
                     break;
                 }
+                // Cleanly close the response stream so peers do not observe
+                // a CANCEL reset when the handle is dropped.
+                let _ = send.shutdown().await;
                 // Return to accept_bi immediately to service subsequent streams.
             }
             Err(e) => {
