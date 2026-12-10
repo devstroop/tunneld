@@ -1,17 +1,19 @@
 //! Admin REST + WebSocket API + metrics for tunneld-edge.
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, FromRequestParts, Query};
+use axum::extract::{ConnectInfo, FromRequestParts, Path, Query};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Extension;
 use axum::{Json, Router};
 use http::request::Parts;
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::HashSet;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
@@ -64,6 +66,8 @@ pub struct TenantInfo {
 pub struct Registry {
     // tunnel_id (hex) -> connections
     inner: Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<ConnectionInfo>>>>,
+    draining_tunnels: Arc<std::sync::Mutex<HashSet<String>>>,
+    cordoned: Arc<AtomicBool>,
 }
 
 impl Registry {
@@ -217,6 +221,127 @@ impl Registry {
     pub fn tenant_connection_count(&self, tenant: &str) -> usize {
         self.tenant_usage(tenant).connections
     }
+
+    pub fn drain_tunnel(&self, tunnel_id: &str) -> bool {
+        let key = tunnel_id.to_ascii_lowercase();
+        let exists = {
+            let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            g.contains_key(&key)
+        };
+        if !exists {
+            return false;
+        }
+        let mut draining = self
+            .draining_tunnels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        draining.insert(key);
+        true
+    }
+
+    pub fn undrain_tunnel(&self, tunnel_id: &str) -> bool {
+        let mut draining = self
+            .draining_tunnels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        draining.remove(&tunnel_id.to_ascii_lowercase())
+    }
+
+    pub fn is_tunnel_draining(&self, tunnel_id: &str) -> bool {
+        let draining = self
+            .draining_tunnels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        draining.contains(&tunnel_id.to_ascii_lowercase())
+    }
+
+    pub fn draining_tunnels(&self) -> Vec<String> {
+        let draining = self
+            .draining_tunnels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut out: Vec<String> = draining.iter().cloned().collect();
+        out.sort();
+        out
+    }
+
+    pub fn set_cordoned(&self, cordoned: bool) -> bool {
+        self.cordoned.swap(cordoned, Ordering::SeqCst)
+    }
+
+    pub fn is_cordoned(&self) -> bool {
+        self.cordoned.load(Ordering::SeqCst)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AuditEntry {
+    pub id: u64,
+    pub timestamp_secs: u64,
+    pub actor: String,
+    pub action: String,
+    pub target: String,
+    pub detail: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct AuditLog {
+    entries: Arc<std::sync::Mutex<Vec<AuditEntry>>>,
+    next_id: Arc<AtomicU64>,
+    max_entries: usize,
+}
+
+impl Default for AuditLog {
+    fn default() -> Self {
+        Self::new(512)
+    }
+}
+
+impl AuditLog {
+    pub fn new(max_entries: usize) -> Self {
+        Self {
+            entries: Arc::new(std::sync::Mutex::new(Vec::new())),
+            next_id: Arc::new(AtomicU64::new(1)),
+            max_entries: max_entries.max(1),
+        }
+    }
+
+    pub fn record(
+        &self,
+        actor: impl Into<String>,
+        action: impl Into<String>,
+        target: impl Into<String>,
+        detail: Option<String>,
+    ) -> AuditEntry {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let entry = AuditEntry {
+            id: self.next_id.fetch_add(1, Ordering::Relaxed),
+            timestamp_secs: now,
+            actor: actor.into(),
+            action: action.into(),
+            target: target.into(),
+            detail,
+        };
+        let mut g = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        g.push(entry.clone());
+        if g.len() > self.max_entries {
+            let overflow = g.len() - self.max_entries;
+            g.drain(0..overflow);
+        }
+        entry
+    }
+
+    pub fn list(&self, limit: Option<usize>) -> Vec<AuditEntry> {
+        let g = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out: Vec<AuditEntry> = g.iter().rev().cloned().collect();
+        if let Some(n) = limit {
+            out.truncate(n);
+        }
+        out
+    }
 }
 
 #[derive(Clone)]
@@ -226,6 +351,7 @@ pub struct AdminState {
     pub metrics_handle: Option<PrometheusHandle>,
     pub loopback: bool,
     pub rate_limiter: Arc<tunneld_core::auth::RateLimiter>,
+    pub audit_log: Arc<AuditLog>,
 }
 
 static ADMIN_STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -234,6 +360,48 @@ static ADMIN_STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceL
 pub struct AdminConfig {
     pub listen: SocketAddr,
     pub admin_token: Option<String>,
+}
+
+pub fn build_admin_router(state: Arc<AdminState>) -> Router {
+    Router::new()
+        .route("/ping", get(ping))
+        .route("/health", get(health))
+        .route("/healthz", get(health))
+        .route("/ready", get(ready))
+        .route("/version", get(version))
+        .route("/metrics", get(metrics_handler))
+        .route("/admin/tunnels", get(list_tunnels))
+        .route("/tunnels", get(list_tunnels))
+        .route("/api/tunnels", get(list_tunnels))
+        .route("/api/v1/tunnels", get(list_tunnels))
+        .route("/admin/tunnels/{id}/drain", post(drain_tunnel_handler))
+        .route("/api/v1/tunnels/{id}/drain", post(drain_tunnel_handler))
+        .route("/admin/connections", get(list_connections))
+        .route("/connections", get(list_connections))
+        .route("/admin/registry", get(registry_status))
+        .route("/registry", get(registry_status))
+        .route("/status", get(registry_status))
+        .route("/admin/tenants", get(list_tenants_admin))
+        .route("/tenants", get(list_tenants_admin))
+        .route("/api/tenants", get(list_tenants_admin))
+        .route("/api/v1/tenants", get(list_tenants_admin))
+        .route("/admin/usage", get(list_usage_admin))
+        .route("/usage", get(list_usage_admin))
+        .route("/api/usage", get(list_usage_admin))
+        .route("/api/v1/usage", get(list_usage_admin))
+        .route(
+            "/admin/cordon",
+            get(get_cordon_handler).post(post_cordon_handler),
+        )
+        .route(
+            "/api/v1/cordon",
+            get(get_cordon_handler).post(post_cordon_handler),
+        )
+        .route("/admin/audit", get(list_audit_handler))
+        .route("/api/v1/audit", get(list_audit_handler))
+        .route("/admin/ws", get(admin_ws))
+        .route("/ws", get(admin_ws))
+        .layer(Extension(state))
 }
 
 pub async fn serve_admin(config: AdminConfig, registry: Registry) -> anyhow::Result<()> {
@@ -269,35 +437,10 @@ async fn serve_admin_inner(
             1000,
             std::time::Duration::from_secs(60),
         )),
+        audit_log: Arc::new(AuditLog::default()),
     });
 
-    let router = Router::new()
-        .route("/ping", get(ping))
-        .route("/health", get(health))
-        .route("/healthz", get(health))
-        .route("/ready", get(ready))
-        .route("/version", get(version))
-        .route("/metrics", get(metrics_handler))
-        .route("/admin/tunnels", get(list_tunnels))
-        .route("/tunnels", get(list_tunnels))
-        .route("/api/tunnels", get(list_tunnels))
-        .route("/api/v1/tunnels", get(list_tunnels))
-        .route("/admin/connections", get(list_connections))
-        .route("/connections", get(list_connections))
-        .route("/admin/registry", get(registry_status))
-        .route("/registry", get(registry_status))
-        .route("/status", get(registry_status))
-        .route("/admin/tenants", get(list_tenants_admin))
-        .route("/tenants", get(list_tenants_admin))
-        .route("/api/tenants", get(list_tenants_admin))
-        .route("/api/v1/tenants", get(list_tenants_admin))
-        .route("/admin/usage", get(list_usage_admin))
-        .route("/usage", get(list_usage_admin))
-        .route("/api/usage", get(list_usage_admin))
-        .route("/api/v1/usage", get(list_usage_admin))
-        .route("/admin/ws", get(admin_ws))
-        .route("/ws", get(admin_ws))
-        .layer(Extension(state.clone()));
+    let router = build_admin_router(state);
 
     let listener = TcpListener::bind(config.listen).await?;
     tracing::info!(addr = %config.listen, "edge admin server listening");
@@ -575,27 +718,36 @@ fn admin_rate_key(_headers: &HeaderMap, client_addr: ClientAddr) -> String {
     "admin:unknown".to_string()
 }
 
-fn admin_authorized(state: &AdminState, headers: &HeaderMap, q: &AuthQuery) -> bool {
+fn admin_auth_identity(
+    state: &AdminState,
+    headers: &HeaderMap,
+    q: &AuthQuery,
+    client_addr: ClientAddr,
+) -> Option<String> {
+    let peer = client_addr
+        .0
+        .map(|a| a.ip().to_string())
+        .unwrap_or_else(|| "unknown".to_string());
     // allow unauthenticated if token empty and bind is loopback
     let Some(expected) = &state.admin_token else {
-        return state.loopback;
+        return state.loopback.then(|| format!("loopback@{peer}"));
     };
     if expected.is_empty() {
-        return state.loopback;
+        return state.loopback.then(|| format!("loopback@{peer}"));
     }
     for t in [&q.access_token, &q.token, &q.admin_token]
         .into_iter()
         .flatten()
     {
         if t.as_bytes().ct_eq(expected.as_bytes()).into() {
-            return true;
+            return Some(format!("token:query@{peer}"));
         }
     }
     if let Some(v) = headers.get("authorization") {
         if let Ok(s) = v.to_str() {
             if let Some(tok) = s.strip_prefix("Bearer ") {
                 if tok.as_bytes().ct_eq(expected.as_bytes()).into() {
-                    return true;
+                    return Some(format!("token:bearer@{peer}"));
                 }
             }
         }
@@ -603,11 +755,148 @@ fn admin_authorized(state: &AdminState, headers: &HeaderMap, q: &AuthQuery) -> b
     if let Some(v) = headers.get("x-admin-token") {
         if let Ok(s) = v.to_str() {
             if s.as_bytes().ct_eq(expected.as_bytes()).into() {
-                return true;
+                return Some(format!("token:x-admin-token@{peer}"));
             }
         }
     }
-    false
+    None
+}
+
+fn admin_authorized(state: &AdminState, headers: &HeaderMap, q: &AuthQuery) -> bool {
+    admin_auth_identity(state, headers, q, ClientAddr(None)).is_some()
+}
+
+#[derive(Deserialize, Default)]
+struct CordonRequest {
+    #[serde(default)]
+    cordoned: Option<bool>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct AuditQuery {
+    #[serde(default)]
+    access_token: Option<String>,
+    #[serde(default)]
+    token: Option<String>,
+    #[serde(default)]
+    admin_token: Option<String>,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+async fn drain_tunnel_handler(
+    Extension(state): Extension<Arc<AdminState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
+) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    let Some(actor) = admin_auth_identity(&state, &headers, &q, client_addr) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if !state.registry.drain_tunnel(&id) {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"error": "tunnel not found", "tunnel_id": id})),
+        )
+            .into_response();
+    }
+    let entry = state.audit_log.record(
+        actor,
+        "tunnel.drain",
+        id.clone(),
+        Some("marked draining via admin API".to_string()),
+    );
+    Json(json!({
+        "status": "draining",
+        "tunnel_id": id,
+        "audit_id": entry.id,
+    }))
+    .into_response()
+}
+
+async fn get_cordon_handler(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
+) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    if !admin_authorized(&state, &headers, &q) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(json!({
+        "cordoned": state.registry.is_cordoned(),
+        "draining_tunnels": state.registry.draining_tunnels(),
+    }))
+    .into_response()
+}
+
+async fn post_cordon_handler(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
+    body: Option<Json<CordonRequest>>,
+) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    let Some(actor) = admin_auth_identity(&state, &headers, &q, client_addr) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let req = body.map(|b| b.0).unwrap_or_default();
+    let cordoned = req.cordoned.unwrap_or(true);
+    let prev = state.registry.set_cordoned(cordoned);
+    let action = if cordoned {
+        "edge.cordon"
+    } else {
+        "edge.uncordon"
+    };
+    let entry = state.audit_log.record(
+        actor,
+        action,
+        "edge",
+        req.reason,
+    );
+    Json(json!({
+        "cordoned": cordoned,
+        "previous": prev,
+        "audit_id": entry.id,
+    }))
+    .into_response()
+}
+
+async fn list_audit_handler(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuditQuery>,
+    client_addr: ClientAddr,
+) -> Response {
+    let rate_key = admin_rate_key(&headers, client_addr);
+    if !state.rate_limiter.check(&rate_key) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    let auth_q = AuthQuery {
+        access_token: q.access_token,
+        token: q.token,
+        admin_token: q.admin_token,
+    };
+    if !admin_authorized(&state, &headers, &auth_q) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let entries = state.audit_log.list(q.limit);
+    Json(entries).into_response()
 }
 
 pub fn hex_encode(bytes: &[u8]) -> String {
@@ -618,4 +907,123 @@ pub fn hex_encode(bytes: &[u8]) -> String {
         out.push(HEX[(b & 0x0f) as usize] as char);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    async fn send_http(addr: SocketAddr, req: &str) -> String {
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let mut buf = Vec::new();
+        let _ = stream.read_to_end(&mut buf).await.unwrap();
+        String::from_utf8_lossy(&buf).into_owned()
+    }
+
+    #[test]
+    fn audit_log_caps_entries_and_returns_newest_first() {
+        let log = AuditLog::new(2);
+        log.record("a", "act1", "t1", None);
+        log.record("b", "act2", "t2", Some("d2".into()));
+        log.record("c", "act3", "t3", None);
+        let items = log.list(None);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].action, "act3");
+        assert_eq!(items[1].action, "act2");
+    }
+
+    #[tokio::test]
+    async fn mutating_control_api_drain_cordon_and_audit() {
+        let registry = Registry::new();
+        let tid = [0xab; 16];
+        let tid_hex = hex_encode(&tid);
+        registry.register(
+            tid,
+            ConnectionInfo {
+                conn_uuid: "conn-1".into(),
+                tunnel_id: tid_hex.clone(),
+                account_tag: "acct-1".into(),
+                tenant_id: "acct-1".into(),
+                tenant: "acct-1".into(),
+                account_id: "acct-1".into(),
+                account: "acct-1".into(),
+                remote: "127.0.0.1:9000".into(),
+            },
+        );
+
+        let state = Arc::new(AdminState {
+            admin_token: Some("secret-tok".into()),
+            registry: registry.clone(),
+            metrics_handle: None,
+            loopback: true,
+            rate_limiter: Arc::new(tunneld_core::auth::RateLimiter::new(
+                1000,
+                std::time::Duration::from_secs(60),
+            )),
+            audit_log: Arc::new(AuditLog::default()),
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let router = build_admin_router(state.clone());
+        let srv = tokio::spawn(async move {
+            let _ = axum::serve(
+                listener,
+                router.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await;
+        });
+
+        // Unauthorized without token
+        let resp = send_http(
+            addr,
+            &format!(
+                "POST /admin/tunnels/{}/drain HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                tid_hex
+            ),
+        )
+        .await;
+        assert!(resp.starts_with("HTTP/1.1 401"), "resp={resp}");
+
+        // Authorized drain
+        let resp = send_http(
+            addr,
+            &format!(
+                "POST /admin/tunnels/{}/drain HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer secret-tok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                tid_hex
+            ),
+        )
+        .await;
+        assert!(resp.starts_with("HTTP/1.1 200"), "resp={resp}");
+        assert!(registry.is_tunnel_draining(&tid_hex));
+
+        // Cordon edge
+        let body = r#"{"cordoned":true,"reason":"maintenance"}"#;
+        let resp = send_http(
+            addr,
+            &format!(
+                "POST /admin/cordon HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer secret-tok\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            ),
+        )
+        .await;
+        assert!(resp.starts_with("HTTP/1.1 200"), "resp={resp}");
+        assert!(registry.is_cordoned());
+
+        // Audit log contains both actions
+        let resp = send_http(
+            addr,
+            "GET /admin/audit?limit=10 HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer secret-tok\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(resp.starts_with("HTTP/1.1 200"), "resp={resp}");
+        assert!(resp.contains("edge.cordon"), "resp={resp}");
+        assert!(resp.contains("tunnel.drain"), "resp={resp}");
+        assert!(resp.contains("token:bearer@"), "resp={resp}");
+
+        srv.abort();
+    }
 }
