@@ -8,7 +8,8 @@ pub mod supervisor;
 pub use connection::OriginConnection;
 pub use error::*;
 pub use ingress::{
-    replace_ingress_table, run_health_checks, IngressRule, IngressTable, SharedIngress,
+    replace_ingress_table, run_health_checks, IngressRule, IngressTable, IntoWeakIngress,
+    SharedIngress, WeakIngress,
 };
 pub use origin_agent::OriginAgent;
 pub use proxy::{handle_data_stream, run_origin};
@@ -37,7 +38,7 @@ use tunneld_proto::{
 };
 
 fn _install_crypto() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    tunneld_core::tls::install_crypto();
 }
 
 pub async fn run(edge: SocketAddr) -> Result<()> {

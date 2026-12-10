@@ -2533,6 +2533,8 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures",
+ "h2",
+ "http",
  "libc",
  "metrics",
  "metrics-exporter-prometheus",

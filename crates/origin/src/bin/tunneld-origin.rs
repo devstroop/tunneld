@@ -10,6 +10,7 @@ use tokio::time::timeout;
 
 use quinn::crypto::rustls::QuicClientConfig;
 use tunneld_core::tls::dev_client_config;
+use tunneld_core::transport::http2::Http2Transport;
 use tunneld_core::transport::quic::QuinnBiStream;
 use tunneld_core::transport::quic::QuinnTransport;
 use tunneld_core::transport::yamux::YamuxTransport;
@@ -77,7 +78,7 @@ async fn main() -> anyhow::Result<()> {
         .log_sample_rate
         .or_else(tunneld_core::tracing_init::sample_rate_from_env);
     tunneld_core::tracing_init::init_with_options(json_logs, sample_rate, None);
-
+    tunneld_core::tls::install_crypto();
     // metrics
     if tunneld_core::metrics::install_prometheus().await.is_some() {
         tunneld_core::metrics::record_build_info();
@@ -116,15 +117,21 @@ async fn main() -> anyhow::Result<()> {
         let (prefer_quic, addr, server_name) = parse_target(&args.edge)?;
         tracing::info!(%addr, prefer_quic, %server_name, "origin starting (fallback)");
 
-        let client_config = dev_client_config();
-        let quic_client_config = Arc::new(
-            QuicClientConfig::try_from(client_config.as_ref().clone())
-                .map_err(|e| anyhow::anyhow!("{}", e))?,
-        );
-
-        let transport: Box<dyn TunnelTransport> = if !prefer_quic {
+        let http2 = args.edge.starts_with("http2://") || args.edge.starts_with("h2://");
+        let client_config = if http2 {
+            tunneld_core::tls::dev_http2_client_config()
+        } else {
+            dev_client_config()
+        };
+        let transport: Box<dyn TunnelTransport> = if http2 {
+            Box::new(Http2Transport::connect_tcp(addr, client_config.clone(), &server_name).await?)
+        } else if !prefer_quic {
             Box::new(YamuxTransport::connect_tcp(addr, client_config.clone(), &server_name).await?)
         } else {
+            let quic_client_config = Arc::new(
+                QuicClientConfig::try_from(client_config.as_ref().clone())
+                    .map_err(|e| anyhow::anyhow!("{}", e))?,
+            );
             match timeout(
                 Duration::from_secs(3),
                 connect_quic(addr, quic_client_config.clone(), server_name.clone()),
@@ -379,6 +386,10 @@ fn parse_target(s: &str) -> anyhow::Result<(bool, std::net::SocketAddr, String)>
         (false, r)
     } else if let Some(r) = s.strip_prefix("http://") {
         (false, r)
+    } else if let Some(r) = s.strip_prefix("http2://") {
+        (false, r)
+    } else if let Some(r) = s.strip_prefix("h2://") {
+        (false, r)
     } else {
         (true, s)
     };
@@ -457,6 +468,7 @@ async fn register_transport(transport: &dyn TunnelTransport) -> anyhow::Result<(
         send.write_all(&(bytes.len() as u32).to_be_bytes()).await?;
         send.write_all(&bytes).await?;
         send.flush().await?;
+        let _ = send.shutdown().await;
         Ok::<(), std::io::Error>(())
     })
     .await??;
@@ -491,4 +503,6 @@ fn is_fallback_scheme(s: &str) -> bool {
         || s.starts_with("yamux://")
         || s.starts_with("https://")
         || s.starts_with("http://")
+        || s.starts_with("http2://")
+        || s.starts_with("h2://")
 }

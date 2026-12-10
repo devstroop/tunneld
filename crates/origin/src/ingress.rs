@@ -183,6 +183,35 @@ impl IngressTable {
 /// `replace_ingress_table` when swapping tables so the previous counter is
 /// carried over automatically.
 pub type SharedIngress = Arc<ArcSwap<IngressTable>>;
+/// Weak reference to a [`SharedIngress`], used by background tasks so they do
+/// not keep the instance alive.
+pub type WeakIngress = std::sync::Weak<ArcSwap<IngressTable>>;
+
+/// Convert either a strong or weak ingress reference into a [`WeakIngress`].
+///
+/// Callers that hand a weak reference (or a temporary strong reference) to
+/// [`run_health_checks`] must ensure a strong [`SharedIngress`] is retained for
+/// the entire lifetime of the health-check task; otherwise the weak upgrade
+/// fails on the first iteration and probing stops silently (apart from a
+/// warning log).
+pub trait IntoWeakIngress {
+    fn into_weak_ingress(self) -> WeakIngress;
+}
+impl IntoWeakIngress for SharedIngress {
+    fn into_weak_ingress(self) -> WeakIngress {
+        Arc::downgrade(&self)
+    }
+}
+impl IntoWeakIngress for WeakIngress {
+    fn into_weak_ingress(self) -> WeakIngress {
+        self
+    }
+}
+impl IntoWeakIngress for &SharedIngress {
+    fn into_weak_ingress(self) -> WeakIngress {
+        Arc::downgrade(self)
+    }
+}
 
 /// Replace the table stored in `shared` while preserving the previous table's
 /// load-balancing counter.
@@ -216,7 +245,13 @@ pub fn replace_ingress_table(shared: &SharedIngress, mut new_table: IngressTable
     shared.store(Arc::new(new_table));
 }
 
-pub async fn run_health_checks(shared: SharedIngress) {
+/// Run background health checks against the backends referenced by `ingress`.
+///
+/// `ingress` is converted to a weak reference internally, so the caller MUST
+/// keep at least one strong [`SharedIngress`] alive for as long as health
+/// probing should continue; otherwise this task exits on the first iteration.
+pub async fn run_health_checks<I: IntoWeakIngress>(ingress: I) {
+    let weak = ingress.into_weak_ingress();
     use std::collections::{HashMap, HashSet};
     use std::time::Duration;
 
@@ -239,6 +274,13 @@ pub async fn run_health_checks(shared: SharedIngress) {
     let mut previous_arcs: HashSet<usize> = HashSet::new();
 
     loop {
+        let shared = match weak.upgrade() {
+            Some(s) => s,
+            None => {
+                tracing::warn!("ingress table dropped; stopping health checks");
+                return;
+            }
+        };
         let table = shared.load();
 
         // Collect the probe targets up front so we can probe them concurrently
@@ -339,6 +381,7 @@ pub async fn run_health_checks(shared: SharedIngress) {
         streaks.retain(|key, _| active_arcs.contains(key));
         arc_identities.retain(|key, _| active_arcs.contains(key));
 
+        drop(shared);
         tokio::time::sleep(Duration::from_secs(5)).await;
     }
 }
@@ -543,6 +586,27 @@ mod tests {
             .is_none());
         // no method specified => allowed
         assert!(table.match_rule("example.com", "/").is_some());
+    }
+
+    #[test]
+    fn perf_many_rules() {
+        use std::time::Instant;
+        let mut rules = Vec::new();
+        for i in 0..1_000 {
+            let mut r =
+                IngressRule::new(&format!("host{}.example.com", i), "/", "http://127.0.0.1:1");
+            r.weight = (i as u32 % 5) + 1;
+            rules.push(r);
+        }
+        let table = IngressTable {
+            rules,
+            counter: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        };
+        let start = Instant::now();
+        for i in 0..100 {
+            let _ = table.match_rule(&format!("host{}.example.com", i % 1_000), "/api");
+        }
+        assert!(start.elapsed().as_secs() < 5);
     }
 
     #[test]

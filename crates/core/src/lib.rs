@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod config;
+pub mod dns;
 pub mod validation;
 pub use tunneld_proto::packet;
 pub mod backpressure;
@@ -21,6 +22,7 @@ pub mod tun;
 pub use tokio_util::sync::CancellationToken;
 pub use transport::TunnelTransport;
 
+pub use transport::http2::Http2Transport;
 pub use transport::quic::QuinnTransport;
 pub use transport::yamux::YamuxTransport;
 

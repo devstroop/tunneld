@@ -10,6 +10,7 @@ use quinn::crypto::rustls::QuicServerConfig;
 use tunneld_core::config::EdgeConfig;
 #[cfg(feature = "dev-tls")]
 use tunneld_core::tls::dev_server_config;
+use tunneld_core::transport::http2::Http2Transport;
 use tunneld_core::transport::quic::QuinnBiStream;
 use tunneld_core::transport::yamux::YamuxTransport;
 use tunneld_core::TunnelTransport;
@@ -30,6 +31,8 @@ struct Args {
     service_token: Option<String>,
     #[arg(long)]
     service_token_hash: Option<String>,
+    #[arg(long)]
+    max_connections: Option<usize>,
     #[arg(long)]
     access_token: Option<String>,
     #[arg(long)]
@@ -130,7 +133,9 @@ async fn main() -> anyhow::Result<()> {
         .log_sample_rate
         .or_else(tunneld_core::tracing_init::sample_rate_from_env);
     tunneld_core::tracing_init::init_with_options(json_logs, sample_rate, None);
-
+    // Ensure a single, consistent rustls crypto provider is installed before any
+    // TLS key parsing or handshake occurs.
+    tunneld_core::tls::install_crypto();
     let mut cfg: Option<EdgeConfig> = match &args.config {
         Some(p) => Some(tunneld_core::config::load_toml(std::path::Path::new(p))?),
         None => None,
@@ -324,7 +329,14 @@ async fn main() -> anyhow::Result<()> {
         e
     })?;
 
+    let max_connections = args
+        .max_connections
+        .or_else(|| cfg.as_ref().and_then(|c| c.max_connections));
+    let conn_semaphore =
+        max_connections.map(|n| std::sync::Arc::new(tokio::sync::Semaphore::new(n)));
+
     // Spawn QUIC accept loop (rich path).
+    let quic_conn_semaphore = conn_semaphore.clone();
     let quic_registry = registry.clone();
     let quic_admin_registry = admin_registry.clone();
     let quic_expected = expected.clone();
@@ -346,7 +358,22 @@ async fn main() -> anyhow::Result<()> {
                             let admin_registry = quic_admin_registry.clone();
                             let expected = quic_expected.clone();
                             let dev_mode = quic_dev_mode;
-                            tokio::spawn(handle_conn(conn, registry, admin_registry, expected, dev_mode));
+                            let permit = if let Some(sem) = &quic_conn_semaphore {
+                                match sem.clone().try_acquire_owned() {
+                                    Ok(p) => Some(p),
+                                    Err(_) => {
+                                        tracing::warn!("max connections reached; rejecting");
+                                        conn.close(0u32.into(), b"too many connections");
+                                        continue;
+                                    }
+                                }
+                            } else {
+                                None
+                            };
+                            tokio::spawn(async move {
+                                let _permit = permit;
+                                handle_conn(conn, registry, admin_registry, expected, dev_mode).await
+                            });
                         }
                         None => break,
                     }
@@ -357,6 +384,7 @@ async fn main() -> anyhow::Result<()> {
     });
 
     // Spawn TCP accept loop (yamux fallback path).
+    let tcp_conn_semaphore = conn_semaphore.clone();
     let tcp_tls_cfg = tls_server_config.clone();
     let tcp_admin_registry = admin_registry.clone();
     let tcp_expected = expected.clone();
@@ -368,15 +396,63 @@ async fn main() -> anyhow::Result<()> {
                 _ = shutdown_tcp.cancelled() => break,
                 res = tcp_listener.accept() => {
                     match res {
-                        Ok((stream, peer)) => {
+                        Ok((mut stream, peer)) => {
                             let cfg = tcp_tls_cfg.clone();
                             let admin_registry = tcp_admin_registry.clone();
                             let expected = tcp_expected.clone();
                             let dev_mode = tcp_dev_mode;
                             let peer_addr = peer;
+                            let permit = if let Some(sem) = &tcp_conn_semaphore {
+                                match sem.clone().try_acquire_owned() {
+                                    Ok(p) => Some(p),
+                                    Err(_) => {
+                                        tracing::warn!(%peer, "max connections reached; rejecting TCP fallback");
+                                        let _ = stream.shutdown().await;
+                                        continue;
+                                    }
+                                }
+                            } else {
+                                None
+                            };
                             tokio::spawn(async move {
-                                match YamuxTransport::accept_tls(stream, cfg).await {
-                                    Ok(t) => handle_transport(Box::new(t), admin_registry, expected, dev_mode, peer_addr).await,
+                                let _permit = permit;
+                                let acceptor = tokio_rustls::TlsAcceptor::from(cfg.clone());
+                                match acceptor.accept(stream).await {
+                                    Ok(tls) => {
+                                        let is_h2 = tls
+                                            .get_ref()
+                                            .1
+                                            .alpn_protocol()
+                                            .map(|p| p == b"h2")
+                                            .unwrap_or(false);
+                                        if is_h2 {
+                                            match Http2Transport::server_handshake(tls).await {
+                                                Ok(t) => {
+                                                    handle_transport(
+                                                        Box::new(t),
+                                                        admin_registry,
+                                                        expected,
+                                                        dev_mode,
+                                                        peer_addr,
+                                                    )
+                                                    .await
+                                                }
+                                                Err(e) => {
+                                                    tracing::warn!(%peer, %e, "http2 accept error")
+                                                }
+                                            }
+                                        } else {
+                                            let transport = YamuxTransport::new_server_io(tls);
+                                            handle_transport(
+                                                Box::new(transport),
+                                                admin_registry,
+                                                expected,
+                                                dev_mode,
+                                                peer_addr,
+                                            )
+                                            .await;
+                                        }
+                                    }
                                     Err(e) => tracing::warn!(%peer, %e, "tls accept error"),
                                 }
                             });
@@ -810,6 +886,9 @@ async fn handle_transport(
                 if send.flush().await.is_err() {
                     break;
                 }
+                // Cleanly close the response stream so peers do not observe
+                // a CANCEL reset when the handle is dropped.
+                let _ = send.shutdown().await;
                 // Return to accept_bi immediately to service subsequent streams.
             }
             Err(e) => {

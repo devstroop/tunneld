@@ -21,6 +21,8 @@ connections.
 - Primary transport is QUIC (`quinn`) with TLS.
 - A TCP/TLS + yamux fallback path exists for environments where QUIC/UDP is
   blocked (`tcp://`, `tls://`, `yamux://`, `http://`, `https://` schemes).
+- An HTTP/2 CONNECT-tunnel fallback is available (`http2://`, `h2://`) for
+  restricted networks, sharing the TLS listener via ALPN.
 - `TunnelTransport` abstracts bidirectional streams so the control plane can run
   over either transport.
 

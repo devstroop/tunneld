@@ -1,19 +1,26 @@
 use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig, ServerConfig};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 #[cfg(feature = "dev-tls")]
 pub fn dev_client_config() -> Arc<ClientConfig> {
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        if let Err(err) = rustls::crypto::ring::default_provider().install_default() {
-            tracing::trace!(?err, "rustls default crypto provider already installed");
-        }
-    }
+    install_crypto();
     let mut cfg = ClientConfig::builder()
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(NoVerifier))
         .with_no_client_auth();
     cfg.alpn_protocols = vec![b"tunneld/1".to_vec()];
+    Arc::new(cfg)
+}
+
+#[cfg(feature = "dev-tls")]
+pub fn dev_http2_client_config() -> Arc<ClientConfig> {
+    install_crypto();
+    let mut cfg = ClientConfig::builder()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(NoVerifier))
+        .with_no_client_auth();
+    cfg.alpn_protocols = vec![b"h2".to_vec()];
     Arc::new(cfg)
 }
 
@@ -57,11 +64,7 @@ impl rustls::client::danger::ServerCertVerifier for NoVerifier {
 
 #[cfg(feature = "dev-tls")]
 pub fn dev_server_config() -> Arc<ServerConfig> {
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        if let Err(err) = rustls::crypto::ring::default_provider().install_default() {
-            tracing::trace!(?err, "rustls default crypto provider already installed");
-        }
-    }
+    install_crypto();
     let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()])
         .expect("generate dev self-signed certificate");
     let cert_der = cert.cert.der().clone();
@@ -70,7 +73,7 @@ pub fn dev_server_config() -> Arc<ServerConfig> {
         .with_no_client_auth()
         .with_single_cert(vec![cert_der], key_der.into())
         .unwrap();
-    cfg.alpn_protocols = vec![b"tunneld/1".to_vec()];
+    cfg.alpn_protocols = vec![b"h2".to_vec(), b"tunneld/1".to_vec()];
     Arc::new(cfg)
 }
 
@@ -78,9 +81,49 @@ pub fn dev_server_config() -> Arc<ServerConfig> {
 // TLS version helpers
 // ---------------------------------------------------------------------------
 
+fn post_quantum_enabled() -> bool {
+    std::env::var("TUNNELD_POST_QUANTUM")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+}
+
+static CRYPTO_PQ: OnceLock<bool> = OnceLock::new();
+
 pub fn install_crypto() {
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+    let requested = post_quantum_enabled();
+    let pq = *CRYPTO_PQ.get_or_init(|| requested);
+    if pq != requested {
+        tracing::warn!(
+            requested_pq = requested,
+            installed_pq = pq,
+            "TUNNELD_POST_QUANTUM changed after crypto provider selection; using previously selected setting"
+        );
+    }
+    if let Some(existing) = rustls::crypto::CryptoProvider::get_default() {
+        // A provider is already installed; rustls does not allow replacing it.
+        // Warn if its post-quantum capability does not match the requested
+        // setting so the mismatch is not completely silent.
+        let installed_pq = existing.kx_groups.iter().any(|g| {
+            format!("{:?}", g.name()).contains("MLKEM")
+                || format!("{:?}", g.name()).contains("Kyber")
+        });
+        if installed_pq != pq {
+            tracing::warn!(
+                requested_pq = pq,
+                installed_pq = installed_pq,
+                "crypto provider already installed with a different post-quantum setting; TUNNELD_POST_QUANTUM ignored"
+            );
+        }
+        return;
+    }
+    if pq {
+        if let Err(err) = rustls::crypto::aws_lc_rs::default_provider().install_default() {
+            tracing::warn!(?err, "failed to install aws-lc-rs crypto provider");
+        }
+    } else {
+        if let Err(err) = rustls::crypto::ring::default_provider().install_default() {
+            tracing::warn!(?err, "failed to install ring crypto provider");
+        }
     }
 }
 
@@ -388,7 +431,20 @@ pub fn load_certified_key(
         .next()
         .ok_or_else(|| anyhow::anyhow!("no pkcs8 key found"))??;
     let key_der = key;
-    let provider = rustls::crypto::ring::default_provider();
+    // Reuse the provider installed by install_crypto() above so that key
+    // parsing cannot diverge from the active crypto provider. If, for some
+    // reason, no default is installed (e.g. install failed or lost a race),
+    // try installing once more before failing so library/test callers that
+    // have not explicitly installed a provider still succeed.
+    let provider = match rustls::crypto::CryptoProvider::get_default().cloned() {
+        Some(p) => p,
+        None => {
+            install_crypto();
+            rustls::crypto::CryptoProvider::get_default()
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("no crypto provider could be installed"))?
+        }
+    };
     let certified = rustls::sign::CertifiedKey::from_der(certs, key_der.into(), &provider)?;
     Ok(Arc::new(certified))
 }
@@ -402,7 +458,7 @@ pub fn server_config_with_resolver(
     let mut cfg = ServerConfig::builder_with_protocol_versions(&versions)
         .with_no_client_auth()
         .with_cert_resolver(resolver);
-    cfg.alpn_protocols = vec![b"tunneld/1".to_vec()];
+    cfg.alpn_protocols = vec![b"h2".to_vec(), b"tunneld/1".to_vec()];
     Arc::new(cfg)
 }
 
