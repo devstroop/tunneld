@@ -540,6 +540,7 @@ async fn handle_conn(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_stream(
     conn: quinn::Connection,
     mut send: quinn::SendStream,

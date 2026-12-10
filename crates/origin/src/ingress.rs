@@ -84,7 +84,9 @@ impl Default for IngressTable {
         Self {
             rules: Vec::new(),
             counter: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            stream_limiter: std::sync::Arc::new(tunneld_core::backpressure::StreamLimiter::new(4096)),
+            stream_limiter: std::sync::Arc::new(tunneld_core::backpressure::StreamLimiter::new(
+                4096,
+            )),
             id: next_id(),
         }
     }
@@ -566,9 +568,9 @@ impl IngressTable {
         Self {
             rules,
             counter,
-            stream_limiter: std::sync::Arc::new(
-                tunneld_core::backpressure::StreamLimiter::new(max_streams),
-            ),
+            stream_limiter: std::sync::Arc::new(tunneld_core::backpressure::StreamLimiter::new(
+                max_streams,
+            )),
             id: next_id(),
         }
     }

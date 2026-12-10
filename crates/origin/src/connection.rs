@@ -95,10 +95,7 @@ impl OriginConnection {
     }
 
     /// Send this connection's local configuration to the edge.
-    pub async fn send_local_configuration(
-        &self,
-        conn: &QuinnConnection,
-    ) -> anyhow::Result<()> {
+    pub async fn send_local_configuration(&self, conn: &QuinnConnection) -> anyhow::Result<()> {
         let cfg = self.config.load();
         #[derive(serde::Serialize)]
         struct Rule {
@@ -134,10 +131,7 @@ impl OriginConnection {
     }
 
     /// Alias for [`Self::send_local_configuration`].
-    pub async fn send_local_config(
-        &self,
-        conn: &QuinnConnection,
-    ) -> anyhow::Result<()> {
+    pub async fn send_local_config(&self, conn: &QuinnConnection) -> anyhow::Result<()> {
         self.send_local_configuration(conn).await
     }
 

@@ -95,7 +95,8 @@ impl EdgeState {
             }
         }
         let stream_limit = config.stream_limit();
-        state.stream_limiter = Arc::new(tunneld_core::backpressure::StreamLimiter::new(stream_limit));
+        state.stream_limiter =
+            Arc::new(tunneld_core::backpressure::StreamLimiter::new(stream_limit));
         state
     }
 

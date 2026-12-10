@@ -29,9 +29,8 @@ pub async fn handle_data_stream_inner(
     ingress: SharedIngress,
 ) {
     let mut framed = Framed::new(stream, FrameCodec::new());
-    let _bp_guard = tunneld_core::backpressure::BackpressureGuard::new(
-        ingress.load().stream_limiter.clone(),
-    );
+    let _bp_guard =
+        tunneld_core::backpressure::BackpressureGuard::new(ingress.load().stream_limiter.clone());
     if !_bp_guard.acquired() {
         let resp_head = HttpResponseHead {
             status: 503,
