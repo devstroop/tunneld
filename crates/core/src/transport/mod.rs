@@ -39,4 +39,6 @@ pub enum TransportError {
 
 pub mod http2;
 pub mod quic;
+pub mod racing;
+pub use racing::*;
 pub mod yamux;
