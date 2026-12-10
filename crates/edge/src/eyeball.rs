@@ -66,6 +66,17 @@ async fn handle_request(
     state: Arc<EdgeState>,
     req: Request<hyper::body::Incoming>,
 ) -> Result<Response<http_body_util::combinators::BoxBody<Bytes, hyper::Error>>, hyper::Error> {
+    let start = std::time::Instant::now();
+    let _guard = tunneld_core::metrics::http_requests_active_guard();
+    let res = handle_request_inner(state, req).await;
+    tunneld_core::metrics::request_duration_seconds(start.elapsed().as_secs_f64());
+    res
+}
+
+async fn handle_request_inner(
+    state: Arc<EdgeState>,
+    req: Request<hyper::body::Incoming>,
+) -> Result<Response<http_body_util::combinators::BoxBody<Bytes, hyper::Error>>, hyper::Error> {
     let _bp_guard =
         tunneld_core::backpressure::BackpressureGuard::new(state.stream_limiter.clone());
     if !_bp_guard.acquired() {

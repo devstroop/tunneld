@@ -804,6 +804,7 @@ async fn handle_stream(
             send_ack(&mut send, true, None).await?;
 
             let mut client_qs = QuinnBiStream { send, recv };
+            let _stream_guard = tunneld_core::metrics::streams_active_guard();
             let r = tokio::io::copy_bidirectional(&mut client_qs, &mut origin_qs).await;
             tunneld_core::metrics::stream_duration_seconds(_stream_start.elapsed().as_secs_f64());
             if r.is_err() {

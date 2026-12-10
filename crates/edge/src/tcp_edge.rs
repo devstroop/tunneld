@@ -792,6 +792,17 @@ async fn handle_socks_proxy(
 }
 
 async fn handle_http_proxy(
+    client: tokio::net::TcpStream,
+    state: Arc<EdgeState>,
+) -> anyhow::Result<()> {
+    let start = std::time::Instant::now();
+    let _guard = tunneld_core::metrics::proxy_streams_active_guard();
+    let res = handle_http_proxy_inner(client, state).await;
+    tunneld_core::metrics::stream_duration_seconds(start.elapsed().as_secs_f64());
+    res
+}
+
+async fn handle_http_proxy_inner(
     mut client: tokio::net::TcpStream,
     state: Arc<EdgeState>,
 ) -> anyhow::Result<()> {

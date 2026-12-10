@@ -18,6 +18,16 @@ pub async fn handle_data_stream(
     stream: Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>,
     ingress: SharedIngress,
 ) {
+    let start = std::time::Instant::now();
+    let _guard = tunneld_core::metrics::data_streams_active_guard();
+    handle_data_stream_inner(stream, ingress).await;
+    tunneld_core::metrics::stream_duration_seconds(start.elapsed().as_secs_f64());
+}
+
+pub async fn handle_data_stream_inner(
+    stream: Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>,
+    ingress: SharedIngress,
+) {
     let mut framed = Framed::new(stream, FrameCodec::new());
     let _bp_guard = tunneld_core::backpressure::BackpressureGuard::new(
         ingress.load().stream_limiter.clone(),
