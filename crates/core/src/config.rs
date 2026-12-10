@@ -148,6 +148,8 @@ pub struct EdgeConfig {
     pub service_token: Option<String>,
     #[serde(default)]
     pub service_token_hash: Option<String>,
+    #[serde(default, alias = "max_connections", alias = "max-connections")]
+    pub max_connections: Option<usize>,
     #[serde(default, alias = "access_token", alias = "access-token")]
     pub access_token: Option<String>,
     #[serde(default, alias = "access_token_hash", alias = "access-token-hash")]

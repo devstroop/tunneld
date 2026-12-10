@@ -31,6 +31,8 @@ struct Args {
     #[arg(long)]
     service_token_hash: Option<String>,
     #[arg(long)]
+    max_connections: Option<usize>,
+    #[arg(long)]
     access_token: Option<String>,
     #[arg(long)]
     access_token_hash: Option<String>,
@@ -326,7 +328,14 @@ async fn main() -> anyhow::Result<()> {
         e
     })?;
 
+    let max_connections = args
+        .max_connections
+        .or_else(|| cfg.as_ref().and_then(|c| c.max_connections));
+    let conn_semaphore =
+        max_connections.map(|n| std::sync::Arc::new(tokio::sync::Semaphore::new(n)));
+
     // Spawn QUIC accept loop (rich path).
+    let quic_conn_semaphore = conn_semaphore.clone();
     let quic_registry = registry.clone();
     let quic_admin_registry = admin_registry.clone();
     let quic_expected = expected.clone();
@@ -348,7 +357,22 @@ async fn main() -> anyhow::Result<()> {
                             let admin_registry = quic_admin_registry.clone();
                             let expected = quic_expected.clone();
                             let dev_mode = quic_dev_mode;
-                            tokio::spawn(handle_conn(conn, registry, admin_registry, expected, dev_mode));
+                            let permit = if let Some(sem) = &quic_conn_semaphore {
+                                match sem.clone().try_acquire_owned() {
+                                    Ok(p) => Some(p),
+                                    Err(_) => {
+                                        tracing::warn!("max connections reached; rejecting");
+                                        conn.close(0u32.into(), b"too many connections");
+                                        continue;
+                                    }
+                                }
+                            } else {
+                                None
+                            };
+                            tokio::spawn(async move {
+                                let _permit = permit;
+                                handle_conn(conn, registry, admin_registry, expected, dev_mode).await
+                            });
                         }
                         None => break,
                     }
@@ -359,6 +383,7 @@ async fn main() -> anyhow::Result<()> {
     });
 
     // Spawn TCP accept loop (yamux fallback path).
+    let tcp_conn_semaphore = conn_semaphore.clone();
     let tcp_tls_cfg = tls_server_config.clone();
     let tcp_admin_registry = admin_registry.clone();
     let tcp_expected = expected.clone();

@@ -39,6 +39,7 @@ File example: `examples/edge.toml`. Schema (`EdgeConfig`):
 | `domain` | string | `""` | Domain/SNI hint. |
 | `service_token` | string | `null` | Service token (hashed for client auth). |
 | `service_token_hash` | string | `null` | Pre-hashed service token (hex, 32 bytes). |
+| `max_connections` | integer | `null` | Maximum concurrent edge connections (QUIC and TCP fallback). |
 | `l3_enabled` | bool | `false` | Reserved L3 flag (same aliases as origin). |
 | `l3_cidr` | string | `null` | L3 CIDR. |
 | `l3_mtu` | integer (u16) | `null` | L3 MTU. |
