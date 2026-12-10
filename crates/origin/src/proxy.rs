@@ -214,6 +214,227 @@ pub async fn handle_data_stream_inner(
         }
     };
 
+    // ---- L7 middleware pipeline ----
+    // Collect effective configs from direct fields and middleware chain.
+    let mut rate_limits = Vec::new();
+    if let Some(c) = &rule.rate_limit {
+        rate_limits.push(c.clone());
+    }
+    if let Some(c) = &rule.rate_limiting {
+        rate_limits.push(c.clone());
+    }
+    if let Some(c) = &rule.rate_limiter {
+        rate_limits.push(c.clone());
+    }
+    if let Some(c) = &rule.ratelimit {
+        rate_limits.push(c.clone());
+    }
+    let mut headers_cfgs = Vec::new();
+    if let Some(c) = &rule.headers {
+        headers_cfgs.push(c.clone());
+    }
+    if let Some(c) = &rule.header_rewrite {
+        headers_cfgs.push(c.clone());
+    }
+    if let Some(c) = &rule.headers_rewrite {
+        headers_cfgs.push(c.clone());
+    }
+    if let Some(c) = &rule.header_manipulation {
+        headers_cfgs.push(c.clone());
+    }
+    let mut cors_cfgs = Vec::new();
+    if let Some(c) = &rule.cors {
+        cors_cfgs.push(c.clone());
+    }
+    if let Some(c) = &rule.cors_policy {
+        cors_cfgs.push(c.clone());
+    }
+    if let Some(c) = &rule.cors_config {
+        cors_cfgs.push(c.clone());
+    }
+    let mut jwt_cfgs = Vec::new();
+    if let Some(c) = &rule.jwt {
+        jwt_cfgs.push(c.clone());
+    }
+    if let Some(c) = &rule.jwt_verification {
+        jwt_cfgs.push(c.clone());
+    }
+    if let Some(c) = &rule.jwt_auth {
+        jwt_cfgs.push(c.clone());
+    }
+    if let Some(c) = &rule.jwt_config {
+        jwt_cfgs.push(c.clone());
+    }
+    for mw in &rule.middleware {
+        match mw {
+            tunneld_core::config::OriginMiddleware::RateLimit(c)
+            | tunneld_core::config::OriginMiddleware::RateLimiting(c) => {
+                rate_limits.push(c.clone())
+            }
+            tunneld_core::config::OriginMiddleware::Headers(c)
+            | tunneld_core::config::OriginMiddleware::HeaderRewrite(c) => {
+                headers_cfgs.push(c.clone())
+            }
+            tunneld_core::config::OriginMiddleware::Cors(c) => cors_cfgs.push(c.clone()),
+            tunneld_core::config::OriginMiddleware::Jwt(c)
+            | tunneld_core::config::OriginMiddleware::JwtVerification(c) => {
+                jwt_cfgs.push(c.clone())
+            }
+            tunneld_core::config::OriginMiddleware::None => {}
+        }
+    }
+    for v in [
+        &rule.middlewares,
+        &rule.middleware_chain,
+        &rule.middleware_pipeline,
+        &rule.chain,
+    ] {
+        for mw in v {
+            match mw {
+                tunneld_core::config::OriginMiddleware::RateLimit(c)
+                | tunneld_core::config::OriginMiddleware::RateLimiting(c) => {
+                    rate_limits.push(c.clone())
+                }
+                tunneld_core::config::OriginMiddleware::Headers(c)
+                | tunneld_core::config::OriginMiddleware::HeaderRewrite(c) => {
+                    headers_cfgs.push(c.clone())
+                }
+                tunneld_core::config::OriginMiddleware::Cors(c) => cors_cfgs.push(c.clone()),
+                tunneld_core::config::OriginMiddleware::Jwt(c)
+                | tunneld_core::config::OriginMiddleware::JwtVerification(c) => {
+                    jwt_cfgs.push(c.clone())
+                }
+                tunneld_core::config::OriginMiddleware::None => {}
+            }
+        }
+    }
+
+    // JWT verification: every configured (required) policy must pass; a single
+    // failure rejects the request.
+    for cfg in &jwt_cfgs {
+        let required = cfg.required;
+        // Non-required policies are skipped entirely (no verification performed).
+        if !required {
+            continue;
+        }
+        let secret = cfg.secret.clone().unwrap_or_default();
+        let auth_header = head
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+            .and_then(|(_, v)| String::from_utf8(v.clone()).ok())
+            .unwrap_or_default();
+        let token = auth_header
+            .strip_prefix("Bearer ")
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let mut ok = false;
+        if !secret.is_empty() && !token.is_empty() {
+            ok = verify_jwt(cfg, &secret, &token);
+        }
+        if !ok {
+            let resp_head = HttpResponseHead {
+                status: 401,
+                headers: vec![],
+                has_body: true,
+            };
+            if send_head(&mut framed, resp_head).await.is_err() {
+                return;
+            }
+            let _ = send_chunk(
+                &mut framed,
+                BodyChunk {
+                    bytes: b"unauthorized".to_vec(),
+                },
+            )
+            .await;
+            let _ = send_end(&mut framed).await;
+            return;
+        }
+    }
+
+    // Rate limiting
+    for cfg in &rate_limits {
+        let (max, window, burst) = effective_rate_limit(cfg);
+        if max == 0 {
+            continue;
+        }
+        let limiter = get_rate_limiter(&rule, max, window, burst, cfg.key.as_deref()).await;
+        // Determine the client identity used as the rate-limit key. Prefer the
+        // header named by `cfg.key` when configured, falling back to common
+        // forwarding headers, so limits apply per client instead of a single
+        // global bucket for the whole route.
+        let client_id = if let Some(name) = &cfg.key {
+            head.headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                .and_then(|(_, v)| String::from_utf8(v.clone()).ok())
+                .unwrap_or_else(|| "anonymous".to_string())
+        } else {
+            // Do not trust client-supplied forwarding headers by default; they
+            // can be spoofed to obtain a fresh rate-limit bucket. Per-client
+            // limiting requires an explicit cfg.key (or a trusted proxy setup).
+            "anonymous".to_string()
+        };
+        let rate_key = format!("{}:{}", rule.service_url, client_id);
+        if !limiter.check(&rate_key) {
+            let resp_head = HttpResponseHead {
+                status: 429,
+                headers: vec![],
+                has_body: true,
+            };
+            if send_head(&mut framed, resp_head).await.is_err() {
+                return;
+            }
+            let _ = send_chunk(
+                &mut framed,
+                BodyChunk {
+                    bytes: b"rate limit exceeded".to_vec(),
+                },
+            )
+            .await;
+            let _ = send_end(&mut framed).await;
+            return;
+        }
+    }
+
+    // CORS preflight handling
+    let is_preflight = head.method.eq_ignore_ascii_case("OPTIONS")
+        && !cors_cfgs.is_empty()
+        && head
+            .headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("origin"))
+        && head
+            .headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("access-control-request-method"));
+    if is_preflight {
+        let mut resp_headers = Vec::new();
+        for cfg in &cors_cfgs {
+            for (k, v) in cors_headers_for(&head.headers, cfg, true) {
+                resp_headers.push((k, v));
+            }
+        }
+        let resp_head = HttpResponseHead {
+            status: 204,
+            headers: resp_headers,
+            has_body: false,
+        };
+        if send_head(&mut framed, resp_head).await.is_err() {
+            return;
+        }
+        let _ = send_end(&mut framed).await;
+        return;
+    }
+
+    // Request header rewrites
+    let mut upstream_headers = head.headers.clone();
+    for cfg in &headers_cfgs {
+        apply_request_headers(&mut upstream_headers, cfg);
+    }
+
     // Only plain HTTP upstreams are supported by the shared client.
     if rule.service_url.starts_with("https://") {
         tracing::warn!("https upstreams are not supported by the shared HTTP client");
@@ -245,7 +466,7 @@ pub async fn handle_data_stream_inner(
     let mut builder = hyper::Request::builder()
         .method(head.method.as_str())
         .uri(&url);
-    for (k, v) in &head.headers {
+    for (k, v) in &upstream_headers {
         if let Ok(name) = hyper::header::HeaderName::from_bytes(k.as_bytes()) {
             if let Ok(val) = hyper::header::HeaderValue::from_bytes(v) {
                 builder = builder.header(name, val);
@@ -282,11 +503,23 @@ pub async fn handle_data_stream_inner(
     match tokio::time::timeout(std::time::Duration::from_secs(30), client.request(req)).await {
         Ok(Ok(resp)) => {
             let status = resp.status().as_u16();
-            let resp_headers: Vec<(String, Vec<u8>)> = resp
+            let mut resp_headers: Vec<(String, Vec<u8>)> = resp
                 .headers()
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.as_bytes().to_vec()))
                 .collect();
+            // Response header rewrites
+            for cfg in &headers_cfgs {
+                apply_response_headers(&mut resp_headers, cfg);
+            }
+            // CORS headers on actual response
+            for cfg in &cors_cfgs {
+                for (k, v) in cors_headers_for(&head.headers, cfg, false) {
+                    // replace existing
+                    resp_headers.retain(|(ek, _)| !ek.eq_ignore_ascii_case(&k));
+                    resp_headers.push((k, v));
+                }
+            }
             let (_parts, body) = resp.into_parts();
             let collected = match tokio::time::timeout(
                 std::time::Duration::from_secs(30),
@@ -642,4 +875,235 @@ async fn send_simple_error(
         .await;
     }
     let _ = send_end(framed).await;
+}
+
+// ---- L7 middleware helpers ----
+
+fn effective_rate_limit(cfg: &tunneld_core::config::OriginRateLimitConfig) -> (u32, u64, u32) {
+    let max = cfg.max_requests;
+    let max = if max > 0 {
+        max
+    } else if cfg.burst > 0 {
+        cfg.burst
+    } else {
+        0
+    };
+    let window = if cfg.window_seconds > 0 {
+        cfg.window_seconds
+    } else {
+        60
+    };
+    let burst = if cfg.burst > 0 {
+        cfg.burst
+    } else {
+        max
+    };
+    (max, window, burst)
+}
+
+static RATE_LIMITERS: std::sync::OnceLock<
+    tokio::sync::Mutex<
+        std::collections::BTreeMap<String, std::sync::Arc<tunneld_core::auth::RateLimiter>>,
+    >,
+> = std::sync::OnceLock::new();
+
+fn rate_limiter_map() -> &'static tokio::sync::Mutex<
+    std::collections::BTreeMap<String, std::sync::Arc<tunneld_core::auth::RateLimiter>>,
+> {
+    RATE_LIMITERS.get_or_init(|| tokio::sync::Mutex::new(std::collections::BTreeMap::new()))
+}
+
+async fn get_rate_limiter(
+    rule: &crate::ingress::IngressRule,
+    max: u32,
+    window: u64,
+    burst: u32,
+    identity_header: Option<&str>,
+) -> std::sync::Arc<tunneld_core::auth::RateLimiter> {
+    let key = format!(
+        "{}|{}|{}|{}|{}|{}|{}",
+        rule.hostname, rule.path, rule.service_url, max, window, burst,
+        identity_header.unwrap_or("")
+    );
+    // Fast path: reuse an existing limiter without holding the lock during
+    // construction.
+    {
+        let guard = rate_limiter_map().lock().await;
+        if let Some(existing) = guard.get(&key) {
+            return existing.clone();
+        }
+    }
+    let limiter = std::sync::Arc::new(tunneld_core::auth::RateLimiter::new(
+        burst.max(max).max(1),
+        std::time::Duration::from_secs(window.max(1)),
+    ));
+    let mut guard = rate_limiter_map().lock().await;
+    if let Some(existing) = guard.get(&key) {
+        return existing.clone();
+    }
+    // Bound the cache to avoid unbounded growth across config reloads. Evict a
+    // single entry rather than clearing the whole map so existing buckets are
+    // not reset under load.
+    if guard.len() >= 1024 {
+        if let Some(evict) = guard.keys().next().cloned() {
+            guard.remove(&evict);
+        }
+    }
+    guard.insert(key, limiter.clone());
+    limiter
+}
+
+fn verify_jwt(cfg: &tunneld_core::config::OriginJwtConfig, secret: &str, token: &str) -> bool {
+    use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
+    // JWKS-based verification is not implemented; reject explicitly rather
+    // than silently ignoring a configured jwks_url.
+    if cfg.jwks_url.is_some() {
+        return false;
+    }
+    let alg_str = cfg
+        .algorithm
+        .clone()
+        .unwrap_or_else(|| "HS256".to_string());
+    let alg = match alg_str.to_uppercase().as_str() {
+        "HS256" => Algorithm::HS256,
+        "HS384" => Algorithm::HS384,
+        "HS512" => Algorithm::HS512,
+        _ => return false,
+    };
+    let mut validation = Validation::new(alg);
+    if let Some(iss) = &cfg.issuer {
+        validation.set_issuer(&[iss.as_str()]);
+    }
+    if let Some(aud) = &cfg.audience {
+        validation.set_audience(&[aud.as_str()]);
+    }
+    let key = match DecodingKey::from_secret(secret.as_bytes()) {
+        Ok(k) => k,
+        Err(_) => return false,
+    };
+    decode::<serde_json::Value>(token, &key, &validation).is_ok()
+}
+
+fn cors_headers_for(
+    req_headers: &[(String, Vec<u8>)],
+    cfg: &tunneld_core::config::OriginCorsConfig,
+    preflight: bool,
+) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    // origin
+    let origin = req_headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("origin"))
+        .and_then(|(_, v)| String::from_utf8(v.clone()).ok())
+        .unwrap_or_default();
+    let allow_origins = cfg.allow_origins.clone();
+    let allow_origin = if allow_origins.iter().any(|o| o == "*") {
+        // A wildcard origin must not be combined with credentials: reflecting
+        // an arbitrary request origin while emitting
+        // access-control-allow-credentials would allow credentialed cross-origin
+        // requests from any site. In that case do not reflect the origin.
+        if cfg.allow_credentials {
+            String::new()
+        } else if origin.is_empty() {
+            "*".to_string()
+        } else {
+            origin.clone()
+        }
+    } else if !allow_origins.is_empty() {
+        if allow_origins.iter().any(|o| o == &origin) {
+            origin.clone()
+        } else {
+            String::new()
+        }
+    } else if cfg.allow_credentials {
+        // Do not reflect an arbitrary origin when credentials are enabled and
+        // no explicit allow-list is configured.
+        String::new()
+    } else if origin.is_empty() {
+        "*".to_string()
+    } else {
+        origin.clone()
+    };
+    let has_origin = !allow_origin.is_empty();
+    if has_origin {
+        out.push((
+            "access-control-allow-origin".to_string(),
+            allow_origin.into_bytes(),
+        ));
+    }
+    if cfg.allow_credentials && has_origin {
+        out.push((
+            "access-control-allow-credentials".to_string(),
+            b"true".to_vec(),
+        ));
+    }
+    if preflight {
+        let allow_methods = cfg.allow_methods.clone();
+        let methods = if allow_methods.is_empty() {
+            "GET,POST,PUT,DELETE,PATCH,OPTIONS".to_string()
+        } else {
+            allow_methods.join(",")
+        };
+        out.push((
+            "access-control-allow-methods".to_string(),
+            methods.into_bytes(),
+        ));
+        let allow_headers = cfg.allow_headers.clone();
+        let headers = if allow_headers.is_empty() {
+            "Content-Type,Authorization".to_string()
+        } else {
+            allow_headers.join(",")
+        };
+        out.push((
+            "access-control-allow-headers".to_string(),
+            headers.into_bytes(),
+        ));
+        if let Some(max) = cfg.max_age {
+            out.push((
+                "access-control-max-age".to_string(),
+                max.to_string().into_bytes(),
+            ));
+        }
+    } else {
+        let expose_headers = cfg.expose_headers.clone();
+        if !expose_headers.is_empty() {
+            out.push((
+                "access-control-expose-headers".to_string(),
+                expose_headers.join(",").into_bytes(),
+            ));
+        }
+    }
+    out
+}
+
+fn apply_request_headers(
+    headers: &mut Vec<(String, Vec<u8>)>,
+    cfg: &tunneld_core::config::OriginHeaderRewriteConfig,
+) {
+    for name in &cfg.request_remove {
+        headers.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
+    }
+    for (name, value) in &cfg.request_set {
+        headers.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
+        headers.push((name.clone(), value.as_bytes().to_vec()));
+    }
+    for (name, value) in &cfg.request_add {
+        headers.push((name.clone(), value.as_bytes().to_vec()));
+    }
+}
+
+fn apply_response_headers(
+    headers: &mut Vec<(String, Vec<u8>)>,
+    cfg: &tunneld_core::config::OriginHeaderRewriteConfig,
+) {
+    for name in &cfg.response_remove {
+        headers.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
+    }
+    for (name, value) in &cfg.response_set {
+        headers.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
+        headers.push((name.clone(), value.as_bytes().to_vec()));
+    }
+    for (name, value) in &cfg.response_add {
+        headers.push((name.clone(), value.as_bytes().to_vec()));
+    }
 }
