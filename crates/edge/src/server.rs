@@ -4,7 +4,7 @@ use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 use tunneld_proto::{
     self, Envelope, MessageKind, RegisterConnection, RegisterConnectionResponse,
-    UnregisterConnection, UpdateConfiguration, UpdateConfigurationResponse,
+    SendLocalConfiguration, UnregisterConnection, UpdateConfiguration, UpdateConfigurationResponse,
 };
 
 pub struct EdgeServer {
@@ -151,6 +151,17 @@ async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<EdgeRegistry>
                     MessageKind::Heartbeat => {
                         let ack = Envelope::new(MessageKind::HeartbeatAck, vec![]);
                         let _ = write_frame(&mut s, &ack).await;
+                    }
+                    MessageKind::HeartbeatAck => {
+                        let _ = s.finish();
+                    }
+                    MessageKind::SendLocalConfiguration => {
+                        // EdgeRegistry no longer retains local configuration; the
+                        // keyed admin registry is the source of truth. This simple
+                        // server path has no tunnel id in scope, so it does not
+                        // store config.
+                        let _ = tunneld_proto::decode::<SendLocalConfiguration>(&env.payload);
+                        let _ = s.finish();
                     }
                     _ => {
                         let _ = s.finish();
@@ -390,6 +401,9 @@ impl Drop for OriginCleanupGuard {
         }
         self.state.unregister_connection_tenant(self.tunnel_id);
         self.state.unclaim_hostnames_for_tunnel(self.tunnel_id);
+        self.state
+            .admin_registry
+            .remove_local_configuration(self.tunnel_id);
         self.state.connections.remove_if(&self.tunnel_id, |_, v| {
             std::sync::Arc::ptr_eq(v, &self.transport)
         });
@@ -534,7 +548,37 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
     }
     let _ = framed.flush().await;
 
-    // Keep the connection alive; cleanup runs via the guard on scope exit.
-    conn.closed().await;
+    // Keep the connection alive; handle follow-up control messages on the
+    // registration stream until it closes.
+    while let Some(Ok(bytes)) = framed.next().await {
+        if let Ok(env) = tunneld_proto::decode::<Envelope>(&bytes) {
+            match env.kind {
+                MessageKind::SendLocalConfiguration => {
+                    if let Ok(slc) = tunneld_proto::decode::<SendLocalConfiguration>(&env.payload) {
+                        // Key by tunnel id via the admin registry so per-tunnel data
+                        // is retained; the single-slot EdgeRegistry is not used to
+                        // avoid clobbering across origins/tunnels.
+                        state
+                            .admin_registry
+                            .store_local_configuration(reg.tunnel_id, slc);
+                    }
+                }
+                MessageKind::Heartbeat => {
+                    let ack = Envelope::new(MessageKind::HeartbeatAck, vec![]);
+                    if let Ok(b) = tunneld_proto::encode(&ack) {
+                        let _ = framed.send(bytes::Bytes::from(b)).await;
+                        let _ = framed.flush().await;
+                    }
+                }
+                MessageKind::UnregisterConnection => {
+                    if let Ok(u) = tunneld_proto::decode::<UnregisterConnection>(&env.payload) {
+                        state.unregister_connection_tenant(u.conn_uuid);
+                    }
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
     drop(cleanup_guard);
 }

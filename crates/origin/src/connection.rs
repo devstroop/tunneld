@@ -1,14 +1,21 @@
 use crate::ingress::SharedIngress;
 use crate::supervisor::ReloadStatus;
+use bytes::Bytes;
 use quinn::Connection as QuinnConnection;
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
+use tokio::net::UdpSocket;
+use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use tunneld_core::config::{OriginConfig, SharedConfig};
 use tunneld_proto::{
-    self, BodyChunk, BodyEnd, ConnectionOptions, Envelope, HttpRequestHead, HttpResponseHead,
-    MessageKind, RegisterConnection, RegisterConnectionResponse, TcpAck, TcpOpen, TunnelAuth,
-    UnregisterConnection, UpdateConfiguration, UpdateConfigurationResponse,
+    self, decode_datagram, encode_datagram, BodyChunk, BodyEnd, ConnectionOptions, Envelope,
+    HttpRequestHead, HttpResponseHead, MessageKind, RegisterConnection, RegisterConnectionResponse,
+    RegisterDatagramSession, RegisterDatagramSessionResponse, SendLocalConfiguration, TcpAck,
+    TcpOpen, TunnelAuth, UnregisterConnection, UnregisterDatagramSession,
+    UnregisterDatagramSessionResponse, UpdateConfiguration, UpdateConfigurationResponse,
 };
 
 // (endpoint lifetime is managed by keeping a live handle until connect_once returns)
@@ -85,6 +92,53 @@ impl OriginConnection {
                 return;
             }
         }
+    }
+
+    /// Send this connection's local configuration to the edge.
+    pub async fn send_local_configuration(
+        &self,
+        conn: &QuinnConnection,
+    ) -> anyhow::Result<()> {
+        let cfg = self.config.load();
+        #[derive(serde::Serialize)]
+        struct Rule {
+            hostname: String,
+            path: String,
+            service_url: String,
+        }
+        #[derive(serde::Serialize)]
+        struct LocalConfig {
+            rules: Vec<Rule>,
+            route: Option<String>,
+        }
+        let mut rules: Vec<Rule> = Vec::new();
+        if let Some(ing) = &self.ingress {
+            let table = ing.load();
+            rules = table
+                .rules
+                .iter()
+                .map(|r| Rule {
+                    hostname: r.hostname.clone(),
+                    path: r.path.clone(),
+                    service_url: r.service_url.clone(),
+                })
+                .collect();
+        }
+        let lc = LocalConfig {
+            rules,
+            route: cfg.route.clone(),
+        };
+        let routes = serde_json::to_vec(&lc).unwrap_or_default();
+        let config_hash = crate::local_config_hash(&routes);
+        crate::send_local_configuration(conn, config_hash, routes).await
+    }
+
+    /// Alias for [`Self::send_local_configuration`].
+    pub async fn send_local_config(
+        &self,
+        conn: &QuinnConnection,
+    ) -> anyhow::Result<()> {
+        self.send_local_configuration(conn).await
     }
 
     async fn connect_once(
@@ -176,6 +230,39 @@ impl OriginConnection {
             crate::ingress::spawn_health_checks(ing.clone());
         }
 
+        // Send local configuration if the edge requested it.
+        if resp.sync_config {
+            let _ = self.send_local_configuration(&conn).await;
+        }
+
+        // Datagram session state.
+        let sessions: Arc<Mutex<HashMap<u64, Arc<UdpSocket>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let tasks: Arc<Mutex<HashMap<u64, tokio::task::JoinHandle<()>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+
+        // Datagram recv loop: edge -> local sockets.
+        let conn_for_dg = conn.clone();
+        let sessions_for_dg = sessions.clone();
+        let dg_handle = tokio::spawn(async move {
+            loop {
+                match conn_for_dg.read_datagram().await {
+                    Ok(data) => {
+                        if let Some((sid, payload)) = decode_datagram(&data) {
+                            if sid == 0 {
+                                continue;
+                            }
+                            let sock = sessions_for_dg.lock().await.get(&sid).cloned();
+                            if let Some(sock) = sock {
+                                let _ = sock.send(payload).await;
+                            }
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
         // control loop: handle incoming streams from edge + shutdown
         let conn_clone = conn.clone();
         let endpoint_clone = endpoint.clone();
@@ -184,6 +271,9 @@ impl OriginConnection {
         let http_upstream = self.http_upstream;
         let ingress = self.ingress.clone();
         let reload_status = self.reload_status.clone();
+        let sessions_for_ctl = sessions.clone();
+        let tasks_for_ctl = tasks.clone();
+        let conn_for_ctl = conn.clone();
         let handle = tokio::spawn(async move {
             control_loop(
                 conn_clone,
@@ -193,10 +283,14 @@ impl OriginConnection {
                 http_upstream,
                 ingress,
                 reload_status,
+                sessions_for_ctl,
+                tasks_for_ctl,
+                conn_for_ctl,
             )
             .await;
         });
         let mut handle = Some(handle);
+        let mut dg_handle = Some(dg_handle);
 
         // wait for shutdown or connection close
         let clean_shutdown = tokio::select! {
@@ -211,6 +305,8 @@ impl OriginConnection {
                 }
                 conn.close(0u32.into(), b"shutdown");
                 if let Some(h) = handle.take() { let _ = h.await; }
+                if let Some(h) = dg_handle.take() { h.abort(); }
+                for (_, h) in tasks.lock().await.drain() { h.abort(); }
                 true
             }
             _ = async {
@@ -220,6 +316,12 @@ impl OriginConnection {
         if clean_shutdown || self.token.is_cancelled() {
             Ok(())
         } else {
+            if let Some(h) = dg_handle.take() {
+                h.abort();
+            }
+            for (_, h) in tasks.lock().await.drain() {
+                h.abort();
+            }
             conn.close(0u32.into(), b"closed");
             endpoint.close(0u32.into(), b"closed");
             anyhow::bail!("connection closed unexpectedly")
@@ -227,6 +329,7 @@ impl OriginConnection {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn control_loop(
     conn: QuinnConnection,
     endpoint: quinn::Endpoint,
@@ -235,12 +338,15 @@ async fn control_loop(
     http_upstream: Option<std::net::SocketAddr>,
     ingress: Option<SharedIngress>,
     reload_status: Option<Arc<std::sync::Mutex<ReloadStatus>>>,
+    sessions: Arc<Mutex<HashMap<u64, Arc<UdpSocket>>>>,
+    tasks: Arc<Mutex<HashMap<u64, tokio::task::JoinHandle<()>>>>,
+    conn_for_sessions: QuinnConnection,
 ) {
     // Keep the QUIC endpoint alive for the lifetime of this connection/control loop.
     let _endpoint = endpoint;
     loop {
         tokio::select! {
-            _ = token.cancelled() => return,
+            _ = token.cancelled() => { for (_, h) in tasks.lock().await.drain() { h.abort(); } return; }
             bi = conn.accept_bi() => {
                 match bi {
                     Ok((mut send, mut recv)) => {
@@ -275,10 +381,6 @@ async fn control_loop(
                                         let _ = send.finish();
                                     }
                                 }
-                            }
-                            MessageKind::Heartbeat => {
-                                let ack = Envelope::new(MessageKind::HeartbeatAck, vec![]);
-                                let _ = write_frame(&mut send, &ack).await;
                             }
                             MessageKind::TcpOpen => {
                                 let open: TcpOpen = match tunneld_proto::decode(&env.payload) {
@@ -323,12 +425,74 @@ async fn control_loop(
                                 };
                                 handle_http_proxy(send, recv, head, http_upstream, &config).await;
                             }
+                            MessageKind::Heartbeat => {
+                                let ack = Envelope::new(MessageKind::HeartbeatAck, vec![]);
+                                let _ = write_frame(&mut send, &ack).await;
+                                let _ = send.finish();
+                            }
+                            MessageKind::HeartbeatAck => {
+                                let _ = send.finish();
+                            }
+                            MessageKind::SendLocalConfiguration => {
+                                // Accept and acknowledge by finishing stream.
+                                let _ = tunneld_proto::decode::<SendLocalConfiguration>(&env.payload);
+                                let _ = send.finish();
+                            }
+                            MessageKind::RegisterDatagramSession => {
+                                let req: RegisterDatagramSession = match tunneld_proto::decode(&env.payload) {
+                                    Ok(r) => r,
+                                    Err(_) => { let _ = send.finish(); continue; }
+                                };
+                                let ok = register_session_origin(
+                                    req,
+                                    &sessions,
+                                    &tasks,
+                                    &conn_for_sessions,
+                                )
+                                .await;
+                                let resp = RegisterDatagramSessionResponse {
+                                    ok,
+                                    error: if ok { None } else { Some("failed".into()) },
+                                };
+                                if let Ok(payload) = tunneld_proto::encode(&resp) {
+                                    let resp_env = Envelope::new(MessageKind::RegisterDatagramSessionResponse, payload);
+                                    if let Ok(bytes) = tunneld_proto::encode(&resp_env) {
+                                        let _ = send.write_all(&(bytes.len() as u32).to_be_bytes()).await;
+                                        let _ = send.write_all(&bytes).await;
+                                        let _ = send.flush().await;
+                                    }
+                                }
+                                let _ = send.finish();
+                            }
+                            MessageKind::UnregisterDatagramSession => {
+                                let req: UnregisterDatagramSession = match tunneld_proto::decode(&env.payload) {
+                                    Ok(r) => r,
+                                    Err(_) => { let _ = send.finish(); continue; }
+                                };
+                                sessions.lock().await.remove(&req.session_id);
+                                if let Some(h) = tasks.lock().await.remove(&req.session_id) {
+                                    h.abort();
+                                }
+                                let resp = UnregisterDatagramSessionResponse {
+                                    ok: true,
+                                    error: None,
+                                };
+                                if let Ok(payload) = tunneld_proto::encode(&resp) {
+                                    let resp_env = Envelope::new(MessageKind::UnregisterDatagramSessionResponse, payload);
+                                    if let Ok(bytes) = tunneld_proto::encode(&resp_env) {
+                                        let _ = send.write_all(&(bytes.len() as u32).to_be_bytes()).await;
+                                        let _ = send.write_all(&bytes).await;
+                                        let _ = send.flush().await;
+                                    }
+                                }
+                                let _ = send.finish();
+                            }
                             _ => {
                                 let _ = send.finish();
                             }
                         }
                     }
-                    Err(_) => return,
+                    Err(_) => { for (_, h) in tasks.lock().await.drain() { h.abort(); } return; }
                 }
             }
         }
@@ -778,4 +942,75 @@ async fn handle_http_proxy(
     )
     .await;
     let _ = send.finish();
+}
+
+async fn register_session_origin(
+    req: RegisterDatagramSession,
+    sessions: &Arc<Mutex<HashMap<u64, Arc<UdpSocket>>>>,
+    tasks: &Arc<Mutex<HashMap<u64, tokio::task::JoinHandle<()>>>>,
+    conn: &QuinnConnection,
+) -> bool {
+    let ip = if req.dst_ip.len() == 4 {
+        IpAddr::V4(std::net::Ipv4Addr::new(
+            req.dst_ip[0],
+            req.dst_ip[1],
+            req.dst_ip[2],
+            req.dst_ip[3],
+        ))
+    } else if req.dst_ip.len() == 16 {
+        let mut arr = [0u8; 16];
+        arr.copy_from_slice(&req.dst_ip);
+        IpAddr::V6(std::net::Ipv6Addr::from(arr))
+    } else {
+        return false;
+    };
+    let dst = SocketAddr::new(ip, req.dst_port);
+    let sock = match UdpSocket::bind("0.0.0.0:0").await {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    if sock.connect(dst).await.is_err() {
+        return false;
+    }
+    let sock = Arc::new(sock);
+    sessions.lock().await.insert(req.session_id, sock.clone());
+    let conn = conn.clone();
+    let sid = req.session_id;
+    let sock_clone = sock.clone();
+    let sessions_task = sessions.clone();
+    let tasks_clone = tasks.clone();
+    let mut tasks_guard = tasks.lock().await;
+    let handle = tokio::spawn(async move {
+        let mut buf = vec![0u8; 65535];
+        loop {
+            match sock_clone.recv(&mut buf).await {
+                Ok(n) => {
+                    let frame = encode_datagram(sid, &buf[..n]);
+                    if let Err(e) = conn.send_datagram(Bytes::from(frame)) {
+                        tracing::debug!(%e, "failed to send datagram");
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        let removed = {
+            let mut map = sessions_task.lock().await;
+            if map
+                .get(&sid)
+                .map(|s| Arc::ptr_eq(s, &sock_clone))
+                .unwrap_or(false)
+            {
+                map.remove(&sid);
+                true
+            } else {
+                false
+            }
+        };
+        if removed {
+            tasks_clone.lock().await.remove(&sid);
+        }
+    });
+    tasks_guard.insert(req.session_id, handle);
+    drop(tasks_guard);
+    true
 }

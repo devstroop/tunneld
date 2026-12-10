@@ -257,6 +257,28 @@ async fn handle_quic_conn(
                         });
                         info!("origin registered");
                     }
+                    MessageKind::Heartbeat => {
+                        let ack = Envelope::new(MessageKind::HeartbeatAck, vec![]);
+                        if let Ok(bytes) = encode(&ack) {
+                            let _ = write_frame(&mut send, &bytes).await;
+                        }
+                        let _ = send.finish();
+                        continue;
+                    }
+                    MessageKind::SendLocalConfiguration => {
+                        if let Ok(slc) = tunneld_proto::decode::<
+                            tunneld_proto::SendLocalConfiguration,
+                        >(&env.payload)
+                        {
+                            // no admin registry in this path; log only
+                            tracing::debug!(
+                                config_hash = slc.config_hash,
+                                "received local configuration"
+                            );
+                        }
+                        let _ = send.finish();
+                        continue;
+                    }
                     MessageKind::ClientOpen => {
                         let co: ClientOpen = match tunneld_proto::decode(&env.payload) {
                             Ok(c) => c,

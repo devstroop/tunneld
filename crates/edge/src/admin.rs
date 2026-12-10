@@ -79,6 +79,10 @@ pub struct Registry {
     /// Shared unified origin connection registry, used for existence checks when
     /// `inner` is not populated.
     pub edge_registry: Option<Arc<crate::registry::EdgeRegistry>>,
+    /// Last received local configuration per tunnel.
+    pub local_configurations: Arc<
+        std::sync::Mutex<std::collections::HashMap<String, tunneld_proto::SendLocalConfiguration>>,
+    >,
 }
 
 impl Registry {
@@ -319,6 +323,61 @@ impl Registry {
     pub fn is_cordoned(&self) -> bool {
         self.cordoned.load(Ordering::SeqCst)
     }
+
+    pub fn store_local_configuration(
+        &self,
+        tunnel_id: [u8; 16],
+        cfg: tunneld_proto::SendLocalConfiguration,
+    ) {
+        let key = hex_encode(&tunnel_id);
+        let mut g = match self.local_configurations.lock() {
+            Ok(g) => g,
+            Err(e) => {
+                tracing::warn!(error = %e, "local_configurations mutex poisoned; recovering");
+                e.into_inner()
+            }
+        };
+        g.insert(key, cfg);
+    }
+
+    pub fn remove_local_configuration(&self, tunnel_id: [u8; 16]) {
+        let key = hex_encode(&tunnel_id);
+        let mut g = match self.local_configurations.lock() {
+            Ok(g) => g,
+            Err(e) => {
+                tracing::warn!(error = %e, "local_configurations mutex poisoned; recovering");
+                e.into_inner()
+            }
+        };
+        g.remove(&key);
+    }
+
+    pub fn local_configuration(
+        &self,
+        tunnel_id: [u8; 16],
+    ) -> Option<tunneld_proto::SendLocalConfiguration> {
+        let key = hex_encode(&tunnel_id);
+        let g = match self.local_configurations.lock() {
+            Ok(g) => g,
+            Err(e) => {
+                tracing::warn!(error = %e, "local_configurations mutex poisoned; recovering");
+                e.into_inner()
+            }
+        };
+        g.get(&key).cloned()
+    }
+
+    pub fn local_configurations(
+        &self,
+    ) -> std::collections::HashMap<String, tunneld_proto::SendLocalConfiguration> {
+        match self.local_configurations.lock() {
+            Ok(g) => g.clone(),
+            Err(e) => {
+                tracing::warn!(error = %e, "local_configurations mutex poisoned; recovering");
+                e.into_inner().clone()
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -411,6 +470,19 @@ pub struct AdminConfig {
     pub admin_token: Option<String>,
 }
 
+async fn local_configuration_handler(
+    Extension(state): Extension<Arc<AdminState>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    client_addr: ClientAddr,
+) -> Response {
+    if !admin_authorized(&state, &headers, &q, client_addr) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let cfgs = state.registry.local_configurations();
+    Json(json!({ "local_configurations": cfgs })).into_response()
+}
+
 pub fn build_admin_router(state: Arc<AdminState>) -> Router {
     Router::new()
         .route("/ping", get(ping))
@@ -430,6 +502,15 @@ pub fn build_admin_router(state: Arc<AdminState>) -> Router {
         .route("/admin/registry", get(registry_status))
         .route("/registry", get(registry_status))
         .route("/status", get(registry_status))
+        .route(
+            "/admin/local-configuration",
+            get(local_configuration_handler),
+        )
+        .route(
+            "/admin/local_configuration",
+            get(local_configuration_handler),
+        )
+        .route("/local-configuration", get(local_configuration_handler))
         .route("/admin/tenants", get(list_tenants_admin))
         .route("/tenants", get(list_tenants_admin))
         .route("/api/tenants", get(list_tenants_admin))
