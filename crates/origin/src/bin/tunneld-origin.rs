@@ -17,6 +17,7 @@ use tunneld_core::transport::quic::QuinnBiStream;
 use tunneld_core::transport::quic::QuinnTransport;
 use tunneld_core::transport::yamux::YamuxTransport;
 use tunneld_core::TunnelTransport;
+use tunneld_core::transport::Transport;
 use tunneld_proto::{
     self, ConnectionOptions, Envelope, MessageKind, RegisterConnection, RegisterConnectionResponse,
     TunnelAuth,
@@ -124,49 +125,85 @@ async fn main() -> anyhow::Result<()> {
             async move { serve_management_with_shutdown(mgmt_cfg, shutdown_for_mgmt).await },
         );
 
-    // Fallback transport path (yamux over TCP/TLS) for non-QUIC edge URLs.
-    if is_fallback_scheme(&args.edge) {
-        let (prefer_quic, addr, server_name) = parse_target(&args.edge)?;
-        tracing::info!(%addr, prefer_quic, %server_name, "origin starting (fallback)");
+    if args.edge.starts_with("ws://") || args.edge.starts_with("wss://") {
+        anyhow::bail!("websocket transport is not supported");
+    }
 
-        let http2 = args.edge.starts_with("http2://") || args.edge.starts_with("h2://");
-        let client_config = if http2 {
-            tunneld_core::tls::dev_http2_client_config()
-        } else {
-            dev_client_config()
-        };
-        let transport: Box<dyn TunnelTransport> = if http2 {
-            Box::new(Http2Transport::connect_tcp(addr, client_config.clone(), &server_name).await?)
-        } else if !prefer_quic {
-            Box::new(YamuxTransport::connect_tcp(addr, client_config.clone(), &server_name).await?)
-        } else {
-            let quic_client_config = Arc::new(
-                QuicClientConfig::try_from(client_config.as_ref().clone())
-                    .map_err(|e| anyhow::anyhow!("{}", e))?,
-            );
-            match timeout(
-                Duration::from_secs(3),
-                connect_quic(addr, quic_client_config.clone(), server_name.clone()),
-            )
-            .await
-            {
-                Ok(Ok(conn)) => Box::new(QuinnTransport { conn }),
-                Ok(Err(e)) => {
-                    tracing::warn!(%e, "QUIC connect failed; falling back to TCP");
-                    Box::new(
-                        YamuxTransport::connect_tcp(addr, client_config.clone(), &server_name)
-                            .await?,
-                    )
+    // Fallback transport path (yamux over TCP/TLS) for non-QUIC edge URLs.
+    if tunneld_core::is_fallback_scheme(&args.edge) {
+        let (_prefer_quic, addr, server_name) = parse_target(&args.edge)?;
+        tracing::info!(%addr, %server_name, "origin starting (fallback)");
+
+        let candidates = tunneld_core::transport::transport_order(&args.edge);
+        type TransportFuture = std::pin::Pin<
+            Box<dyn std::future::Future<Output = anyhow::Result<Box<dyn TunnelTransport>>> + Send>,
+        >;
+        let mut futs: Vec<TransportFuture> = Vec::new();
+        for c in candidates {
+            match c {
+                Transport::Quic | Transport::QUIC => {
+                    let client_config = dev_client_config();
+                    let quic_client_config = Arc::new(
+                        QuicClientConfig::try_from(client_config.as_ref().clone())
+                            .map_err(|e| anyhow::anyhow!("{}", e))?,
+                    );
+                    let addr_q = addr;
+                    let sn = server_name.clone();
+                    futs.push(Box::pin(async move {
+                        let conn = timeout(
+                            Duration::from_secs(3),
+                            connect_quic(addr_q, quic_client_config, sn),
+                        )
+                        .await??;
+                        Ok(Box::new(QuinnTransport { conn }) as Box<dyn TunnelTransport>)
+                    }));
                 }
-                Err(_) => {
-                    tracing::warn!("QUIC connect timed out; falling back to TCP");
-                    Box::new(
-                        YamuxTransport::connect_tcp(addr, client_config.clone(), &server_name)
-                            .await?,
-                    )
+                Transport::Http2 | Transport::H2 | Transport::HTTP2 | Transport::Http | Transport::Https => {
+                    let cfg = tunneld_core::tls::dev_http2_client_config();
+                    let addr_h = addr;
+                    let sn = server_name.clone();
+                    futs.push(Box::pin(async move {
+                        let t = timeout(
+                            Duration::from_secs(3),
+                            Http2Transport::connect_tcp(addr_h, cfg, &sn),
+                        )
+                        .await??;
+                        Ok(Box::new(t) as Box<dyn TunnelTransport>)
+                    }));
+                }
+                Transport::Yamux | Transport::Tcp | Transport::TCP | Transport::Tls | Transport::TLS => {
+                    let cfg = dev_client_config();
+                    let addr_y = addr;
+                    let sn = server_name.clone();
+                    futs.push(Box::pin(async move {
+                        let t = timeout(
+                            Duration::from_secs(3),
+                            YamuxTransport::connect_tcp(addr_y, cfg, &sn),
+                        )
+                        .await??;
+                        Ok(Box::new(t) as Box<dyn TunnelTransport>)
+                    }));
+                }
+                Transport::Ws
+                | Transport::WS
+                | Transport::Wss
+                | Transport::WebSocket
+                | Transport::Websocket => {
+                    futs.push(Box::pin(async move {
+                        anyhow::bail!("websocket transport is not supported")
+                    }));
+                }
+                _ => {
+                    tracing::warn!(?c, "skipping unsupported transport candidate");
                 }
             }
-        };
+        }
+        if futs.is_empty() {
+            anyhow::bail!("no supported transport candidates for {}", args.edge);
+        }
+        let (transport, _) = futures::future::select_ok(futs)
+            .await
+            .map_err(|e| anyhow::anyhow!("{}", e))?;
 
         tracing::info!("connected to edge");
         register_transport(&*transport).await?;
@@ -409,6 +446,12 @@ fn parse_target(s: &str) -> anyhow::Result<(bool, std::net::SocketAddr, String)>
         (false, r)
     } else if let Some(r) = s.strip_prefix("h2://") {
         (false, r)
+    } else if let Some(r) = s.strip_prefix("ws://") {
+        (false, r)
+    } else if let Some(r) = s.strip_prefix("wss://") {
+        (false, r)
+    } else if let Some(r) = s.strip_prefix("auto://") {
+        (true, r)
     } else {
         (true, s)
     };
@@ -516,16 +559,6 @@ async fn register_transport(transport: &dyn TunnelTransport) -> anyhow::Result<(
     Ok(())
 }
 
-fn is_fallback_scheme(s: &str) -> bool {
-    s.starts_with("tcp://")
-        || s.starts_with("tls://")
-        || s.starts_with("yamux://")
-        || s.starts_with("https://")
-        || s.starts_with("http://")
-        || s.starts_with("http2://")
-        || s.starts_with("h2://")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -543,8 +576,8 @@ mod tests {
 
     #[test]
     fn scheme_fallback_includes_http2() {
-        assert!(is_fallback_scheme("http2://127.0.0.1:4433"));
-        assert!(is_fallback_scheme("h2://127.0.0.1:4433"));
-        assert!(!is_fallback_scheme("quic://127.0.0.1:4433"));
+        assert!(tunneld_core::is_fallback_scheme("http2://127.0.0.1:4433"));
+        assert!(tunneld_core::is_fallback_scheme("h2://127.0.0.1:4433"));
+        assert!(!tunneld_core::is_fallback_scheme("quic://127.0.0.1:4433"));
     }
 }
