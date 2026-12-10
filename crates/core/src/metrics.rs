@@ -53,7 +53,156 @@ pub fn streams_inc() {
 }
 
 pub fn streams_active(n: usize) {
-    metrics::gauge!("tunneld_streams_active").set(n as f64);
+    metrics::describe_gauge!("tunneld_streams_active", "Number of active streams");
+    metrics::gauge!("tunneld_streams_active", "type" => "stream", "kind" => "stream").set(n as f64);
+}
+
+pub fn streams_active_inc() {
+    metrics::describe_gauge!("tunneld_streams_active", "Number of active streams");
+    metrics::gauge!("tunneld_streams_active", "type" => "stream", "kind" => "stream").increment(1.0);
+}
+
+pub fn streams_active_dec() {
+    metrics::describe_gauge!("tunneld_streams_active", "Number of active streams");
+    metrics::gauge!("tunneld_streams_active", "type" => "stream", "kind" => "stream").decrement(1.0);
+}
+
+
+/// RAII guard that decrements `tunneld_streams_active` on drop, including when
+/// the guarded operation panics or is cancelled.
+pub struct StreamsActiveGuard;
+
+impl StreamsActiveGuard {
+    fn new() -> Self {
+        metrics::describe_gauge!("tunneld_streams_active", "Number of active streams");
+        metrics::gauge!("tunneld_streams_active", "type" => "stream", "kind" => "stream").increment(1.0);
+        Self
+    }
+}
+
+impl Drop for StreamsActiveGuard {
+    fn drop(&mut self) {
+        metrics::describe_gauge!("tunneld_streams_active", "Number of active streams");
+        metrics::gauge!("tunneld_streams_active", "type" => "stream", "kind" => "stream").decrement(1.0);
+    }
+}
+
+pub fn streams_active_guard() -> StreamsActiveGuard {
+    StreamsActiveGuard::new()
+}
+
+// --- HTTP requests active gauge ---
+
+pub fn http_requests_active(n: usize) {
+    metrics::describe_gauge!("tunneld_http_requests_active", "Number of active HTTP requests");
+    metrics::gauge!("tunneld_http_requests_active", "type" => "http", "kind" => "http").set(n as f64);
+}
+
+pub fn http_requests_active_inc() {
+    metrics::describe_gauge!("tunneld_http_requests_active", "Number of active HTTP requests");
+    metrics::gauge!("tunneld_http_requests_active", "type" => "http", "kind" => "http").increment(1.0);
+}
+
+pub fn http_requests_active_dec() {
+    metrics::describe_gauge!("tunneld_http_requests_active", "Number of active HTTP requests");
+    metrics::gauge!("tunneld_http_requests_active", "type" => "http", "kind" => "http").decrement(1.0);
+}
+
+pub struct HttpRequestsActiveGuard;
+
+impl HttpRequestsActiveGuard {
+    fn new() -> Self {
+        metrics::describe_gauge!("tunneld_http_requests_active", "Number of active HTTP requests");
+        metrics::gauge!("tunneld_http_requests_active", "type" => "http", "kind" => "http").increment(1.0);
+        Self
+    }
+}
+
+impl Drop for HttpRequestsActiveGuard {
+    fn drop(&mut self) {
+        metrics::describe_gauge!("tunneld_http_requests_active", "Number of active HTTP requests");
+        metrics::gauge!("tunneld_http_requests_active", "type" => "http", "kind" => "http").decrement(1.0);
+    }
+}
+
+pub fn http_requests_active_guard() -> HttpRequestsActiveGuard {
+    HttpRequestsActiveGuard::new()
+}
+
+// --- Proxy streams active gauge ---
+
+pub fn proxy_streams_active(n: usize) {
+    metrics::describe_gauge!("tunneld_proxy_streams_active", "Number of active proxy streams");
+    metrics::gauge!("tunneld_proxy_streams_active", "type" => "proxy", "kind" => "proxy").set(n as f64);
+}
+
+pub fn proxy_streams_active_inc() {
+    metrics::describe_gauge!("tunneld_proxy_streams_active", "Number of active proxy streams");
+    metrics::gauge!("tunneld_proxy_streams_active", "type" => "proxy", "kind" => "proxy").increment(1.0);
+}
+
+pub fn proxy_streams_active_dec() {
+    metrics::describe_gauge!("tunneld_proxy_streams_active", "Number of active proxy streams");
+    metrics::gauge!("tunneld_proxy_streams_active", "type" => "proxy", "kind" => "proxy").decrement(1.0);
+}
+
+pub struct ProxyStreamsActiveGuard;
+
+impl ProxyStreamsActiveGuard {
+    fn new() -> Self {
+        metrics::describe_gauge!("tunneld_proxy_streams_active", "Number of active proxy streams");
+        metrics::gauge!("tunneld_proxy_streams_active", "type" => "proxy", "kind" => "proxy").increment(1.0);
+        Self
+    }
+}
+
+impl Drop for ProxyStreamsActiveGuard {
+    fn drop(&mut self) {
+        metrics::describe_gauge!("tunneld_proxy_streams_active", "Number of active proxy streams");
+        metrics::gauge!("tunneld_proxy_streams_active", "type" => "proxy", "kind" => "proxy").decrement(1.0);
+    }
+}
+
+pub fn proxy_streams_active_guard() -> ProxyStreamsActiveGuard {
+    ProxyStreamsActiveGuard::new()
+}
+
+// --- Data streams active gauge ---
+
+pub fn data_streams_active(n: usize) {
+    metrics::describe_gauge!("tunneld_data_streams_active", "Number of active data streams");
+    metrics::gauge!("tunneld_data_streams_active", "type" => "data", "kind" => "data").set(n as f64);
+}
+
+pub fn data_streams_active_inc() {
+    metrics::describe_gauge!("tunneld_data_streams_active", "Number of active data streams");
+    metrics::gauge!("tunneld_data_streams_active", "type" => "data", "kind" => "data").increment(1.0);
+}
+
+pub fn data_streams_active_dec() {
+    metrics::describe_gauge!("tunneld_data_streams_active", "Number of active data streams");
+    metrics::gauge!("tunneld_data_streams_active", "type" => "data", "kind" => "data").decrement(1.0);
+}
+
+pub struct DataStreamsActiveGuard;
+
+impl DataStreamsActiveGuard {
+    fn new() -> Self {
+        metrics::describe_gauge!("tunneld_data_streams_active", "Number of active data streams");
+        metrics::gauge!("tunneld_data_streams_active", "type" => "data", "kind" => "data").increment(1.0);
+        Self
+    }
+}
+
+impl Drop for DataStreamsActiveGuard {
+    fn drop(&mut self) {
+        metrics::describe_gauge!("tunneld_data_streams_active", "Number of active data streams");
+        metrics::gauge!("tunneld_data_streams_active", "type" => "data", "kind" => "data").decrement(1.0);
+    }
+}
+
+pub fn data_streams_active_guard() -> DataStreamsActiveGuard {
+    DataStreamsActiveGuard::new()
 }
 
 pub fn stream_duration_seconds(v: f64) {
@@ -61,6 +210,10 @@ pub fn stream_duration_seconds(v: f64) {
 }
 
 pub fn request_duration_seconds(v: f64) {
+    metrics::describe_histogram!(
+        "tunneld_request_duration_seconds",
+        "HTTP request duration in seconds"
+    );
     metrics::histogram!("tunneld_request_duration_seconds").record(v);
 }
 
