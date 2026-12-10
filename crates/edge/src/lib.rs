@@ -1,5 +1,6 @@
 pub mod error;
 pub mod eyeball;
+pub mod k8s;
 pub mod registry;
 pub mod router;
 pub mod server;
@@ -934,3 +935,6 @@ pub use tunneld_core::backpressure;
 pub use tunneld_core::circuit_breaker;
 pub use tunneld_core::drain;
 pub use tunneld_core::reconnect;
+
+// Re-export k8s controller types at crate root for convenience.
+pub use k8s::*;

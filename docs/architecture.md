@@ -15,6 +15,7 @@ connections.
 | `origin` (`tunneld-origin`) | Connector daemon. Registers with the edge, serves control streams, UDP datagram sessions, optional L3/TUN forwarding, management HTTP/WS server, multi-HA supervisor. |
 | `edge` (`tunneld-edge`) | Edge server. QUIC + TCP/TLS listeners, origin registry, client open handling, TCP/HTTP/SOCKS5 proxy modes, UDP datagram edge, L3 forwarding, admin HTTP API, metrics. |
 | `client` (`tunneld-client`) | Access client. QUIC or WebSocket to the edge, local UDP listener, optional L3/TUN forwarding. |
+| `k8s` (`tunneld-k8s`) | Minimal Kubernetes ingress controller. Watches `Ingress` resources and syncs hostname->tunnel mappings into `EdgeState`. |
 
 ## Transport
 

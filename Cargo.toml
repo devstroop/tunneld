@@ -6,6 +6,7 @@ members = [
     "crates/origin",
     "crates/edge",
     "crates/client",
+    "crates/k8s",
 ]
 default-members = ["crates/origin", "crates/edge", "crates/client"]
 exclude = ["fuzz"]
