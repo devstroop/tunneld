@@ -37,10 +37,25 @@ pub struct ActiveConn {
     /// Optional underlying QUIC connection handle.
     pub connection: Option<quinn::Connection>,
     pub remote_addr: Option<String>,
+    /// Tenant/account identifier for isolation.
+    pub tenant_id: String,
+    /// Alias for tenant_id.
+    pub tenant: String,
+    /// Alias for tenant_id.
+    pub account_id: String,
+    /// Alias for tenant_id.
+    pub account: String,
+    /// Alias for tenant_id (account tag).
+    pub account_tag: String,
 }
 
 impl ActiveConn {
     pub fn new(conn_uuid: [u8; 16], conn_index: u8) -> Self {
+        Self::new_with_tenant(conn_uuid, conn_index, "")
+    }
+
+    pub fn new_with_tenant(conn_uuid: [u8; 16], conn_index: u8, tenant: impl Into<String>) -> Self {
+        let t = tenant.into();
         Self {
             conn_uuid,
             uuid: conn_uuid,
@@ -55,8 +70,24 @@ impl ActiveConn {
             counter_lock: Mutex::new(()),
             connection: None,
             remote_addr: None,
+            tenant_id: t.clone(),
+            tenant: t.clone(),
+            account_id: t.clone(),
+            account: t.clone(),
+            account_tag: t,
         }
     }
+
+    pub fn with_tenant(mut self, tenant: impl Into<String>) -> Self {
+        let t = tenant.into();
+        self.tenant_id = t.clone();
+        self.tenant = t.clone();
+        self.account_id = t.clone();
+        self.account = t.clone();
+        self.account_tag = t;
+        self
+    }
+
 
     pub fn with_connection(mut self, conn: quinn::Connection) -> Self {
         self.connection = Some(conn);
@@ -196,6 +227,35 @@ impl EdgeRegistry {
             .filter(|c| c.is_active())
             .cloned()
             .collect()
+    }
+
+    // --- tenant helpers ---
+
+    pub fn connections_for_tenant(&self, tenant: &str) -> Vec<Arc<ActiveConn>> {
+        self.all()
+            .into_iter()
+            .filter(|c| c.tenant_id == tenant || c.tenant == tenant || c.account_tag == tenant)
+            .collect()
+    }
+
+    pub fn tenant_connection_count(&self, tenant: &str) -> usize {
+        self.connections_for_tenant(tenant).len()
+    }
+
+    pub fn tenants(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .all()
+            .into_iter()
+            .map(|c| c.tenant_id.clone())
+            .filter(|t| !t.is_empty())
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    pub fn list_tenants(&self) -> Vec<String> {
+        self.tenants()
     }
 
     pub fn draining_connections(&self) -> Vec<Arc<ActiveConn>> {
