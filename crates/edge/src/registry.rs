@@ -730,6 +730,8 @@ pub struct EdgeState {
         Arc<std::sync::Mutex<std::collections::HashMap<String, crate::policy::OidcAuthRequest>>>,
     /// Audit log for policy decisions.
     pub audit_log: Arc<crate::admin::AuditLog>,
+    /// Per-app host:port target ACL allowlist (empty = allow all).
+    pub allowed_targets: Vec<String>,
     /// Concurrent stream/request limiter for eyeball backpressure.
     pub stream_limiter: Arc<tunneld_core::backpressure::StreamLimiter>,
     // TLS routing mode (terminate vs passthrough).
@@ -828,6 +830,7 @@ impl EdgeState {
             resource_policies: Arc::new(std::sync::Mutex::new(Vec::new())),
             oidc_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             audit_log: Arc::new(crate::admin::AuditLog::default()),
+            allowed_targets: Vec::new(),
             stream_limiter: Arc::new(tunneld_core::backpressure::StreamLimiter::new(4096)),
             tls_routing_mode: tunneld_core::config::TlsRoutingMode::Terminate,
             routing_mode: tunneld_core::config::TlsRoutingMode::Terminate,
@@ -892,6 +895,7 @@ impl EdgeState {
         let stream_limit = config.stream_limit();
         state.stream_limiter =
             Arc::new(tunneld_core::backpressure::StreamLimiter::new(stream_limit));
+
         // TLS routing / SNI passthrough from config.
         state.tls_routing_mode = config.tls_routing_mode;
         state.routing_mode = config.tls_routing_mode;
@@ -969,6 +973,15 @@ impl EdgeState {
             state.passthrough_hostnames.insert(h.clone(), [0u8; 16]);
             state.tls_passthrough_hostnames.insert(h.clone(), [0u8; 16]);
         }
+        // Target ACLs from config (plus env overrides).
+        let mut allowed = config.effective_allowed_targets();
+        for t in tunneld_core::allowed_targets_from_env() {
+            if !allowed.contains(&t) {
+                allowed.push(t);
+            }
+        }
+        state.allowed_targets = allowed;
+
         // Multi-PoP mesh config.
         for p in &config.peers {
             let canonical = canonicalize_peer(p);
@@ -1439,5 +1452,14 @@ fn canonicalize_peer(p: &str) -> String {
         p.trim().to_string()
     } else {
         s
+    }
+}
+
+impl EdgeState {
+    pub fn effective_allowed_targets(&self) -> Vec<String> {
+        self.allowed_targets.clone()
+    }
+    pub fn target_allowed(&self, target: &str) -> bool {
+        tunneld_core::target_allowed(target, &self.effective_allowed_targets())
     }
 }

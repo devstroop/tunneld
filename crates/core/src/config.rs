@@ -226,6 +226,20 @@ pub struct OriginConfig {
     pub remotely_managed: bool,
     #[serde(default)]
     pub local_target: Option<String>,
+    #[serde(default)]
+    pub allowed_targets: Vec<String>,
+    #[serde(default)]
+    pub target_acls: Vec<String>,
+    #[serde(default)]
+    pub app_target_acls: Vec<String>,
+    #[serde(default)]
+    pub target_acl: Vec<String>,
+    #[serde(default)]
+    pub allowed_app_targets: Vec<String>,
+    #[serde(default)]
+    pub app_allowed_targets: Vec<String>,
+    #[serde(default)]
+    pub target_allowlist: Vec<String>,
     // Stream/backpressure limits. The shared `max_streams` alias resolves to
     // the per-connection field; `max_streams_per_tunnel` is configured
     // separately via its own keys.
@@ -384,6 +398,13 @@ impl Default for OriginConfig {
             applied_version: 0,
             remotely_managed: false,
             local_target: None,
+            allowed_targets: Vec::new(),
+            target_acls: Vec::new(),
+            app_target_acls: Vec::new(),
+            target_acl: Vec::new(),
+            allowed_app_targets: Vec::new(),
+            app_allowed_targets: Vec::new(),
+            target_allowlist: Vec::new(),
             max_streams_per_connection: None,
             max_streams_per_tunnel: None,
             route: None,
@@ -598,6 +619,21 @@ pub struct EdgeConfig {
     pub access_token: Option<String>,
     #[serde(default, alias = "access_token_hash", alias = "access-token-hash")]
     pub access_token_hash: Option<String>,
+    // Per-app host:port target ACLs (allowed targets). Empty = allow all.
+    #[serde(default)]
+    pub allowed_targets: Vec<String>,
+    #[serde(default)]
+    pub target_acls: Vec<String>,
+    #[serde(default)]
+    pub app_target_acls: Vec<String>,
+    #[serde(default)]
+    pub target_acl: Vec<String>,
+    #[serde(default)]
+    pub allowed_app_targets: Vec<String>,
+    #[serde(default)]
+    pub app_allowed_targets: Vec<String>,
+    #[serde(default)]
+    pub target_allowlist: Vec<String>,
     /// Runtime L3 activation is currently gated on `TUNNELD_L3_ENABLED=1`
     /// (see origin/client/edge `run` paths); this field is reserved for
     /// config-driven activation.
@@ -769,6 +805,21 @@ pub struct ClientConfig {
     pub local_listen: String,
     #[serde(default)]
     pub target: String,
+    // Per-app host:port target ACLs (allowed targets). Empty = allow all.
+    #[serde(default)]
+    pub allowed_targets: Vec<String>,
+    #[serde(default)]
+    pub target_acls: Vec<String>,
+    #[serde(default)]
+    pub app_target_acls: Vec<String>,
+    #[serde(default)]
+    pub target_acl: Vec<String>,
+    #[serde(default)]
+    pub allowed_app_targets: Vec<String>,
+    #[serde(default)]
+    pub app_allowed_targets: Vec<String>,
+    #[serde(default)]
+    pub target_allowlist: Vec<String>,
     /// Runtime L3 activation is currently gated on `TUNNELD_L3_ENABLED=1`
     /// (see origin/client/edge `run` paths); this field is reserved for
     /// config-driven activation.
@@ -1105,5 +1156,80 @@ pub async fn watch_config_with_notify<T>(
             _ = token.cancelled() => return,
             _ = tokio::time::sleep(std::time::Duration::from_millis(300)) => {}
         }
+    }
+}
+
+impl ClientConfig {
+    pub fn effective_allowed_targets(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for v in [
+            &self.allowed_targets,
+            &self.target_acls,
+            &self.app_target_acls,
+            &self.target_acl,
+            &self.allowed_app_targets,
+            &self.app_allowed_targets,
+            &self.target_allowlist,
+        ] {
+            for t in v {
+                if !out.contains(t) {
+                    out.push(t.clone());
+                }
+            }
+        }
+        out
+    }
+    pub fn target_allowed(&self, target: &str) -> bool {
+        crate::target_allowed(target, &self.effective_allowed_targets())
+    }
+}
+
+impl EdgeConfig {
+    pub fn effective_allowed_targets(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for v in [
+            &self.allowed_targets,
+            &self.target_acls,
+            &self.app_target_acls,
+            &self.target_acl,
+            &self.allowed_app_targets,
+            &self.app_allowed_targets,
+            &self.target_allowlist,
+        ] {
+            for t in v {
+                if !out.contains(t) {
+                    out.push(t.clone());
+                }
+            }
+        }
+        out
+    }
+    pub fn target_allowed(&self, target: &str) -> bool {
+        crate::target_allowed(target, &self.effective_allowed_targets())
+    }
+}
+
+impl OriginConfig {
+    pub fn effective_allowed_targets(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for v in [
+            &self.allowed_targets,
+            &self.target_acls,
+            &self.app_target_acls,
+            &self.target_acl,
+            &self.allowed_app_targets,
+            &self.app_allowed_targets,
+            &self.target_allowlist,
+        ] {
+            for t in v {
+                if !out.contains(t) {
+                    out.push(t.clone());
+                }
+            }
+        }
+        out
+    }
+    pub fn target_allowed(&self, target: &str) -> bool {
+        crate::target_allowed(target, &self.effective_allowed_targets())
     }
 }

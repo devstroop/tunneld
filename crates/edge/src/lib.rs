@@ -124,6 +124,14 @@ fn _install_crypto() {
     tunneld_core::tls::install_crypto();
 }
 
+use std::sync::OnceLock;
+static EDGE_AUDIT_LOG: OnceLock<Arc<AuditLog>> = OnceLock::new();
+pub fn edge_audit_log() -> Arc<AuditLog> {
+    EDGE_AUDIT_LOG
+        .get_or_init(|| Arc::new(AuditLog::default()))
+        .clone()
+}
+
 #[cfg(feature = "dev-tls")]
 pub async fn run(listen: SocketAddr) -> Result<()> {
     _install_crypto();
