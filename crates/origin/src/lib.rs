@@ -2,6 +2,7 @@ pub mod connection;
 pub mod error;
 pub mod ingress;
 pub mod proxy;
+mod runtime;
 pub mod supervisor;
 
 pub use connection::OriginConnection;
@@ -506,3 +507,6 @@ pub use tunneld_core::reconnect;
 
 // Quick tunnel helpers.
 pub use tunneld_core::quick_tunnel::*;
+
+pub use runtime::run_binary as run_origin_binary;
+pub use runtime::Args as OriginArgs;

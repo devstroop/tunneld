@@ -14,8 +14,11 @@ pub mod policy;
 pub mod pop;
 pub mod registry;
 pub mod router;
+mod runtime;
 pub mod server;
 pub mod tcp_edge;
+pub use runtime::run_binary as run_edge_binary;
+pub use runtime::Args as EdgeArgs;
 
 pub use admin::build_admin_router;
 pub use admin::AuditEntry;
