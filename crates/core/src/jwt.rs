@@ -1,6 +1,7 @@
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::str::FromStr;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct JwtConfig {
@@ -66,6 +67,8 @@ pub struct JwtClaims {
     pub iat: Option<u64>,
     #[serde(default)]
     pub jti: Option<String>,
+    #[serde(default)]
+    pub nonce: Option<String>,
     #[serde(default, rename = "scope")]
     pub scope: Option<String>,
     #[serde(default, rename = "scp")]
@@ -217,6 +220,98 @@ pub(crate) fn decode_jwt_unverified(token: &str) -> Result<JwtClaims, JwtError> 
     let data = jsonwebtoken::dangerous::insecure_decode::<JwtClaims>(token)
         .map_err(|e| JwtError::Invalid(e.to_string()))?;
     Ok(data.claims)
+}
+
+/// Verify an OIDC ID token against a JWKS document (JSON string).
+///
+/// Validates signature, issuer, audience, expiry, and (when provided) nonce.
+pub fn verify_oidc_id_token(
+    token: &str,
+    jwks_json: &str,
+    issuer: Option<&str>,
+    audience: Option<&str>,
+    nonce: Option<&str>,
+) -> Result<JwtClaims, JwtError> {
+    let header =
+        jsonwebtoken::decode_header(token).map_err(|e| JwtError::Invalid(e.to_string()))?;
+    let token_alg = header.alg;
+
+    let jwks: jsonwebtoken::jwk::JwkSet =
+        serde_json::from_str(jwks_json).map_err(|e| JwtError::Invalid(e.to_string()))?;
+
+    let jwk = if let Some(kid) = &header.kid {
+        jwks.find(kid)
+            .ok_or_else(|| JwtError::Invalid("no matching jwk for kid".into()))?
+    } else {
+        jwks.keys
+            .first()
+            .ok_or_else(|| JwtError::Invalid("empty jwks".into()))?
+    };
+
+    let alg = if let Some(jwk_alg) = jwk.common.key_algorithm {
+        let jwk_alg = Algorithm::from_str(&jwk_alg.to_string())
+            .map_err(|e| JwtError::Invalid(e.to_string()))?;
+        if jwk_alg != token_alg {
+            return Err(JwtError::Invalid(
+                "algorithm mismatch between token and jwk".into(),
+            ));
+        }
+        jwk_alg
+    } else {
+        token_alg
+    };
+
+    let key = DecodingKey::from_jwk(jwk).map_err(|e| JwtError::Invalid(e.to_string()))?;
+
+    let mut validation = Validation::new(alg);
+    validation.algorithms = vec![alg];
+    if let Some(iss) = issuer {
+        if !iss.is_empty() {
+            validation.set_issuer(&[iss]);
+        }
+    }
+    if let Some(aud) = audience {
+        if !aud.is_empty() {
+            validation.set_audience(&[aud]);
+        }
+    }
+
+    let data = decode::<JwtClaims>(token, &key, &validation).map_err(|e| match e.kind() {
+        jsonwebtoken::errors::ErrorKind::ExpiredSignature => JwtError::Expired,
+        jsonwebtoken::errors::ErrorKind::InvalidIssuer => JwtError::InvalidIssuer,
+        jsonwebtoken::errors::ErrorKind::InvalidAudience => JwtError::InvalidAudience,
+        jsonwebtoken::errors::ErrorKind::InvalidSignature => JwtError::InvalidSignature,
+        _ => JwtError::Invalid(e.to_string()),
+    })?;
+
+    let claims = data.claims;
+    if let Some(expected) = nonce {
+        if !expected.is_empty() {
+            match &claims.nonce {
+                Some(n) if n == expected => {}
+                _ => return Err(JwtError::Invalid("invalid nonce".into())),
+            }
+        }
+    }
+    Ok(claims)
+}
+
+/// Verify an OIDC ID/access token using a configured JwtPolicy (signature + iss/aud).
+pub fn verify_oidc_token_with_policy(
+    token: &str,
+    policy: &JwtPolicy,
+    nonce: Option<&str>,
+) -> Result<JwtClaims, JwtError> {
+    let claims = policy.validate(token)?;
+    if let Some(expected) = nonce {
+        if !expected.is_empty() {
+            match &claims.nonce {
+                Some(n) if n == expected => {}
+                _ => return Err(JwtError::Invalid("invalid nonce".into())),
+            }
+        }
+    }
+    Ok(claims)
 }
 
 // Policy engine types
