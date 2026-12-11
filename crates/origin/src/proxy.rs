@@ -435,28 +435,37 @@ pub async fn handle_data_stream_inner(
         apply_request_headers(&mut upstream_headers, cfg);
     }
 
-    // Only plain HTTP upstreams are supported by the shared client.
-    if rule.service_url.starts_with("https://") {
-        tracing::warn!("https upstreams are not supported by the shared HTTP client");
-        let resp_head = HttpResponseHead {
-            status: 502,
-            headers: vec![],
-            has_body: true,
-        };
-        if send_head(&mut framed, resp_head).await.is_err() {
+    // forward to local/upstream service (shared client for connection pooling).
+    // The shared client uses a hyper-rustls connector, so both http:// and
+    // https:// service_urls are supported; per-rule TLS overrides (custom CA,
+    // SNI, no_tls_verify) are handled by upstream_client_for_rule().
+    let client = match upstream_client_for_rule(&rule) {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::error!(%e, "failed to build upstream TLS client for rule");
+            let resp_head = HttpResponseHead {
+                status: 502,
+                headers: vec![],
+                has_body: true,
+            };
+            if send_head(&mut framed, resp_head).await.is_err() {
+                return;
+            }
+            if send_chunk(
+                &mut framed,
+                BodyChunk {
+                    bytes: e.to_string().into_bytes(),
+                },
+            )
+            .await
+            .is_err()
+            {
+                return;
+            }
+            let _ = send_end(&mut framed).await;
             return;
         }
-        let chunk = BodyChunk {
-            bytes: b"https upstream not supported".to_vec(),
-        };
-        if send_chunk(&mut framed, chunk).await.is_err() {
-            return;
-        }
-        let _ = send_end(&mut framed).await;
-        return;
-    }
-    // forward to local service (shared client for connection pooling)
-    let client = shared_http_client();
+    };
     let fwd_path = if full_path == "*" {
         "/".to_string()
     } else {
@@ -838,15 +847,218 @@ pub async fn run_origin(
     }
 }
 
-static HTTP_CLIENT: OnceLock<
-    Arc<Client<hyper_util::client::legacy::connect::HttpConnector, Full<Bytes>>>,
+type UpstreamClient = Arc<
+    Client<
+        hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
+        Full<Bytes>,
+    >,
+>;
+
+static HTTP_CLIENT: OnceLock<UpstreamClient> = OnceLock::new();
+
+fn default_upstream_tls_config() -> rustls::ClientConfig {
+    tunneld_core::tls::install_crypto();
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let native = rustls_native_certs::load_native_certs();
+    for cert in native.certs {
+        let _ = roots.add(cert);
+    }
+    rustls::ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth()
+}
+
+fn shared_http_client() -> UpstreamClient {
+    HTTP_CLIENT
+        .get_or_init(|| {
+            let tls_config = default_upstream_tls_config();
+            let https = hyper_rustls::HttpsConnectorBuilder::new()
+                .with_tls_config(tls_config)
+                .https_or_http()
+                .enable_http1()
+                .build();
+            Arc::new(Client::builder(TokioExecutor::new()).build(https))
+        })
+        .clone()
+}
+
+// ---- per-rule TLS upstream clients (custom CA / SNI / no_tls_verify) ----
+
+#[derive(Debug)]
+struct NoVerifier;
+impl rustls::client::danger::ServerCertVerifier for NoVerifier {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _server_name: &rustls::pki_types::ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &rustls::pki_types::CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+    fn verify_tls13_signature(
+        &self,
+        _message: &[u8],
+        _cert: &rustls::pki_types::CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        rustls::crypto::CryptoProvider::get_default()
+            .map(|p| p.signature_verification_algorithms.supported_schemes())
+            .unwrap_or_else(|| {
+                rustls::crypto::ring::default_provider()
+                    .signature_verification_algorithms
+                    .supported_schemes()
+            })
+    }
+}
+
+fn load_ca_certs_into_store(ca: &str, roots: &mut rustls::RootCertStore) -> anyhow::Result<()> {
+    let data = if ca.contains("-----BEGIN CERTIFICATE-----") {
+        ca.as_bytes().to_vec()
+    } else {
+        std::fs::read(ca).map_err(|e| {
+            tracing::error!(%e, ca, "failed to read ca_pool file");
+            anyhow::anyhow!("failed to read ca_pool file '{}': {}", ca, e)
+        })?
+    };
+    let mut reader = std::io::BufReader::new(data.as_slice());
+    let certs: Vec<_> = rustls_pemfile::certs(&mut reader)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| {
+            tracing::error!(%e, ca, "failed to parse ca_pool certificates");
+            anyhow::anyhow!("failed to parse ca_pool certificates: {}", e)
+        })?;
+    if certs.is_empty() {
+        // Try treating the whole blob as a DER certificate.
+        roots
+            .add(rustls::pki_types::CertificateDer::from(data.clone()))
+            .map_err(|e| {
+                tracing::error!(%e, ca, "ca_pool contained no parseable certificates");
+                anyhow::anyhow!("ca_pool contained no parseable certificates: {}", e)
+            })?;
+        return Ok(());
+    }
+    let mut added = 0usize;
+    for c in certs {
+        match roots.add(c) {
+            Ok(()) => added += 1,
+            Err(e) => tracing::warn!(%e, ca, "failed to add a ca_pool certificate"),
+        }
+    }
+    if added == 0 {
+        tracing::error!(ca, "no ca_pool certificates could be added to root store");
+        return Err(anyhow::anyhow!(
+            "no ca_pool certificates could be added to root store"
+        ));
+    }
+    Ok(())
+}
+
+fn build_tls_config_for_rule(
+    rule: &crate::ingress::IngressRule,
+) -> anyhow::Result<rustls::ClientConfig> {
+    tunneld_core::tls::install_crypto();
+    if rule.no_tls_verify {
+        // Insecure mode disables all certificate and hostname verification.
+        // origin_server_name, if set, is still applied as the TLS SNI at the
+        // connector level but does not re-enable any verification.
+        if rule.origin_server_name.is_some() {
+            tracing::warn!(
+                "no_tls_verify is set together with origin_server_name; \
+                 origin_server_name only affects SNI and does not enable verification"
+            );
+        }
+        return Ok(rustls::ClientConfig::builder()
+            .dangerous()
+            .with_custom_certificate_verifier(std::sync::Arc::new(NoVerifier))
+            .with_no_client_auth());
+    }
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let native = rustls_native_certs::load_native_certs();
+    for cert in native.certs {
+        let _ = roots.add(cert);
+    }
+    if let Some(ca) = &rule.ca_pool {
+        load_ca_certs_into_store(ca, &mut roots)?;
+    }
+    Ok(rustls::ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth())
+}
+
+static TLS_CLIENT_CACHE: OnceLock<
+    std::sync::Mutex<std::collections::BTreeMap<String, UpstreamClient>>,
 > = OnceLock::new();
 
-fn shared_http_client(
-) -> Arc<Client<hyper_util::client::legacy::connect::HttpConnector, Full<Bytes>>> {
-    HTTP_CLIENT
-        .get_or_init(|| Arc::new(Client::builder(TokioExecutor::new()).build_http()))
-        .clone()
+fn tls_client_cache(
+) -> &'static std::sync::Mutex<std::collections::BTreeMap<String, UpstreamClient>> {
+    TLS_CLIENT_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()))
+}
+
+fn upstream_client_for_rule(rule: &crate::ingress::IngressRule) -> anyhow::Result<UpstreamClient> {
+    // Fast path: no per-rule TLS overrides => use the shared (pooled) client.
+    if rule.ca_pool.is_none() && rule.origin_server_name.is_none() && !rule.no_tls_verify {
+        return Ok(shared_http_client());
+    }
+    let key = format!(
+        "ca={}|sni={}|noverify={}",
+        rule.ca_pool.as_deref().unwrap_or(""),
+        rule.origin_server_name.as_deref().unwrap_or(""),
+        rule.no_tls_verify
+    );
+    {
+        let guard = tls_client_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = guard.get(&key) {
+            return Ok(c.clone());
+        }
+    }
+    let tls_config = build_tls_config_for_rule(rule)?;
+    let mut builder = hyper_rustls::HttpsConnectorBuilder::new()
+        .with_tls_config(tls_config)
+        .https_or_http();
+    if let Some(name) = &rule.origin_server_name {
+        match rustls::pki_types::ServerName::try_from(name.clone()) {
+            Ok(sn) => {
+                builder = builder
+                    .with_server_name_resolver(hyper_rustls::FixedServerNameResolver::new(sn));
+            }
+            Err(e) => {
+                tracing::error!(%e, sni = %name, "invalid origin_server_name (SNI)");
+                return Err(anyhow::anyhow!(
+                    "invalid origin_server_name '{}': {}",
+                    name,
+                    e
+                ));
+            }
+        }
+    }
+    let https = builder.enable_http1().build();
+    let client = Arc::new(Client::builder(TokioExecutor::new()).build(https));
+    let mut guard = tls_client_cache().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(existing) = guard.get(&key) {
+        return Ok(existing.clone());
+    }
+    if guard.len() >= 256 {
+        if let Some(evict) = guard.keys().next().cloned() {
+            guard.remove(&evict);
+        }
+    }
+    guard.insert(key, client.clone());
+    Ok(client)
 }
 
 async fn send_simple_error(

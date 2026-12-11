@@ -88,6 +88,9 @@ async fn http_get_end_to_end() {
             middleware_chain: Vec::new(),
             middleware_pipeline: Vec::new(),
             chain: Vec::new(),
+            ca_pool: None,
+            origin_server_name: None,
+            no_tls_verify: false,
         }],
         ..Default::default()
     };

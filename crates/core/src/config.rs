@@ -176,6 +176,30 @@ pub struct OriginIngressRule {
     pub middleware_pipeline: Vec<OriginMiddleware>,
     #[serde(default)]
     pub chain: Vec<OriginMiddleware>,
+    // TLS upstream options
+    #[serde(
+        default,
+        alias = "caPool",
+        alias = "ca-pool",
+        alias = "ca_pool_path",
+        alias = "caPoolPath"
+    )]
+    pub ca_pool: Option<String>,
+    #[serde(
+        default,
+        alias = "originServerName",
+        alias = "origin-server-name",
+        alias = "origin_server_name"
+    )]
+    pub origin_server_name: Option<String>,
+    #[serde(
+        default,
+        alias = "noTLSVerify",
+        alias = "no-tls-verify",
+        alias = "no_tls_verify",
+        alias = "insecure_skip_verify"
+    )]
+    pub no_tls_verify: bool,
 }
 
 fn default_ingress_weight() -> u32 {
