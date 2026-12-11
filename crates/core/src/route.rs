@@ -86,6 +86,52 @@ fn same_family(a: IpAddr, b: IpAddr) -> bool {
     a.is_ipv4() == b.is_ipv4()
 }
 
+/// Mask an IP address down to its network base for the given prefix length.
+pub fn mask_address(ip: IpAddr, plen: u8) -> IpAddr {
+    match ip {
+        IpAddr::V4(v4) => {
+            if plen > 32 {
+                // Invalid prefix: align with prefix_to_netmask, which returns
+                // 0.0.0.0 for out-of-range lengths. contains() rejects these.
+                let _ = v4;
+                return IpAddr::V4(std::net::Ipv4Addr::new(0, 0, 0, 0));
+            }
+            if plen == 0 {
+                return IpAddr::V4(std::net::Ipv4Addr::new(0, 0, 0, 0));
+            }
+            if plen >= 32 {
+                return IpAddr::V4(v4);
+            }
+            let mask = !((1u32 << (32 - plen)) - 1);
+            IpAddr::V4(std::net::Ipv4Addr::from(u32::from(v4) & mask))
+        }
+        IpAddr::V6(v6) => {
+            if plen > 128 {
+                let _ = v6;
+                return IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED);
+            }
+            if plen == 0 {
+                return IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED);
+            }
+            if plen >= 128 {
+                return IpAddr::V6(v6);
+            }
+            let segs = v6.segments();
+            let full = (plen / 16) as usize;
+            let rem = plen % 16;
+            let mut out = [0u16; 8];
+            for k in 0..full {
+                out[k] = segs[k];
+            }
+            if full < 8 && rem > 0 {
+                let m = !((1u16 << (16 - rem)) - 1);
+                out[full] = segs[full] & m;
+            }
+            IpAddr::V6(std::net::Ipv6Addr::from(out))
+        }
+    }
+}
+
 pub fn contains(net: IpAddr, plen: u8, ip: IpAddr) -> bool {
     match (net, ip) {
         (IpAddr::V4(n), IpAddr::V4(i)) => {
