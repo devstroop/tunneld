@@ -60,6 +60,13 @@ pub enum MessageKind {
     L3Packet = 50,
     L3Register = 51,
     L3RegisterAck = 52,
+    // Control sync plane
+    ControlHello = 100,
+    ControlHelloAck = 101,
+    EdgeSnapshot = 102,
+    EdgeSnapshotAck = 103,
+    AuditEventBatch = 104,
+    PopTelemetry = 105,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -346,6 +353,123 @@ pub struct L3RegisterAck {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct L3Packet {
     pub bytes: Vec<u8>,
+}
+
+/// Handshake message sent by an edge when establishing a control-sync session.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ControlHello {
+    #[serde(default)]
+    pub edge_id: String,
+    #[serde(default)]
+    pub node_id: String,
+    #[serde(default)]
+    pub last_applied_version: u64,
+    #[serde(default)]
+    pub last_version: u64,
+    #[serde(default)]
+    pub capabilities: u64,
+    #[serde(default)]
+    pub min_protocol_version: u16,
+}
+
+/// A single hostname -> tunnel mapping carried in an `EdgeSnapshot`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RouteMapping {
+    #[serde(default)]
+    pub host: String,
+    #[serde(default)]
+    pub hostname: String,
+    #[serde(default)]
+    pub tunnel_id: [u8; 16],
+    #[serde(default)]
+    pub target: String,
+}
+
+/// Compiled policy bundle pushed to edges.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CompiledPolicy {
+    #[serde(default)]
+    pub version: u64,
+    #[serde(default)]
+    pub data: Vec<u8>,
+    #[serde(default)]
+    pub rules: Vec<u8>,
+    #[serde(default)]
+    pub policy: String,
+}
+
+/// Certificate bundle pushed to edges.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CertBundle {
+    #[serde(default)]
+    pub cert: Vec<u8>,
+    #[serde(default)]
+    pub key: Vec<u8>,
+    #[serde(default)]
+    pub certs: Vec<Vec<u8>>,
+    #[serde(default)]
+    pub ca: Vec<u8>,
+}
+
+/// Batch of audit events shipped over control sync.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AuditEventBatch {
+    #[serde(default)]
+    pub events: Vec<u8>,
+    #[serde(default)]
+    pub entries: Vec<u8>,
+    #[serde(default)]
+    pub count: u64,
+}
+
+/// Telemetry reported by a PoP over control sync.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PopTelemetry {
+    #[serde(default)]
+    pub pop_id: String,
+    #[serde(default)]
+    pub node_id: String,
+    #[serde(default)]
+    pub data: Vec<u8>,
+    #[serde(default)]
+    pub metrics: Vec<u8>,
+}
+
+/// Authoritative snapshot pushed from control to edges.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EdgeSnapshot {
+    #[serde(default)]
+    pub version: u64,
+    #[serde(default)]
+    pub snapshot_version: u64,
+    #[serde(default)]
+    pub issued_at: u64,
+    #[serde(default)]
+    pub timestamp: u64,
+    #[serde(default)]
+    pub routes: Vec<RouteMapping>,
+    #[serde(default)]
+    pub route_mappings: Vec<RouteMapping>,
+    #[serde(default)]
+    pub policy: CompiledPolicy,
+    #[serde(default)]
+    pub compiled_policy: CompiledPolicy,
+    #[serde(default)]
+    pub certs: CertBundle,
+    #[serde(default)]
+    pub cert_bundle: CertBundle,
+    #[serde(default)]
+    pub audit: AuditEventBatch,
+    #[serde(default)]
+    pub audit_events: AuditEventBatch,
+    #[serde(default)]
+    pub telemetry: PopTelemetry,
+    #[serde(default)]
+    pub pop_telemetry: PopTelemetry,
+    #[serde(default)]
+    pub signature: Vec<u8>,
+    #[serde(default)]
+    pub sig: Vec<u8>,
 }
 
 impl<'de> serde::Deserialize<'de> for RegisterConnection {
