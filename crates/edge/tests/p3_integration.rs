@@ -2,8 +2,10 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
+use tunneld_core::config::{shared_config, OriginConfig};
 use tunneld_edge::spawn_edge;
-use tunneld_origin::OriginAgent;
+use tunneld_origin::supervisor::OriginSupervisor;
 
 #[tokio::test]
 async fn tcp_echo() {
@@ -29,19 +31,22 @@ async fn tcp_echo() {
     )
     .await
     .unwrap();
-    let origin = OriginAgent {
-        edge_addr: edge.origin_addr,
-        tunnel_id: [7u8; 16],
+    let cfg = OriginConfig {
+        edge_url: edge.origin_addr.to_string(),
         account_tag: "dev".into(),
-        tunnel_secret: vec![1, 2, 3],
-        http_upstream: None,
+        tunnel_secret: String::from_utf8(vec![1, 2, 3]).unwrap(),
+        ha_connections: 1,
+        dev_mode: true,
+        ..Default::default()
     };
-    let conn = origin.connect().await.unwrap();
+    let store = shared_config(cfg);
+    let token = CancellationToken::new();
+    let supervisor = OriginSupervisor::new(store, edge.origin_addr.to_string(), token.clone());
     tokio::spawn(async move {
-        let _ = origin.run(conn).await;
+        let _ = supervisor.run().await;
     });
     // wait for registration
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
 
     let mut client = tokio::net::TcpStream::connect(edge.tcp_proxy_addr.unwrap())
         .await
@@ -53,6 +58,7 @@ async fn tcp_echo() {
         .unwrap()
         .unwrap();
     assert_eq!(&buf[..n], b"hello tcp");
+    token.cancel();
 }
 
 #[tokio::test]
@@ -79,18 +85,22 @@ async fn ws_echo() {
     });
 
     let edge = spawn_edge(false, true, false, None).await.unwrap();
-    let origin = OriginAgent {
-        edge_addr: edge.origin_addr,
-        tunnel_id: [8u8; 16],
+    let cfg = OriginConfig {
+        edge_url: edge.origin_addr.to_string(),
         account_tag: "dev".into(),
-        tunnel_secret: vec![1, 2, 3],
-        http_upstream: Some(ws_addr),
+        tunnel_secret: String::from_utf8(vec![1, 2, 3]).unwrap(),
+        ha_connections: 1,
+        dev_mode: true,
+        ..Default::default()
     };
-    let conn = origin.connect().await.unwrap();
+    let store = shared_config(cfg);
+    let token = CancellationToken::new();
+    let mut supervisor = OriginSupervisor::new(store, edge.origin_addr.to_string(), token.clone());
+    supervisor.http_upstream = Some(ws_addr);
     tokio::spawn(async move {
-        let _ = origin.run(conn).await;
+        let _ = supervisor.run().await;
     });
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
 
     let url = format!("ws://127.0.0.1:{}/", edge.http_proxy_addr.unwrap().port());
     let (mut ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
@@ -108,4 +118,5 @@ async fn ws_echo() {
         tokio_tungstenite::tungstenite::Message::Text(t) => assert_eq!(t, "hello ws"),
         other => panic!("unexpected msg: {:?}", other),
     }
+    token.cancel();
 }

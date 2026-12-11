@@ -878,3 +878,83 @@ where
 {
     try_reload(store, path)
 }
+
+/// Variant of [`watch_config_file`] that notifies `notify` after a successful
+/// (or attempted) reload, enabling event-driven consumers.
+pub async fn watch_config_with_notify<T>(
+    path: std::path::PathBuf,
+    store: SharedConfig<T>,
+    token: tokio_util::sync::CancellationToken,
+    notify: std::sync::Arc<tokio::sync::Notify>,
+) where
+    T: for<'de> serde::Deserialize<'de> + Send + Sync + 'static + std::fmt::Debug + std::any::Any,
+{
+    use notify::{Config as NotifyConfig, RecommendedWatcher, RecursiveMode, Watcher};
+    use std::sync::mpsc;
+    let (tx, rx) = mpsc::channel();
+    let mut watcher: RecommendedWatcher = match RecommendedWatcher::new(tx, NotifyConfig::default())
+    {
+        Ok(w) => w,
+        Err(e) => {
+            tracing::warn!(error = %e, "failed to create config watcher; falling back to polling");
+            loop {
+                if token.is_cancelled() {
+                    return;
+                }
+                tokio::select! {
+                    _ = token.cancelled() => return,
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
+                }
+                if token.is_cancelled() {
+                    return;
+                }
+                let _ = try_reload(&store, &path);
+                notify.notify_waiters();
+            }
+        }
+    };
+    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    if let Err(e) = watcher.watch(parent, RecursiveMode::NonRecursive) {
+        tracing::warn!(error = %e, "failed to watch config dir; falling back to polling");
+        loop {
+            if token.is_cancelled() {
+                return;
+            }
+            tokio::select! {
+                _ = token.cancelled() => return,
+                _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
+            }
+            if token.is_cancelled() {
+                return;
+            }
+            let _ = try_reload(&store, &path);
+            notify.notify_waiters();
+        }
+    }
+    loop {
+        if token.is_cancelled() {
+            return;
+        }
+        let mut changed = false;
+        while let Ok(res) = rx.try_recv() {
+            if let Ok(event) = res {
+                if event.paths.iter().any(|p| {
+                    p == &path || (p.parent() == path.parent() && p.file_name() == path.file_name())
+                }) {
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            match try_reload(&store, &path) {
+                Ok(()) => tracing::info!(path = %path.display(), "config hot-reloaded"),
+                Err(e) => tracing::warn!(error = %e, "config reload failed; keeping previous"),
+            }
+            notify.notify_waiters();
+        }
+        tokio::select! {
+            _ = token.cancelled() => return,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(300)) => {}
+        }
+    }
+}
