@@ -1,0 +1,698 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="2320" height="2320" viewBox="0 0 2320 2320">
+  <defs>
+    <clipPath id="clip0">
+      <path d="M24 0L2296 0A24 24 0 0 1 2320 24L2320 1216A24 24 0 0 1 2296 1240L24 1240A24 24 0 0 1 0 1216L0 24A24 24 0 0 1 24 0Z"/>
+    </clipPath>
+    <clipPath id="clip1">
+      <path d="M8 0L134 0A8 8 0 0 1 142 8L142 19A8 8 0 0 1 134 27L8 27A8 8 0 0 1 0 19L0 8A8 8 0 0 1 8 0Z"/>
+    </clipPath>
+    <clipPath id="clip2">
+      <path d="M8 0L172 0A8 8 0 0 1 180 8L180 19A8 8 0 0 1 172 27L8 27A8 8 0 0 1 0 19L0 8A8 8 0 0 1 8 0Z"/>
+    </clipPath>
+    <clipPath id="clip3">
+      <path d="M18 0L442 0A18 18 0 0 1 460 18L460 742A18 18 0 0 1 442 760L18 760A18 18 0 0 1 0 742L0 18A18 18 0 0 1 18 0Z"/>
+    </clipPath>
+    <clipPath id="clip4">
+      <path d="M12 0L400 0A12 12 0 0 1 412 12L412 113A12 12 0 0 1 400 125L12 125A12 12 0 0 1 0 113L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip5">
+      <path d="M12 0L400 0A12 12 0 0 1 412 12L412 113A12 12 0 0 1 400 125L12 125A12 12 0 0 1 0 113L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip6">
+      <path d="M12 0L400 0A12 12 0 0 1 412 12L412 113A12 12 0 0 1 400 125L12 125A12 12 0 0 1 0 113L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip7">
+      <path d="M18 0L662 0A18 18 0 0 1 680 18L680 742A18 18 0 0 1 662 760L18 760A18 18 0 0 1 0 742L0 18A18 18 0 0 1 18 0Z"/>
+    </clipPath>
+    <clipPath id="clip8">
+      <path d="M12 0L620 0A12 12 0 0 1 632 12L632 151A12 12 0 0 1 620 163L12 163A12 12 0 0 1 0 151L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip9">
+      <path d="M12 0L620 0A12 12 0 0 1 632 12L632 124A12 12 0 0 1 620 136L12 136A12 12 0 0 1 0 124L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip10">
+      <path d="M18 0L686 0A18 18 0 0 1 704 18L704 742A18 18 0 0 1 686 760L18 760A18 18 0 0 1 0 742L0 18A18 18 0 0 1 18 0Z"/>
+    </clipPath>
+    <clipPath id="clip11">
+      <path d="M12 0L644 0A12 12 0 0 1 656 12L656 202A12 12 0 0 1 644 214L12 214A12 12 0 0 1 0 202L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip12">
+      <path d="M12 0L644 0A12 12 0 0 1 656 12L656 123A12 12 0 0 1 644 135L12 135A12 12 0 0 1 0 123L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip13">
+      <path d="M18 0L2206 0A18 18 0 0 1 2224 18L2224 206A18 18 0 0 1 2206 224L18 224A18 18 0 0 1 0 206L0 18A18 18 0 0 1 18 0Z"/>
+    </clipPath>
+    <clipPath id="clip14">
+      <path d="M12 0L1064 0A12 12 0 0 1 1076 12L1076 79A12 12 0 0 1 1064 91L12 91A12 12 0 0 1 0 79L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip15">
+      <path d="M12 0L1064 0A12 12 0 0 1 1076 12L1076 79A12 12 0 0 1 1064 91L12 91A12 12 0 0 1 0 79L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip16">
+      <path d="M20 0L1020 0A20 20 0 0 1 1040 20L1040 952A20 20 0 0 1 1020 972L20 972A20 20 0 0 1 0 952L0 20A20 20 0 0 1 20 0Z"/>
+    </clipPath>
+    <clipPath id="clip17">
+      <path d="M16 0L968 0A16 16 0 0 1 984 16L984 404A16 16 0 0 1 968 420L16 420A16 16 0 0 1 0 404L0 16A16 16 0 0 1 16 0Z"/>
+    </clipPath>
+    <clipPath id="clip18">
+      <path d="M32 0L113 0C130.67 0 145 14.33 145 32L145 48C145 65.67 130.67 80 113 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip19">
+      <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip20">
+      <path d="M66.65 4.98C68.5 2.23 71.5 2.23 73.35 4.98L136.65 99.02C138.5 101.77 138.5 106.23 136.65 108.98L73.35 203.02C71.5 205.77 68.5 205.77 66.65 203.02L3.35 108.98C1.5 106.23 1.5 101.77 3.35 99.02Z"/>
+    </clipPath>
+    <clipPath id="clip21">
+      <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip22">
+      <path d="M65.44 3.9C67.96 1.75 72.04 1.75 74.56 3.9L135.44 56.1C137.96 58.25 137.96 61.75 135.44 63.9L74.56 116.1C72.04 118.25 67.96 118.25 65.44 116.1L4.56 63.9C2.04 61.75 2.04 58.25 4.56 56.1Z"/>
+    </clipPath>
+    <clipPath id="clip23">
+      <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip24">
+      <path d="M16 0L968 0A16 16 0 0 1 984 16L984 374A16 16 0 0 1 968 390L16 390A16 16 0 0 1 0 374L0 16A16 16 0 0 1 16 0Z"/>
+    </clipPath>
+    <clipPath id="clip25">
+      <path d="M32 0L108 0C125.67 0 140 14.33 140 32L140 48C140 65.67 125.67 80 108 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip26">
+      <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip27">
+      <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip28">
+      <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip29">
+      <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip30">
+      <path d="M20 0L730 0A20 20 0 0 1 750 20L750 1000A20 20 0 0 1 730 1020L20 1020A20 20 0 0 1 0 1000L0 20A20 20 0 0 1 20 0Z"/>
+    </clipPath>
+    <clipPath id="clip31">
+      <path d="M30.4 0L249.6 0C266.39 0 280 13.61 280 30.4L280 45.6C280 62.39 266.39 76 249.6 76L30.4 76C13.61 76 0 62.39 0 45.6L0 30.4C0 13.61 13.61 0 30.4 0Z"/>
+    </clipPath>
+    <clipPath id="clip32">
+      <path d="M124.63 2.68C127.6 1.2 132.4 1.2 135.37 2.68L254.63 62.32C257.6 63.8 257.6 66.2 254.63 67.68L135.37 127.32C132.4 128.8 127.6 128.8 124.63 127.32L5.37 67.68C2.4 66.2 2.4 63.8 5.37 62.32Z"/>
+    </clipPath>
+    <clipPath id="clip33">
+      <path d="M32 0L128 0C145.67 0 160 14.33 160 32L160 48C160 65.67 145.67 80 128 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip34">
+      <path d="M35.2 0L244.8 0C264.24 0 280 15.76 280 35.2L280 52.8C280 72.24 264.24 88 244.8 88L35.2 88C15.76 88 0 72.24 0 52.8L0 35.2C0 15.76 15.76 0 35.2 0Z"/>
+    </clipPath>
+    <clipPath id="clip35">
+      <path d="M35.2 0L244.8 0C264.24 0 280 15.76 280 35.2L280 52.8C280 72.24 264.24 88 244.8 88L35.2 88C15.76 88 0 72.24 0 52.8L0 35.2C0 15.76 15.76 0 35.2 0Z"/>
+    </clipPath>
+    <clipPath id="clip36">
+      <path d="M35.2 0L244.8 0C264.24 0 280 15.76 280 35.2L280 52.8C280 72.24 264.24 88 244.8 88L35.2 88C15.76 88 0 72.24 0 52.8L0 35.2C0 15.76 15.76 0 35.2 0Z"/>
+    </clipPath>
+  </defs>
+  <g>
+    <rect width="2320" height="1240" rx="24" ry="24" fill="#F8FAFC"/>
+    <path d="M24 0L2296 0A24 24 0 0 1 2320 24L2320 1216A24 24 0 0 1 2296 1240L24 1240A24 24 0 0 1 0 1216L0 24A24 24 0 0 1 24 0Z" fill="none" stroke="#E2E8F0" stroke-width="4" clip-path="url(#clip0)"/>
+    <g transform="translate(48, 36)">
+      <rect width="2224" height="112" rx="16" ry="16" fill="#0F172A"/>
+      <g transform="translate(32, 27.5)">
+        <g>
+          <text font-family="Inter" font-size="28" font-weight="700" fill="#F8FAFC" xml:space="preserve"><tspan x="0" y="27.19">03. Data Plane, Transport &amp; Ingress Routing</tspan></text>
+        </g>
+        <g transform="translate(0, 40)">
+          <text font-family="Inter" font-size="14" fill="#94A3B8" xml:space="preserve"><tspan x="0" y="13.59">How L4 TCP, L7 HTTP/WS, and UDP datagrams flow through TunnelTransport &amp; tunneld-proto</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(1858, 42.5)">
+        <g>
+          <rect width="142" height="27" rx="8" ry="8" fill="#064E3B"/>
+          <path d="M8 0L134 0A8 8 0 0 1 142 8L142 19A8 8 0 0 1 134 27L8 27A8 8 0 0 1 0 19L0 8A8 8 0 0 1 8 0Z" fill="none" stroke="#10B981" stroke-width="2" clip-path="url(#clip1)"/>
+          <g transform="translate(12, 6)">
+            <text font-family="Inter" font-size="12" font-weight="500" fill="#6EE7B7" xml:space="preserve"><tspan x="0" y="11.87">Implemented Modes</tspan></text>
+          </g>
+        </g>
+        <g transform="translate(154, 0)">
+          <rect width="180" height="27" rx="8" ry="8" fill="#1E1B4B"/>
+          <path d="M8 0L172 0A8 8 0 0 1 180 8L180 19A8 8 0 0 1 172 27L8 27A8 8 0 0 1 0 19L0 8A8 8 0 0 1 8 0Z" fill="none" stroke="#818CF8" stroke-width="2" clip-path="url(#clip2)"/>
+          <g transform="translate(12, 6)">
+            <text font-family="Inter" font-size="12" font-weight="500" fill="#C7D2FE" xml:space="preserve"><tspan x="0" y="11.87">Target L7 Ingress &amp; PQ TLS</tspan></text>
+          </g>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(48, 176)">
+      <rect width="460" height="760" rx="18" ry="18" fill="#EFF6FF"/>
+      <path d="M18 0L442 0A18 18 0 0 1 460 18L460 742A18 18 0 0 1 442 760L18 760A18 18 0 0 1 0 742L0 18A18 18 0 0 1 18 0Z" fill="none" stroke="#BFDBFE" stroke-width="4" clip-path="url(#clip3)"/>
+      <g transform="translate(24, 20)">
+        <text font-family="Inter" font-size="16" font-weight="700" fill="#1E3A8A" xml:space="preserve"><tspan x="0" y="15.32">1. Client &amp; Eyeball Modes</tspan></text>
+      </g>
+      <g transform="translate(24, 44)">
+        <text font-family="Inter" font-size="12" fill="#3B82F6" xml:space="preserve"><tspan x="0" y="11.87">Supported client-facing protocols</tspan></text>
+      </g>
+      <g transform="translate(24, 84)">
+        <rect width="412" height="125" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L400 0A12 12 0 0 1 412 12L412 113A12 12 0 0 1 400 125L12 125A12 12 0 0 1 0 113L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip4)"/>
+        <g transform="translate(16, 16)">
+          <text font-family="Inter" font-size="15" font-weight="700" fill="#1E40AF" xml:space="preserve"><tspan x="0" y="14.46">L4 TCP &amp; SOCKS5 Proxies</tspan></text>
+        </g>
+        <g transform="translate(16, 42)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Direct TCP (tcp_proxy): bastion port → Origin target</tspan></text>
+        </g>
+        <g transform="translate(16, 67)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• SOCKS5 (socks_proxy): CONNECT target host:port</tspan></text>
+        </g>
+        <g transform="translate(16, 92)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• ClientOpen → bi-stream byte bridge</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(24, 280)">
+        <rect width="412" height="125" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L400 0A12 12 0 0 1 412 12L412 113A12 12 0 0 1 400 125L12 125A12 12 0 0 1 0 113L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip5)"/>
+        <g transform="translate(16, 16)">
+          <text font-family="Inter" font-size="15" font-weight="700" fill="#1E40AF" xml:space="preserve"><tspan x="0" y="14.46">HTTP Proxy &amp; WebSocket Access</tspan></text>
+        </g>
+        <g transform="translate(16, 42)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• HTTP CONNECT tunneling &amp; plain HTTP forwarding</tspan></text>
+        </g>
+        <g transform="translate(16, 67)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• HttpRequestHead / HttpResponseHead / BodyChunk</tspan></text>
+        </g>
+        <g transform="translate(16, 92)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• WebSocket clients for datagram/stream access</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(24, 480)">
+        <rect width="412" height="125" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L400 0A12 12 0 0 1 412 12L412 113A12 12 0 0 1 400 125L12 125A12 12 0 0 1 0 113L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip6)"/>
+        <g transform="translate(16, 16)">
+          <text font-family="Inter" font-size="15" font-weight="700" fill="#1E40AF" xml:space="preserve"><tspan x="0" y="14.46">UDP Datagram Sessions</tspan></text>
+        </g>
+        <g transform="translate(16, 42)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• tunneld-client local UDP listener</tspan></text>
+        </g>
+        <g transform="translate(16, 67)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• RegisterDatagramSession → Edge allocates session_id: u64</tspan></text>
+        </g>
+        <g transform="translate(16, 92)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Wire frame: [session_id:u64][payload]</tspan></text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(688, 176)">
+      <rect width="680" height="760" rx="18" ry="18" fill="#F0FDFA"/>
+      <path d="M18 0L662 0A18 18 0 0 1 680 18L680 742A18 18 0 0 1 662 760L18 760A18 18 0 0 1 0 742L0 18A18 18 0 0 1 18 0Z" fill="none" stroke="#99F6E4" stroke-width="4" clip-path="url(#clip7)"/>
+      <g transform="translate(24, 20)">
+        <text font-family="Inter" font-size="16" font-weight="700" fill="#115E59" xml:space="preserve"><tspan x="0" y="15.32">2. Edge Transport &amp; Stream/Datagram Router</tspan></text>
+      </g>
+      <g transform="translate(24, 44)">
+        <text font-family="Inter" font-size="12" fill="#0D9488" xml:space="preserve"><tspan x="0" y="11.87">tunneld-core TunnelTransport + tunneld-edge Router</tspan></text>
+      </g>
+      <g transform="translate(24, 84)">
+        <rect width="632" height="163" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L620 0A12 12 0 0 1 632 12L632 151A12 12 0 0 1 620 163L12 163A12 12 0 0 1 0 151L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#14B8A6" stroke-width="4" clip-path="url(#clip8)"/>
+        <g transform="translate(18, 18)">
+          <g transform="translate(0, 0.5)">
+            <text font-family="Inter" font-size="15" font-weight="700" fill="#0F766E" xml:space="preserve"><tspan x="0" y="14.46">TunnelTransport Trait (Fallback Ladder)</tspan></text>
+          </g>
+          <g transform="translate(446, 0)">
+            <rect width="150" height="19" rx="6" ry="6" fill="#CCFBF1"/>
+            <g transform="translate(8, 3)">
+              <text font-family="Inter" font-size="11" font-weight="500" fill="#0F766E" xml:space="preserve"><tspan x="0" y="10.5">crates/core/src/transport</tspan></text>
+            </g>
+          </g>
+        </g>
+        <g transform="translate(18, 47)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">1. QuinnTransport (QUIC + TLS) — Primary: native streams + unreliable datagrams</tspan></text>
+        </g>
+        <g transform="translate(18, 74)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">2. YamuxTransport (TCP/TLS + yamux) — Fallback when UDP/QUIC is blocked</tspan></text>
+        </g>
+        <g transform="translate(18, 101)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">3. Http2Transport (H2 CONNECT via ALPN) — Restricted firewall fallback</tspan></text>
+        </g>
+        <g transform="translate(18, 128)">
+          <text font-family="Inter" font-size="12" fill="#4338CA" xml:space="preserve"><tspan x="0" y="12.87">• Target (cloudflared crypto/): Centralized PQ TLS curve policy (X25519MLKEM768) across QUIC &amp; H2</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(24, 360)">
+        <rect width="632" height="136" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L620 0A12 12 0 0 1 632 12L632 124A12 12 0 0 1 620 136L12 136A12 12 0 0 1 0 124L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip9)"/>
+        <g transform="translate(18, 18)">
+          <g transform="translate(0, 0.5)">
+            <text font-family="Inter" font-size="15" font-weight="700" fill="#065F46" xml:space="preserve"><tspan x="0" y="14.46">Edge Router &amp; Session Multiplexer</tspan></text>
+          </g>
+          <g transform="translate(440, 0)">
+            <rect width="156" height="19" rx="6" ry="6" fill="#D1FAE5"/>
+            <g transform="translate(8, 3)">
+              <text font-family="Inter" font-size="11" font-weight="500" fill="#047857" xml:space="preserve"><tspan x="0" y="10.5">router.rs · backpressure.rs</tspan></text>
+            </g>
+          </g>
+        </g>
+        <g transform="translate(18, 47)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Streams: ClientOpen → selects healthy Origin → opens bi-stream → TcpOpen / TcpAck</tspan></text>
+        </g>
+        <g transform="translate(18, 74)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Datagrams: maps client UDP/WS flow ↔ edge session_id ↔ Origin QUIC datagram</tspan></text>
+        </g>
+        <g transform="translate(18, 101)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Backpressure &amp; framing: FrameCodec length-delimited postcard envelopes</tspan></text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(1568, 176)">
+      <rect width="704" height="760" rx="18" ry="18" fill="#FFFBEB"/>
+      <path d="M18 0L686 0A18 18 0 0 1 704 18L704 742A18 18 0 0 1 686 760L18 760A18 18 0 0 1 0 742L0 18A18 18 0 0 1 18 0Z" fill="none" stroke="#FDE68A" stroke-width="4" clip-path="url(#clip10)"/>
+      <g transform="translate(24, 20)">
+        <text font-family="Inter" font-size="16" font-weight="700" fill="#92400E" xml:space="preserve"><tspan x="0" y="15.32">3. Origin Ingress Engine &amp; Upstream Services</tspan></text>
+      </g>
+      <g transform="translate(24, 44)">
+        <text font-family="Inter" font-size="12" fill="#D97706" xml:space="preserve"><tspan x="0" y="11.87">Current proxy/ingress vs cloudflared/ingress rule engine</tspan></text>
+      </g>
+      <g transform="translate(24, 84)">
+        <rect width="656" height="214" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L644 0A12 12 0 0 1 656 12L656 202A12 12 0 0 1 644 214L12 214A12 12 0 0 1 0 202L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#F59E0B" stroke-width="4" clip-path="url(#clip11)"/>
+        <g transform="translate(18, 18)">
+          <g transform="translate(0, 0.5)">
+            <text font-family="Inter" font-size="15" font-weight="700" fill="#92400E" xml:space="preserve"><tspan x="0" y="14.46">Origin Proxy &amp; Ingress Dispatch</tspan></text>
+          </g>
+          <g transform="translate(499, 0)">
+            <rect width="121" height="19" rx="6" ry="6" fill="#FEF3C7"/>
+            <g transform="translate(8, 3)">
+              <text font-family="Inter" font-size="11" font-weight="500" fill="#B45309" xml:space="preserve"><tspan x="0" y="10.5">proxy.rs · ingress.rs</tspan></text>
+            </g>
+          </g>
+        </g>
+        <g transform="translate(18, 47)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Current: TcpOpen → dials target host:port; UDP session → connected UDP socket</tspan></text>
+        </g>
+        <g transform="translate(18, 74)">
+          <text font-family="Inter" font-size="12" fill="#4338CA" xml:space="preserve"><tspan x="0" y="12.87">• Implemented (ingress.rs): Ordered L7 IngressTable (hostname/wildcard, path, methods, weight, health </tspan><tspan x="0" y="29.87">checks)</tspan></text>
+        </g>
+        <g transform="translate(18, 118)">
+          <text font-family="Inter" font-size="12" fill="#4338CA" xml:space="preserve"><tspan x="0" y="12.87">• Targets: http:// pooled (proxy.rs), tcp:// &amp; bastion (TcpOpen), udp:// datagrams; Target: https:// (#27), </tspan><tspan x="0" y="29.87">unix:// / http_status: (#28)</tspan></text>
+        </g>
+        <g transform="translate(18, 162)">
+          <text font-family="Inter" font-size="12" fill="#4338CA" xml:space="preserve"><tspan x="0" y="12.87">• Implemented Middleware &amp; Pooling: shared_http_client(), rate_limit, header rewrites, CORS, JWT check </tspan><tspan x="0" y="29.87">(proxy.rs)</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(24, 420)">
+        <rect width="656" height="135" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L644 0A12 12 0 0 1 656 12L656 123A12 12 0 0 1 644 135L12 135A12 12 0 0 1 0 123L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#94A3B8" stroke-width="4" clip-path="url(#clip12)"/>
+        <g transform="translate(18, 18)">
+          <text font-family="Inter" font-size="15" font-weight="700" fill="#0F172A" xml:space="preserve"><tspan x="0" y="14.46">Upstream Private Workloads</tspan></text>
+        </g>
+        <g transform="translate(18, 46)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Local HTTP/HTTPS / gRPC / WebSocket apps (127.0.0.1:8080, k8s services)</tspan></text>
+        </g>
+        <g transform="translate(18, 73)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• SSH / RDP / Database TCP endpoints</tspan></text>
+        </g>
+        <g transform="translate(18, 100)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• UDP services (DNS, VoIP, game/echo servers)</tspan></text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(48, 968)">
+      <rect width="2224" height="224" rx="18" ry="18" fill="#F1F5F9"/>
+      <path d="M18 0L2206 0A18 18 0 0 1 2224 18L2224 206A18 18 0 0 1 2206 224L18 224A18 18 0 0 1 0 206L0 18A18 18 0 0 1 18 0Z" fill="none" stroke="#CBD5E1" stroke-width="4" clip-path="url(#clip13)"/>
+      <g transform="translate(24, 24)">
+        <rect width="1076" height="91" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L1064 0A12 12 0 0 1 1076 12L1076 79A12 12 0 0 1 1064 91L12 91A12 12 0 0 1 0 79L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#CBD5E1" stroke-width="2" clip-path="url(#clip14)"/>
+        <g transform="translate(16, 16)">
+          <text font-family="Inter" font-size="14" font-weight="700" fill="#0F172A" xml:space="preserve"><tspan x="0" y="13.59">Why Postcard + FrameCodec?</tspan></text>
+        </g>
+        <g transform="translate(16, 41)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">cloudflared uses Cap&apos;n Proto (tunnelrpc/pogs, proto) over control streams. tunneld uses Rust-native length-delimited postcard envelopes (tunneld-proto), giving zero-copy-friendly, </tspan><tspan x="0" y="29.87">fuzz-tested binary framing with minimal runtime overhead.</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(1124, 24)">
+        <rect width="1076" height="91" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L1064 0A12 12 0 0 1 1076 12L1076 79A12 12 0 0 1 1064 91L12 91A12 12 0 0 1 0 79L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#CBD5E1" stroke-width="2" clip-path="url(#clip15)"/>
+        <g transform="translate(16, 16)">
+          <text font-family="Inter" font-size="14" font-weight="700" fill="#3730A3" xml:space="preserve"><tspan x="0" y="13.59">Next Data Plane Milestone: L7 Ingress Rules</tspan></text>
+        </g>
+        <g transform="translate(16, 41)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">Today tunneld-origin proxies explicit targets from TcpOpen/HTTP proxy requests. Adopting cloudflared&apos;s ordered IngressRule matcher (hostname + path + catch-all) unlocks multi-</tspan><tspan x="0" y="29.87">service reverse-proxy hosting behind a single tunnel.</tspan></text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(488.13, 321)">
+      <g transform="translate(0, 1.5)">
+        <path d="M0 0L106 0C108.14 0 109.88 1.73 109.88 3.88L109.88 7.75" fill="none" stroke="#2563EB" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M109.88 19L117.09 6.5L102.66 6.5Z" fill="#2563EB"/>
+      </g>
+      <g transform="translate(100.85, 0)">
+        <rect width="129" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(109.35, 8.5)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.49" y="17.82">TCP / SOCKS5</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(488.13, 341.5)">
+      <g>
+        <path d="M0 177L85.88 177C99.13 177 109.88 166.25 109.88 153L109.88 109M109.88 68L109.88 24C109.88 10.75 120.62 0 133.88 0L209.58 0" fill="none" stroke="#4F46E5" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M220.83 0L208.33 -7.22L208.33 7.22Z" fill="#4F46E5"/>
+      </g>
+      <g transform="translate(59.38, 68)">
+        <rect width="101" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(67.88, 76.5)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.31" y="17.82">HTTP / WS</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(488.13, 341.5)">
+      <g>
+        <path d="M0 377L85.88 377C99.13 377 109.88 366.25 109.88 353L109.88 209M109.88 168L109.88 24C109.88 10.75 120.62 0 133.88 0L209.58 0" fill="none" stroke="#0284C7" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M220.83 0L208.33 -7.22L208.33 7.22Z" fill="#0284C7"/>
+      </g>
+      <g transform="translate(42.88, 168)">
+        <rect width="134" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(51.38, 176.5)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.24" y="17.82">UDP [sid][data]</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(937, 426.5)">
+      <g transform="translate(91, 0)">
+        <path d="M0 0L0 32.78M0 73.78L0 97.55" fill="none" stroke="#0D9488" stroke-width="2" stroke-linecap="round"/>
+        <path d="M0 106.55L5.77 96.55L-5.77 96.55Z" fill="#0D9488"/>
+      </g>
+      <g transform="translate(0, 32.78)">
+        <rect width="182" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(8.5, 41.28)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.44" y="17.82">Streams &amp; Datagrams</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(1347.25, 367)">
+      <g>
+        <path d="M13.5 237L96.75 237C110 237 120.75 226.25 120.75 213L120.75 139M120.75 98L120.75 24C120.75 10.75 131.5 0 144.75 0L228.11 0" fill="none" stroke="#0F766E" stroke-width="3" stroke-linecap="round"/>
+        <path d="M0 237L15 245.66L15 228.34Z" fill="#0F766E"/>
+        <path d="M241.61 0L226.61 -8.66L226.61 8.66Z" fill="#0F766E"/>
+      </g>
+      <g transform="translate(41.75, 98)">
+        <rect width="158" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(50.25, 106.5)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.11" y="17.82">QUIC | Yamux | H2</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(1870.5, 478.13)">
+      <g transform="translate(49.5, 0)">
+        <path d="M0 0L0 36.91M0 77.91L0 103.58" fill="none" stroke="#475569" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M0 114.83L7.22 102.33L-7.22 102.33Z" fill="#475569"/>
+      </g>
+      <g transform="translate(0, 36.91)">
+        <rect width="99" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(8.5, 45.41)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.39" y="17.82">Dial Target</tspan></text>
+      </g>
+    </g>
+  </g>
+  <g transform="translate(0, 1300)">
+    <rect width="1040" height="972" rx="20" ry="20" fill="#FFFFFF"/>
+    <path d="M20 0L1020 0A20 20 0 0 1 1040 20L1040 952A20 20 0 0 1 1020 972L20 972A20 20 0 0 1 0 952L0 20A20 20 0 0 1 20 0Z" fill="none" stroke="#CBD5E1" stroke-width="4" clip-path="url(#clip16)"/>
+    <g transform="translate(28, 24)">
+      <text font-family="Inter" font-size="20" font-weight="700" fill="#0F172A" xml:space="preserve"><tspan x="0" y="19.28">4. Data Plane — Streams (L4/L7) &amp; Datagrams (UDP)</tspan></text>
+    </g>
+    <g transform="translate(28, 52)">
+      <text font-family="Inter" font-size="13" fill="#64748B" xml:space="preserve"><tspan x="0" y="12.73">Dual-path multiplexing over TunnelTransport bi-streams and unreliable datagrams</tspan></text>
+    </g>
+    <g transform="translate(28, 96)">
+      <rect width="984" height="420" rx="16" ry="16" fill="#F8FAFC"/>
+      <path d="M16 0L968 0A16 16 0 0 1 984 16L984 404A16 16 0 0 1 968 420L16 420A16 16 0 0 1 0 404L0 16A16 16 0 0 1 16 0Z" fill="none" stroke="#E2E8F0" stroke-width="3" clip-path="url(#clip17)"/>
+      <g transform="translate(20, 16)">
+        <text font-family="Inter" font-size="13" font-weight="700" fill="#0F766E" xml:space="preserve"><tspan x="0" y="12.73">A. Stream Pipeline (TCP · HTTP CONNECT · SOCKS5 · L7 Ingress)</tspan></text>
+      </g>
+      <g transform="translate(24, 80)">
+        <path d="M32 0L113 0C130.67 0 145 14.33 145 32L145 48C145 65.67 130.67 80 113 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#DBEAFE"/>
+        <path d="M32 0L113 0C130.67 0 145 14.33 145 32L145 48C145 65.67 130.67 80 113 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#2563EB" stroke-width="4" clip-path="url(#clip18)"/>
+        <g transform="translate(8, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="25.75" y="17.82">Client App</tspan><tspan x="20.82" y="41.82">TCP / HTTP</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(210, 80)">
+        <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#CCFBF1"/>
+        <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#0D9488" stroke-width="4" clip-path="url(#clip19)"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="16.11" y="17.82">Edge Listener</tspan><tspan x="1.76" y="41.82">eyeball / tcp_ed</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(410, 58)">
+        <path d="M66.65 4.98C68.5 2.23 71.5 2.23 73.35 4.98L136.65 99.02C138.5 101.77 138.5 106.23 136.65 108.98L73.35 203.02C71.5 205.77 68.5 205.77 66.65 203.02L3.35 108.98C1.5 106.23 1.5 101.77 3.35 99.02Z" fill="#99F6E4"/>
+        <path d="M66.65 4.98C68.5 2.23 71.5 2.23 73.35 4.98L136.65 99.02C138.5 101.77 138.5 106.23 136.65 108.98L73.35 203.02C71.5 205.77 68.5 205.77 66.65 203.02L3.35 108.98C1.5 106.23 1.5 101.77 3.35 99.02Z" fill="none" stroke="#0F766E" stroke-width="4" clip-path="url(#clip20)"/>
+        <g transform="translate(39, 56)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="3.88" y="17.82">router.r</tspan><tspan x="26.73" y="41.82">s</tspan><tspan x="7.78" y="65.82">Select </tspan><tspan x="8.55" y="89.82">Origin</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(600, 80)">
+        <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#FEF3C7"/>
+        <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#D97706" stroke-width="4" clip-path="url(#clip21)"/>
+        <g transform="translate(8, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="20.35" y="17.82">Origin Agent</tspan><tspan x="5.1" y="41.82">TcpOpen / HTTP</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(605, 250)">
+        <path d="M65.44 3.9C67.96 1.75 72.04 1.75 74.56 3.9L135.44 56.1C137.96 58.25 137.96 61.75 135.44 63.9L74.56 116.1C72.04 118.25 67.96 118.25 65.44 116.1L4.56 63.9C2.04 61.75 2.04 58.25 4.56 56.1Z" fill="#D1FAE5"/>
+        <path d="M65.44 3.9C67.96 1.75 72.04 1.75 74.56 3.9L135.44 56.1C137.96 58.25 137.96 61.75 135.44 63.9L74.56 116.1C72.04 118.25 67.96 118.25 65.44 116.1L4.56 63.9C2.04 61.75 2.04 58.25 4.56 56.1Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip22)"/>
+        <g transform="translate(39, 34)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="0.77" y="17.82">Ingres</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(810, 270)">
+        <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#F1F5F9"/>
+        <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#475569" stroke-width="4" clip-path="url(#clip23)"/>
+        <g transform="translate(8, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="25.95" y="17.82">Target App</tspan><tspan x="33.19" y="41.82">host:port</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(173.5, 120)">
+        <g>
+          <path d="M0 0L23.55 0" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round"/>
+          <path d="M32.55 0L22.55 -5.77L22.55 5.77Z" fill="#2563EB"/>
+        </g>
+        <g transform="translate(-33.72, -12)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+      <g transform="translate(364.5, 120)">
+        <g>
+          <path d="M0 0L10.25 0C15.91 0 20.5 4.59 20.5 10.25L20.5 35.97C20.5 39.3 23.2 42 26.53 42L32.55 42" fill="none" stroke="#0D9488" stroke-width="2" stroke-linecap="round"/>
+          <path d="M41.55 42L31.55 36.23L31.55 47.77Z" fill="#0D9488"/>
+        </g>
+        <g transform="translate(-29.5, 9)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+      <g transform="translate(528.5, 120)">
+        <g transform="translate(26.63, 0)">
+          <path d="M0 42L19.63 42C19.76 42 19.88 41.89 19.88 41.75L19.88 41.5M19.88 0.5L19.88 0.25C19.88 0.11 19.99 0 20.13 0L29.58 0" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linecap="round"/>
+          <path d="M40.83 0L28.33 -7.22L28.33 7.22Z" fill="#0F766E"/>
+        </g>
+        <g transform="translate(0, 0.5)">
+          <rect width="93" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+        </g>
+        <g transform="translate(8.5, 9)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.01" y="17.82">Bi-Stream</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(675, 164.5)">
+        <g>
+          <path d="M0 0L0 72.55" fill="none" stroke="#D97706" stroke-width="2" stroke-linecap="round"/>
+          <path d="M0 81.55L5.77 71.55L-5.77 71.55Z" fill="#D97706"/>
+        </g>
+        <g transform="translate(-50, 28.78)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+      <g transform="translate(749.5, 310)">
+        <g>
+          <path d="M0 0L47.55 0" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+          <path d="M56.55 0L46.55 -5.77L46.55 5.77Z" fill="#475569"/>
+        </g>
+        <g transform="translate(-21.72, -12)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(28, 544)">
+      <rect width="984" height="390" rx="16" ry="16" fill="#F8FAFC"/>
+      <path d="M16 0L968 0A16 16 0 0 1 984 16L984 374A16 16 0 0 1 968 390L16 390A16 16 0 0 1 0 374L0 16A16 16 0 0 1 16 0Z" fill="none" stroke="#E2E8F0" stroke-width="3" clip-path="url(#clip24)"/>
+      <g transform="translate(20, 16)">
+        <text font-family="Inter" font-size="13" font-weight="700" fill="#1E40AF" xml:space="preserve"><tspan x="0" y="12.73">B. Datagram Pipeline (UDP &amp; WebSocket Datagrams)</tspan></text>
+      </g>
+      <g transform="translate(24, 130)">
+        <path d="M32 0L108 0C125.67 0 140 14.33 140 32L140 48C140 65.67 125.67 80 108 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#DBEAFE"/>
+        <path d="M32 0L108 0C125.67 0 140 14.33 140 32L140 48C140 65.67 125.67 80 108 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#2563EB" stroke-width="4" clip-path="url(#clip25)"/>
+        <g transform="translate(8, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="21.96" y="17.82">UDP Client</tspan><tspan x="46.72" y="41.82">App</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(210, 130)">
+        <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#DBEAFE"/>
+        <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#2563EB" stroke-width="4" clip-path="url(#clip26)"/>
+        <g transform="translate(8, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="15.19" y="17.82">tunneld-client</tspan><tspan x="28.41" y="41.82">Local UDP</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(410, 130)">
+        <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#CCFBF1"/>
+        <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#0D9488" stroke-width="4" clip-path="url(#clip27)"/>
+        <g transform="translate(8, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="16.67" y="17.82">Edge Session</tspan><tspan x="35.46" y="41.82">Alloc sid</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(610, 130)">
+        <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#FEF3C7"/>
+        <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#D97706" stroke-width="4" clip-path="url(#clip28)"/>
+        <g transform="translate(8, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="26.05" y="17.82">Origin UDP</tspan><tspan x="22.78" y="41.82">UDP Socket</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(810, 130)">
+        <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#F1F5F9"/>
+        <path d="M32 0L118 0C135.67 0 150 14.33 150 32L150 48C150 65.67 135.67 80 118 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#475569" stroke-width="4" clip-path="url(#clip29)"/>
+        <g transform="translate(8, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="23.84" y="17.82">UDP Server</tspan><tspan x="24.77" y="41.82">DNS / Echo</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(168.5, 170)">
+        <g>
+          <path d="M0 0L28.55 0" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round"/>
+          <path d="M37.55 0L27.55 -5.77L27.55 5.77Z" fill="#2563EB"/>
+        </g>
+        <g transform="translate(-31.22, -12)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+      <g transform="translate(336.28, 149.5)">
+        <rect width="98" height="41" fill="none" stroke="#0D9488" stroke-width="2" stroke-linecap="round"/>
+        <rect width="98" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+        <g transform="translate(8.5, 8.5)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.2" y="17.82">QUIC / WS</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(537.54, 149.5)">
+        <rect width="96" height="41" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linecap="round"/>
+        <rect width="96" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+        <g transform="translate(8.5, 8.5)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.09" y="17.82">[sid][data]</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(764.5, 170)">
+        <g>
+          <path d="M0 0L32.55 0" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+          <path d="M41.55 0L31.55 -5.77L31.55 5.77Z" fill="#475569"/>
+        </g>
+        <g transform="translate(-29.22, -12)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+    </g>
+  </g>
+  <g transform="translate(1080, 1300)">
+    <rect width="750" height="1020" rx="20" ry="20" fill="#FFFFFF"/>
+    <path d="M20 0L730 0A20 20 0 0 1 750 20L750 1000A20 20 0 0 1 730 1020L20 1020A20 20 0 0 1 0 1000L0 20A20 20 0 0 1 20 0Z" fill="none" stroke="#CBD5E1" stroke-width="4" clip-path="url(#clip30)"/>
+    <g transform="translate(28, 24)">
+      <text font-family="Inter" font-size="20" font-weight="700" fill="#0F172A" xml:space="preserve"><tspan x="0" y="19.28">12. L7 Ingress Rule &amp; Middleware Pipeline</tspan></text>
+    </g>
+    <g transform="translate(28, 52)">
+      <text font-family="Inter" font-size="13" fill="#64748B" xml:space="preserve"><tspan x="0" y="12.73">ingress.rs (IngressTable + Middleware + Health + Weight) · proxy.rs enforcement</tspan></text>
+    </g>
+    <g transform="translate(235, 105)">
+      <path d="M30.4 0L249.6 0C266.39 0 280 13.61 280 30.4L280 45.6C280 62.39 266.39 76 249.6 76L30.4 76C13.61 76 0 62.39 0 45.6L0 30.4C0 13.61 13.61 0 30.4 0Z" fill="#CCFBF1"/>
+      <path d="M30.4 0L249.6 0C266.39 0 280 13.61 280 30.4L280 45.6C280 62.39 266.39 76 249.6 76L30.4 76C13.61 76 0 62.39 0 45.6L0 30.4C0 13.61 13.61 0 30.4 0Z" fill="none" stroke="#0D9488" stroke-width="4" clip-path="url(#clip31)"/>
+      <g transform="translate(8, 14)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="30.09" y="17.82">Incoming HTTP/WS Stream</tspan><tspan x="19.73" y="41.82">from Edge (HttpRequestHead)</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(245, 245)">
+      <path d="M124.63 2.68C127.6 1.2 132.4 1.2 135.37 2.68L254.63 62.32C257.6 63.8 257.6 66.2 254.63 67.68L135.37 127.32C132.4 128.8 127.6 128.8 124.63 127.32L5.37 67.68C2.4 66.2 2.4 63.8 5.37 62.32Z" fill="#D1FAE5"/>
+      <path d="M124.63 2.68C127.6 1.2 132.4 1.2 135.37 2.68L254.63 62.32C257.6 63.8 257.6 66.2 254.63 67.68L135.37 127.32C132.4 128.8 127.6 128.8 124.63 127.32L5.37 67.68C2.4 66.2 2.4 63.8 5.37 62.32Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip32)"/>
+      <g transform="translate(69, 36.5)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="13.98" y="17.82">IngressTable</tspan><tspan x="2.38" y="41.82">Host+Path+M</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(40, 270)">
+      <path d="M32 0L128 0C145.67 0 160 14.33 160 32L160 48C160 65.67 145.67 80 128 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#F1F5F9"/>
+      <path d="M32 0L128 0C145.67 0 160 14.33 160 32L160 48C160 65.67 145.67 80 128 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#64748B" stroke-width="4" stroke-dasharray="6 4" clip-path="url(#clip33)"/>
+      <g transform="translate(8, 16)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="37.33" y="17.82">Catch-All</tspan><tspan x="13.23" y="41.82">http_status:404</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(235, 445)">
+      <path d="M35.2 0L244.8 0C264.24 0 280 15.76 280 35.2L280 52.8C280 72.24 264.24 88 244.8 88L35.2 88C15.76 88 0 72.24 0 52.8L0 35.2C0 15.76 15.76 0 35.2 0Z" fill="#E0E7FF"/>
+      <path d="M35.2 0L244.8 0C264.24 0 280 15.76 280 35.2L280 52.8C280 72.24 264.24 88 244.8 88L35.2 88C15.76 88 0 72.24 0 52.8L0 35.2C0 15.76 15.76 0 35.2 0Z" fill="none" stroke="#6366F1" stroke-width="4" stroke-dasharray="6 4" clip-path="url(#clip34)"/>
+      <g transform="translate(8, 20)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="33.7" y="17.82">Middleware Chain (Target)</tspan><tspan x="47.27" y="41.82">Access JWT · Headers</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(235, 605)">
+      <path d="M35.2 0L244.8 0C264.24 0 280 15.76 280 35.2L280 52.8C280 72.24 264.24 88 244.8 88L35.2 88C15.76 88 0 72.24 0 52.8L0 35.2C0 15.76 15.76 0 35.2 0Z" fill="#E0E7FF"/>
+      <path d="M35.2 0L244.8 0C264.24 0 280 15.76 280 35.2L280 52.8C280 72.24 264.24 88 244.8 88L35.2 88C15.76 88 0 72.24 0 52.8L0 35.2C0 15.76 15.76 0 35.2 0Z" fill="none" stroke="#6366F1" stroke-width="4" stroke-dasharray="6 4" clip-path="url(#clip35)"/>
+      <g transform="translate(8, 20)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="29.15" y="17.82">Origin HTTP/2 Pool (Target)</tspan><tspan x="44.07" y="41.82">SNI Override · TLS Opts</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(235, 765)">
+      <path d="M35.2 0L244.8 0C264.24 0 280 15.76 280 35.2L280 52.8C280 72.24 264.24 88 244.8 88L35.2 88C15.76 88 0 72.24 0 52.8L0 35.2C0 15.76 15.76 0 35.2 0Z" fill="#F1F5F9"/>
+      <path d="M35.2 0L244.8 0C264.24 0 280 15.76 280 35.2L280 52.8C280 72.24 264.24 88 244.8 88L35.2 88C15.76 88 0 72.24 0 52.8L0 35.2C0 15.76 15.76 0 35.2 0Z" fill="none" stroke="#475569" stroke-width="4" clip-path="url(#clip36)"/>
+      <g transform="translate(8, 20)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="56.38" y="17.82">Local Upstream App</tspan><tspan x="43.41" y="41.82">HTTP · gRPC · WS · SSE</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(375, 186.13)">
+      <g>
+        <path d="M0 0L0 43.58" fill="none" stroke="#0D9488" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M0 54.83L7.22 42.33L-7.22 42.33Z" fill="#0D9488"/>
+      </g>
+      <g transform="translate(-50, 15.42)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(176.72, 289.5)">
+      <rect width="91" height="41" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 4"/>
+      <rect width="91" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      <g transform="translate(8.5, 8.5)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.32" y="17.82">No Match</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(342.5, 380.13)">
+      <g transform="translate(32.5, 0)">
+        <path d="M0 0L0 9.92M0 50.91L0 60.83" fill="none" stroke="#10B981" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M0 60.83L7.22 48.33L-7.22 48.33Z" fill="#10B981"/>
+      </g>
+      <g transform="translate(0, 9.91)">
+        <rect width="65" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(8.5, 18.41)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.24" y="17.82">Match</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(375, 537.5)">
+      <g>
+        <path d="M0 0L0 54.55" fill="none" stroke="#6366F1" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 4"/>
+        <path d="M0 63.55L5.77 53.55L-5.77 53.55Z" fill="#6366F1"/>
+      </g>
+      <g transform="translate(-50, 19.78)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(335, 698.13)">
+      <g transform="translate(40, 0)">
+        <path d="M0 0L0 10.91M0 51.91L0 62.83" fill="none" stroke="#475569" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M0 62.83L7.22 50.33L-7.22 50.33Z" fill="#475569"/>
+      </g>
+      <g transform="translate(0, 10.91)">
+        <rect width="80" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(8.5, 19.41)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.27" y="17.82">Forward</tspan></text>
+      </g>
+    </g>
+  </g>
+</svg>
