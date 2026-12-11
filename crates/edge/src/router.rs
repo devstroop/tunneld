@@ -93,6 +93,163 @@ pub fn select_conn(reg: &EdgeRegistry) -> Option<Arc<ActiveConn>> {
     reg.least_loaded()
 }
 
+/// SNI TLS passthrough routing helpers.
+pub fn is_passthrough_mode(state: &EdgeState) -> bool {
+    state
+        .sni_passthrough
+        .load(std::sync::atomic::Ordering::SeqCst)
+        || state
+            .tls_passthrough
+            .load(std::sync::atomic::Ordering::SeqCst)
+        || state
+            .passthrough_mode
+            .load(std::sync::atomic::Ordering::SeqCst)
+        || state.tls_routing_mode.is_passthrough()
+}
+
+pub fn tls_routing_mode(state: &EdgeState) -> tunneld_core::config::TlsRoutingMode {
+    state.tls_routing_mode
+}
+
+pub fn set_passthrough_mode(state: &EdgeState, enabled: bool) {
+    state
+        .sni_passthrough_enabled
+        .store(enabled, std::sync::atomic::Ordering::SeqCst);
+    state
+        .passthrough_enabled
+        .store(enabled, std::sync::atomic::Ordering::SeqCst);
+    state
+        .tls_passthrough_enabled
+        .store(enabled, std::sync::atomic::Ordering::SeqCst);
+    state
+        .sni_passthrough
+        .store(enabled, std::sync::atomic::Ordering::SeqCst);
+    state
+        .tls_passthrough
+        .store(enabled, std::sync::atomic::Ordering::SeqCst);
+    state
+        .passthrough_mode
+        .store(enabled, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn sni_passthrough_route(state: &EdgeState, bytes: &[u8]) -> Option<ResolvedTransport> {
+    let sni = tunneld_core::tls::parse_sni_from_client_hello(bytes)?;
+    if !is_passthrough_mode(state) && !is_sni_passthrough_host(state, &sni) {
+        return None;
+    }
+    resolve_transport_for_host(state, &sni)
+}
+
+// parse_sni is re-exported from tunneld_core::tls below.
+
+// ---------------------------------------------------------------------------
+// SNI TLS passthrough routing mode (backends terminate TLS themselves)
+// ---------------------------------------------------------------------------
+
+use std::sync::atomic::Ordering;
+
+/// Whether SNI passthrough mode is enabled globally on this edge.
+pub fn sni_passthrough_enabled(state: &EdgeState) -> bool {
+    state.sni_passthrough_enabled.load(Ordering::Relaxed)
+        || state.passthrough_enabled.load(Ordering::Relaxed)
+        || state.tls_passthrough_enabled.load(Ordering::Relaxed)
+        || state.sni_passthrough.load(Ordering::Relaxed)
+        || state.tls_passthrough.load(Ordering::Relaxed)
+        || state.passthrough_mode.load(Ordering::Relaxed)
+}
+
+pub fn passthrough_enabled(state: &EdgeState) -> bool {
+    sni_passthrough_enabled(state)
+}
+pub fn tls_passthrough_enabled(state: &EdgeState) -> bool {
+    sni_passthrough_enabled(state)
+}
+pub fn is_passthrough_enabled(state: &EdgeState) -> bool {
+    sni_passthrough_enabled(state)
+}
+
+/// Host-level passthrough checks: a host is passthrough if present in any
+/// passthrough host map, or global passthrough mode is on and it resolves.
+pub fn is_sni_passthrough_host(state: &EdgeState, host: &str) -> bool {
+    let norm = normalize_host(host);
+    if state.sni_passthrough_hosts.contains_key(&norm)
+        || state.passthrough_hosts.contains_key(&norm)
+        || state.tls_passthrough_hosts.contains_key(&norm)
+        || state.sni_passthrough_hostnames.contains_key(&norm)
+        || state.passthrough_hostnames.contains_key(&norm)
+        || state.tls_passthrough_hostnames.contains_key(&norm)
+    {
+        return true;
+    }
+    // wildcard membership
+    for m in [
+        &state.sni_passthrough_hosts,
+        &state.passthrough_hosts,
+        &state.tls_passthrough_hosts,
+        &state.sni_passthrough_hostnames,
+        &state.passthrough_hostnames,
+        &state.tls_passthrough_hostnames,
+    ] {
+        for e in m.iter() {
+            if host_matches_pattern(&norm, e.key()) {
+                return true;
+            }
+        }
+    }
+    sni_passthrough_enabled(state) && resolve_tunnel_for_host(state, host).is_some()
+}
+
+pub fn is_passthrough_host(state: &EdgeState, host: &str) -> bool {
+    is_sni_passthrough_host(state, host)
+}
+pub fn host_is_passthrough(state: &EdgeState, host: &str) -> bool {
+    is_sni_passthrough_host(state, host)
+}
+pub fn passthrough_host(state: &EdgeState, host: &str) -> bool {
+    is_sni_passthrough_host(state, host)
+}
+pub fn is_tls_passthrough_host(state: &EdgeState, host: &str) -> bool {
+    is_sni_passthrough_host(state, host)
+}
+
+/// Resolve tunnel for a passthrough host (only if passthrough applies).
+pub fn resolve_passthrough_for_host(state: &EdgeState, host: &str) -> Option<[u8; 16]> {
+    if !is_sni_passthrough_host(state, host) {
+        return None;
+    }
+    resolve_tunnel_for_host(state, host)
+}
+pub fn resolve_sni_passthrough(state: &EdgeState, host: &str) -> Option<[u8; 16]> {
+    resolve_passthrough_for_host(state, host)
+}
+pub fn resolve_tls_passthrough(state: &EdgeState, host: &str) -> Option<[u8; 16]> {
+    resolve_passthrough_for_host(state, host)
+}
+pub fn resolve_passthrough_tunnel(state: &EdgeState, host: &str) -> Option<[u8; 16]> {
+    resolve_passthrough_for_host(state, host)
+}
+
+pub fn resolve_passthrough_transport_for_host(
+    state: &EdgeState,
+    host: &str,
+) -> Option<ResolvedTransport> {
+    let tunnel_id = resolve_passthrough_for_host(state, host)?;
+    let transport = state.connections.get(&tunnel_id).map(|c| c.value().clone());
+    Some((tunnel_id, transport))
+}
+pub fn resolve_sni_passthrough_transport(
+    state: &EdgeState,
+    host: &str,
+) -> Option<ResolvedTransport> {
+    resolve_passthrough_transport_for_host(state, host)
+}
+
+/// Extract SNI (re-export from core).
+pub use tunneld_core::tls::extract_sni;
+pub use tunneld_core::tls::parse_sni;
+pub use tunneld_core::tls::peek_sni;
+pub use tunneld_core::tls::sni_from_bytes;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,6 +298,23 @@ mod tests {
         // Bare apex and multi-label subdomain do not match single-label wildcard.
         assert_eq!(resolve_tunnel_for_host(&state, "example.com"), None);
         assert_eq!(resolve_tunnel_for_host(&state, "a.b.example.com"), None);
+    }
+
+    #[test]
+    fn sni_passthrough_host_resolution() {
+        let state = EdgeState::new();
+        let tid = [9u8; 16];
+        state.hostname_to_tunnel.insert("example.com".into(), tid);
+        state
+            .sni_passthrough_hosts
+            .insert("example.com".into(), tid);
+        state.sni_passthrough.store(true, Ordering::Relaxed);
+        assert!(is_sni_passthrough_host(&state, "example.com"));
+        assert_eq!(
+            resolve_passthrough_for_host(&state, "example.com"),
+            Some(tid)
+        );
+        assert_eq!(parse_sni(&[0u8; 4]), None);
     }
 
     #[test]
