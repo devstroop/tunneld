@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="2320" height="1620" viewBox="0 0 2320 1620">
+  <defs>
+    <clipPath id="clip0">
+      <rect width="2320" height="112" rx="16" ry="16"/>
+    </clipPath>
+    <clipPath id="clip1">
+      <path d="M20 0L726 0A20 20 0 0 1 746 20L746 500A20 20 0 0 1 726 520L20 520A20 20 0 0 1 0 500L0 20A20 20 0 0 1 20 0Z"/>
+    </clipPath>
+    <clipPath id="clip2">
+      <path d="M20 0L726 0A20 20 0 0 1 746 20L746 500A20 20 0 0 1 726 520L20 520A20 20 0 0 1 0 500L0 20A20 20 0 0 1 20 0Z"/>
+    </clipPath>
+    <clipPath id="clip3">
+      <path d="M20 0L728 0A20 20 0 0 1 748 20L748 500A20 20 0 0 1 728 520L20 520A20 20 0 0 1 0 500L0 20A20 20 0 0 1 20 0Z"/>
+    </clipPath>
+    <clipPath id="clip4">
+      <path d="M20 0L2300 0A20 20 0 0 1 2320 20L2320 480A20 20 0 0 1 2300 500L20 500A20 20 0 0 1 0 480L0 20A20 20 0 0 1 20 0Z"/>
+    </clipPath>
+    <clipPath id="clip5">
+      <path d="M20 0L2300 0A20 20 0 0 1 2320 20L2320 360A20 20 0 0 1 2300 380L20 380A20 20 0 0 1 0 360L0 20A20 20 0 0 1 20 0Z"/>
+    </clipPath>
+  </defs>
+  <g>
+    <rect width="2320" height="112" rx="16" ry="16" fill="#0F172A"/>
+    <g clip-path="url(#clip0)">
+      <g transform="translate(32, 24)">
+        <text font-family="Inter" font-size="26" font-weight="700" fill="#F8FAFC" xml:space="preserve"><tspan x="0" y="24.96">07 Ecosystem Architecture Comparison: tunneld vs cloudflared vs Pangolin</tspan></text>
+      </g>
+      <g transform="translate(32, 64)">
+        <text font-family="Inter" font-size="14" fill="#CBD5E1" xml:space="preserve"><tspan x="0" y="13.59">Comparative architectural models, transport &amp; security primitives, and capability synthesis across tunneld, cloudflared, and Pangolin</tspan></text>
+      </g>
+    </g>
+  </g>
+  <g transform="translate(0, 140)">
+    <rect width="746" height="520" rx="20" ry="20" fill="#FFFFFF"/>
+    <path d="M20 0L726 0A20 20 0 0 1 746 20L746 500A20 20 0 0 1 726 520L20 520A20 20 0 0 1 0 500L0 20A20 20 0 0 1 20 0Z" fill="none" stroke="#2563EB" stroke-width="4" clip-path="url(#clip1)"/>
+    <g transform="translate(28, 24)">
+      <text font-family="Inter" font-size="20" font-weight="700" fill="#1E3A8A" xml:space="preserve"><tspan x="0" y="19.28">tunneld (Self-Hosted Rust Tunnel + Mesh Platform)</tspan></text>
+    </g>
+    <g transform="translate(28, 68)">
+      <text font-family="Inter" font-size="14" fill="#334155" xml:space="preserve"><tspan x="0" y="13.59">• Topology: Self-hosted tunneld-edge + outbound tunneld-origin + tunneld-client + tunneld-k8s.</tspan><tspan x="0" y="30.59">• Transport: QUIC (quinn) + HTTP/2 (h2) + Yamux/TLS + WebSocket with transport/racing.rs fallback.</tspan><tspan x="0" y="47.59">• Wire Protocol: Binary FrameCodec + Postcard Envelope (RegisterConnection, TcpOpen, </tspan><tspan x="0" y="64.59">HttpRequestHead, Heartbeat, L3Packet).</tspan><tspan x="0" y="81.59">• Edge Proxy &amp; Routing: Built-in hyper/axum L7/L4/SOCKS5/Bastion/UDP edge with router.rs + </tspan><tspan x="0" y="98.59">StreamLimiter backpressure.</tspan><tspan x="0" y="115.59">• Security &amp; Policy: ML-KEM post-quantum TLS, rotatable mTLS, Argon2id + built-in JWT Zero-Trust </tspan><tspan x="0" y="132.59">policy (policy.rs).</tspan><tspan x="0" y="149.59">• Multi-PoP &amp; K8s: Embedded peer/gossip mesh (mesh.rs) + K8s Ingress controller + mutating Admin </tspan><tspan x="0" y="166.59">Control API &amp; AuditLog.</tspan></text>
+    </g>
+  </g>
+  <g transform="translate(786, 140)">
+    <rect width="746" height="520" rx="20" ry="20" fill="#FFFFFF"/>
+    <path d="M20 0L726 0A20 20 0 0 1 746 20L746 500A20 20 0 0 1 726 520L20 520A20 20 0 0 1 0 500L0 20A20 20 0 0 1 20 0Z" fill="none" stroke="#F59E0B" stroke-width="4" clip-path="url(#clip2)"/>
+    <g transform="translate(28, 24)">
+      <text font-family="Inter" font-size="20" font-weight="700" fill="#92400E" xml:space="preserve"><tspan x="0" y="19.28">cloudflared (Go Connector to Cloudflare Anycast)</tspan></text>
+    </g>
+    <g transform="translate(28, 68)">
+      <text font-family="Inter" font-size="14" fill="#334155" xml:space="preserve"><tspan x="0" y="13.59">• Topology: Outbound HA connector (4 PoP connections) dialing Cloudflare&apos;s external Anycast edge; </tspan><tspan x="0" y="30.59">client WARP/access proxy.</tspan><tspan x="0" y="47.59">• Transport: QUIC (quic/v3 + MTU probe + datagramsession) -&gt; HTTP/2 (h2mux) -&gt; WebSocket </tspan><tspan x="0" y="64.59">carrier fallback.</tspan><tspan x="0" y="81.59">• Wire Protocol: Cap&apos;n Proto RPC (tunnelrpc/) over muxed streams + raw UDP/ICMP packet framing.</tspan><tspan x="0" y="98.59">• Edge Proxy &amp; Routing: Handled externally by Cloudflare Pingora/Oxy edge; origin runs ingress/ rule </tspan><tspan x="0" y="115.59">matcher + H2 pool.</tspan><tspan x="0" y="132.59">• Security &amp; Policy: External Cloudflare Access / Zero-Trust IdP at edge; origin certs, token/, and </tspan><tspan x="0" y="149.59">sshgen/ ephemeral SSH CA.</tspan><tspan x="0" y="166.59">• Ops Strengths: edgediscovery/ (DNS SRV PoP lookup), diagnostic/ runtime bundle, and overwatch/ </tspan><tspan x="0" y="183.59">health watchdog.</tspan></text>
+    </g>
+  </g>
+  <g transform="translate(1572, 140)">
+    <rect width="748" height="520" rx="20" ry="20" fill="#FFFFFF"/>
+    <path d="M20 0L728 0A20 20 0 0 1 748 20L748 500A20 20 0 0 1 728 520L20 520A20 20 0 0 1 0 500L0 20A20 20 0 0 1 20 0Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip3)"/>
+    <g transform="translate(28, 24)">
+      <text font-family="Inter" font-size="20" font-weight="700" fill="#065F46" xml:space="preserve"><tspan x="0" y="19.28">Pangolin / fosrl (Modular WireGuard + Traefik Stack)</tspan></text>
+    </g>
+    <g transform="translate(28, 68)">
+      <text font-family="Inter" font-size="14" fill="#334155" xml:space="preserve"><tspan x="0" y="13.59">• Topology: Modular VPS microservices — Pangolin (Control Plane/UI) + Gerbil (WG relay) + Traefik </tspan><tspan x="0" y="30.59">(Edge) + Newt (Site) + Olm (Client).</tspan><tspan x="0" y="47.59">• Transport: WireGuard UDP overlay (Gerbil &lt;-&gt; Newt userspace netstack); Gerbil also performs UDP </tspan><tspan x="0" y="64.59">hole punching + SNI Proxy.</tspan><tspan x="0" y="81.59">• Wire Protocol: Standard WireGuard IP encapsulation + HTTP control APIs between Pangolin, Gerbil, </tspan><tspan x="0" y="98.59">and Traefik dynamic config.</tspan><tspan x="0" y="115.59">• Edge Proxy &amp; Routing: Delegates L7 HTTP/TLS &amp; Let&apos;s Encrypt ACME entirely to Traefik; Gerbil </tspan><tspan x="0" y="132.59">handles SNI TLS passthrough &amp; TCP/UDP.</tspan><tspan x="0" y="149.59">• Security &amp; Policy: Badger forward-auth Traefik plugin enforces Pangolin RBAC, IdP/OIDC, and per-</tspan><tspan x="0" y="166.59">resource auth before backend routing.</tspan><tspan x="0" y="183.59">• Client Access: Olm provides granular per-app user VPN rather than full-subnet exposure.</tspan></text>
+    </g>
+  </g>
+  <g transform="translate(0, 700)">
+    <rect width="2320" height="500" rx="20" ry="20" fill="#FFFFFF"/>
+    <path d="M20 0L2300 0A20 20 0 0 1 2320 20L2320 480A20 20 0 0 1 2300 500L20 500A20 20 0 0 1 0 480L0 20A20 20 0 0 1 20 0Z" fill="none" stroke="#CBD5E1" stroke-width="2" clip-path="url(#clip4)"/>
+    <g transform="translate(28, 24)">
+      <text font-family="Inter" font-size="20" font-weight="700" fill="#0F172A" xml:space="preserve"><tspan x="0" y="19.28">Side-by-Side Architectural Dimensions</tspan></text>
+    </g>
+    <g transform="translate(28, 68)">
+      <text font-family="JetBrains Mono" font-size="14" fill="#1E293B" xml:space="preserve"><tspan x="0" y="14.04">Dimension        | tunneld (Rust)                              | cloudflared (Go)                          | Pangolin / fosrl (Go/TS)</tspan><tspan x="0" y="32.04">-------------------+---------------------------------------------+-------------------------------------------+------------------------------------------</tspan><tspan x="0" y="50.04">Tunnel Transport   | QUIC + H2 + Yamux + WS (racing.rs)          | QUIC v3 + H2 + WS                         | WireGuard UDP (Gerbil &lt;-&gt; Newt netstack)</tspan><tspan x="0" y="68.04">Firewall Traversal | Multi-protocol fallback down to H2/WS       | Multi-protocol fallback down to WS        | UDP hole punching (Gerbil/Olm)</tspan><tspan x="0" y="86.04">Control RPC        | Postcard Envelope (FrameCodec)              | Cap&apos;n Proto (tunnelrpc/)                  | HTTP REST / Traefik dynamic config</tspan><tspan x="0" y="104.04">Edge L7/L4 Proxy   | Built-in hyper/axum + router.rs + tcp_edge  | External Cloudflare Anycast Edge          | External Traefik + Gerbil SNI Proxy</tspan><tspan x="0" y="122.04">Zero-Trust Auth    | Built-in Argon2id + JWT policy + mTLS       | External Cloudflare Access / mTLS         | Badger forward-auth + IdP/OIDC + RBAC</tspan><tspan x="0" y="140.04">L3 / Private Mesh  | TUN (sid=0), ClientIpAllocator, split-DNS   | WARP TUN + split-DNS + CIDR routes        | WireGuard overlay + Olm per-app VPN</tspan><tspan x="0" y="158.04">Multi-PoP &amp; K8s    | Embedded mesh.rs + tunneld-k8s controller   | External Anycast + DNS SRV edgediscovery  | Single/VPS Gerbil + Traefik deployment</tspan><tspan x="0" y="176.04">Diagnostics        | Admin Control API, AuditLog, Prometheus     | diagnostic/ bundle + overwatch/ + Prom    | Pangolin Dashboard + Gerbil bandwidth API</tspan></text>
+    </g>
+  </g>
+  <g transform="translate(0, 1240)">
+    <rect width="2320" height="380" rx="20" ry="20" fill="#F8FAFC"/>
+    <path d="M20 0L2300 0A20 20 0 0 1 2320 20L2320 360A20 20 0 0 1 2300 380L20 380A20 20 0 0 1 0 360L0 20A20 20 0 0 1 20 0Z" fill="none" stroke="#CBD5E1" stroke-width="2" clip-path="url(#clip5)"/>
+    <g transform="translate(28, 24)">
+      <text font-family="Inter" font-size="20" font-weight="700" fill="#0F172A" xml:space="preserve"><tspan x="0" y="19.28">Architectural Synthesis &amp; Adoption Candidates</tspan></text>
+    </g>
+    <g transform="translate(28, 68)">
+      <text font-family="Inter" font-size="14" fill="#334155" xml:space="preserve"><tspan x="0" y="13.59">1. Core tunneld Architecture Differentiators:</tspan><tspan x="0" y="30.59">   • Single-stack Rust workspace owning edge, origin, client, and k8s controller with multi-protocol racing (QUIC -&gt; H2 -&gt; Yamux -&gt; WS).</tspan><tspan x="0" y="47.59">   • Built-in L7/L4/SOCKS5/Bastion/UDP/L3 data plane, ML-KEM PQ TLS, JWT policy engine, and embedded multi-PoP mesh.</tspan><tspan x="0" y="81.59">2. Patterns from cloudflared:</tspan><tspan x="0" y="98.59">   • edgediscovery (DNS SRV + multi-region PoP scoring) for automated origin-to-edge selection.</tspan><tspan x="0" y="115.59">   • diagnostic runtime bundle (state, metrics, logs snapshot) and overwatch health watchdog.</tspan><tspan x="0" y="149.59">3. Patterns from Pangolin (fosrl):</tspan><tspan x="0" y="166.59">   • Badger-style OIDC/IdP login flow + per-resource RBAC sessions layered onto edge/policy.rs JWT enforcement.</tspan><tspan x="0" y="183.59">   • Automated ACME / Let&apos;s Encrypt certificate provisioning alongside CertResolver hot-reload, plus SNI TLS passthrough.</tspan><tspan x="0" y="200.59">   • Olm-style per-app client access policies scoped to specific host/port targets rather than full CIDRs.</tspan></text>
+    </g>
+  </g>
+</svg>
