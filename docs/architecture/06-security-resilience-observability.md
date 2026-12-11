@@ -16,7 +16,8 @@
 
 | Surface | Key Endpoints | Backing Store / Notes |
 | :--- | :--- | :--- |
-| **Edge Admin API** (`admin.rs`) | `GET /health`, `/ready`, `/metrics`, `/admin/tunnels`, `/tenants`, `/usage`, `/admin/audit`, `/admin/ws`; `POST /admin/tunnels/{id}/drain`, `/admin/cordon` | Bearer / `x-admin-token` constant-time auth + `RateLimiter` + persistent `core/audit.rs` |
+| **Control Plane Admin API** (current `edge/src/admin.rs`; target `crates/control`) | `GET /admin/tunnels`, `/tenants`, `/usage`, `/admin/audit`, `/admin/ws`; `POST /admin/tunnels/{id}/drain`, `/admin/cordon` | Isolated target in `tunneld-control`; Bearer / `x-admin-token` constant-time auth + `RateLimiter` + centralized `core/audit.rs` |
+| **Thin Edge Local Surface** (`tunneld-edge`) | `GET /health`, `/ready`, `/metrics` | Read-only local probes + Prometheus; mutations & audit storage trimmed out in target split |
 | **Origin Management API** (`management.rs`) | `GET /ping`, `/health`, `/ready`, `/host_details`, `/config`, `/connections`, `/reload`, `/metrics`, `/logs` (WS), `/debug/pprof/*` | Exposes live `IngressTable`, `ConnTracker`, and reload status |
 | **Prometheus Metrics** (`metrics.rs`) | `tunneld_connections_total`, `tunneld_connections_active`, `tunneld_streams_total`, `tunneld_streams_active`, `tunneld_request_duration_seconds`, `tunneld_datagram_drops_total` | `metrics-exporter-prometheus` |
 

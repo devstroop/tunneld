@@ -2,14 +2,17 @@
 
 ![Overview & Topology](./diagrams/01-overview-topology.svg)
 
-## 1. Core Topology (Outbound-Only Zero-Trust Tunnel)
+## 1. Core Topology (Thin Edge + Decoupled Control + Outbound-Only Origin)
 
-`tunneld-origin` runs inside a private network or behind CGNAT with **zero inbound ports** and maintains persistent outbound connections to `tunneld-edge` PoPs. Eyeballs and `tunneld-client` connect to `tunneld-edge`, which authenticates, resolves hostnames via `router.rs`, and forwards traffic back through the established tunnel.
+`tunneld-origin` runs inside a private network or behind CGNAT with **zero inbound ports** and maintains persistent outbound connections to lightweight `tunneld-edge` PoPs. Eyeballs and `tunneld-client` connect to `tunneld-edge`, which authenticates locally, resolves hostnames via `router.rs`, and forwards traffic back through the established tunnel.
+
+- **Control / Data Plane Split (Target)**: Management APIs (`admin.rs`), tenant/token authority, OIDC/RBAC/ACME, `AuditLog`, and Kubernetes sync (`tunneld-k8s`) move out of `tunneld-edge` into **`tunneld-control`** (`crates/control`), allowing control infrastructure to remain isolated while thin `tunneld-edge` binaries run cleanly on tiny VPS servers without multi-edge admin split-brain.
 
 ```mermaid
 flowchart LR
-  Eyeball["Public Eyeball (HTTP/WS/TLS)"] --> Edge["tunneld-edge<br/>eyeball.rs + router.rs + tcp_edge.rs"]
+  Eyeball["Public Eyeball (HTTP/WS/TLS)"] --> Edge["Thin tunneld-edge<br/>eyeball.rs + router.rs + tcp_edge.rs + ArcSwap Policy Cache"]
   Client["tunneld-client<br/>TCP / SOCKS5 / Bastion / L3 TUN"] --> Edge
+  Control["tunneld-control<br/>Admin API · OIDC/RBAC · ACME · K8s Sync · AuditLog"] <-.->|"Outbound mTLS ControlSync<br/>(Signed EdgeSnapshot ↔ Telemetry)"| Edge
   Edge <-->|"Outbound Tunnel<br/>QUIC / H2 / Yamux / WS"| FW["Firewall / NAT<br/>Inbound Ports: NONE"]
   FW <--> Origin["tunneld-origin<br/>OriginSupervisor + proxy.rs"]
   Origin --> Upstream["Private Services<br/>http:// · tcp:// · udp://"]
