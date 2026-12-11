@@ -10,13 +10,14 @@ name = "tunneld-edge"
 path = "src/bin/tunneld-edge.rs"
 
 [features]
-default = ["dev-tls"]
+default = ["dev-tls", "compat"]
 acme = ["tunneld-core/acme"]
 sni-passthrough = []
 sni_passthrough = ["sni-passthrough"]
 passthrough = ["sni-passthrough"]
 tls-passthrough = ["sni-passthrough"]
 tls_passthrough = ["sni-passthrough"]
+compat = []
 dev-tls = ["tunneld-core/dev-tls"]
 otlp = ["tunneld-core/otlp"]
 otel = ["otlp"]
