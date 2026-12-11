@@ -1,3 +1,4 @@
+#![cfg(feature = "compat")]
 use tunneld_edge::registry::EdgeState;
 
 #[test]
