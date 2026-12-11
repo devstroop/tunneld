@@ -22,6 +22,7 @@ thiserror.workspace = true
 anyhow.workspace = true
 subtle = "2"
 rustls.workspace = true
+rustls-pemfile.workspace = true
 rustls-native-certs = "0.8"
 webpki-roots = "1.0"
 quinn.workspace = true
