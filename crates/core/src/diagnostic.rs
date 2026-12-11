@@ -44,7 +44,16 @@ fn looks_like_secret_value(value: &str) -> bool {
         return true;
     }
     for prefix in [
-        "sk-", "pk-", "ghp_", "gho_", "github_pat_", "xoxb-", "xoxp-", "xoxa-", "AKIA", "ASIA",
+        "sk-",
+        "pk-",
+        "ghp_",
+        "gho_",
+        "github_pat_",
+        "xoxb-",
+        "xoxp-",
+        "xoxa-",
+        "AKIA",
+        "ASIA",
     ] {
         if v.starts_with(prefix) {
             return true;
@@ -60,7 +69,7 @@ fn looks_like_secret_value(value: &str) -> bool {
         && parts.iter().all(|p| {
             !p.is_empty()
                 && p.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' )
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
         })
         && parts.iter().all(|p| p.len() >= 8)
     {
@@ -78,7 +87,14 @@ fn looks_like_secret_value(value: &str) -> bool {
                 // Only treat as secret if an '@' follows, already handled above.
             }
         }
-        for needle in ["token=", "password=", "passwd=", "secret=", "api_key=", "access_token="] {
+        for needle in [
+            "token=",
+            "password=",
+            "passwd=",
+            "secret=",
+            "api_key=",
+            "access_token=",
+        ] {
             if lower.contains(needle) {
                 return true;
             }
