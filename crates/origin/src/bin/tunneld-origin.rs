@@ -356,6 +356,8 @@ async fn main() -> anyhow::Result<()> {
             compression_quality: 0,
             num_previous_attempts: 0,
         },
+        capabilities: 0,
+        min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
     };
     let reg_bytes = tunneld_proto::encode(&reg)?;
     let env = Envelope::new(MessageKind::RegisterConnection, reg_bytes);
@@ -373,7 +375,24 @@ async fn main() -> anyhow::Result<()> {
     let mut payload = vec![0u8; len];
     recv.read_exact(&mut payload).await?;
     let resp_env: Envelope = tunneld_proto::decode(&payload)?;
+    if resp_env.kind == MessageKind::Error {
+        let msg = match tunneld_proto::decode::<tunneld_proto::ProtoErrorPayload>(&resp_env.payload)
+        {
+            Ok(p) => p.message,
+            Err(_) => String::from_utf8_lossy(&resp_env.payload).into_owned(),
+        };
+        anyhow::bail!("edge registration failed: {}", msg);
+    }
+    if resp_env.version < tunneld_proto::PROTOCOL_VERSION {
+        anyhow::bail!("edge protocol version below origin minimum");
+    }
     let resp: RegisterConnectionResponse = tunneld_proto::decode(&resp_env.payload)?;
+    if tunneld_proto::PROTOCOL_VERSION < resp.min_protocol_version {
+        anyhow::bail!("edge requires newer protocol than origin supports");
+    }
+    if tunneld_proto::validation::Validate::validate(&resp).is_err() {
+        anyhow::bail!("invalid registration response");
+    }
     tracing::info!(?resp, "registered");
     drop(send);
     drop(recv);
@@ -536,6 +555,8 @@ async fn register_transport(transport: &dyn TunnelTransport) -> anyhow::Result<(
             compression_quality: 0,
             num_previous_attempts: 0,
         },
+        capabilities: 0,
+        min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
     };
     let env = Envelope::new(
         MessageKind::RegisterConnection,
@@ -565,13 +586,25 @@ async fn register_transport(transport: &dyn TunnelTransport) -> anyhow::Result<(
     )
     .await??;
     let resp_env: Envelope = tunneld_proto::decode(&payload)?;
+    // Surface auth/registration errors from older edges before version gating.
     if resp_env.kind == MessageKind::Error {
-        anyhow::bail!(
-            "edge registration failed: {}",
-            String::from_utf8_lossy(&resp_env.payload)
-        );
+        let msg = match tunneld_proto::decode::<tunneld_proto::ProtoErrorPayload>(&resp_env.payload)
+        {
+            Ok(p) => p.message,
+            Err(_) => String::from_utf8_lossy(&resp_env.payload).into_owned(),
+        };
+        anyhow::bail!("edge registration failed: {}", msg);
     }
-    let _resp: RegisterConnectionResponse = tunneld_proto::decode(&resp_env.payload)?;
+    if resp_env.version < tunneld_proto::PROTOCOL_VERSION {
+        anyhow::bail!("edge protocol version below origin minimum");
+    }
+    let resp: RegisterConnectionResponse = tunneld_proto::decode(&resp_env.payload)?;
+    if tunneld_proto::PROTOCOL_VERSION < resp.min_protocol_version {
+        anyhow::bail!("edge requires newer protocol than origin supports");
+    }
+    if tunneld_proto::validation::Validate::validate(&resp).is_err() {
+        anyhow::bail!("invalid registration response");
+    }
     Ok(())
 }
 
