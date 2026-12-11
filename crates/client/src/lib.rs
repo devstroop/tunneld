@@ -373,6 +373,8 @@ pub struct Args {
     pub log_json: bool,
     #[arg(long)]
     pub log_sample_rate: Option<f64>,
+    #[arg(long)]
+    pub otlp_endpoint: Option<String>,
 }
 
 pub async fn resolve_edge_addr(edge_url: &str) -> anyhow::Result<std::net::SocketAddr> {
