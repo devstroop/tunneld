@@ -1,0 +1,1272 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="3500" height="2320" viewBox="0 0 3500 2320">
+  <defs>
+    <clipPath id="clip0">
+      <path d="M24 0L2296 0A24 24 0 0 1 2320 24L2320 1216A24 24 0 0 1 2296 1240L24 1240A24 24 0 0 1 0 1216L0 24A24 24 0 0 1 24 0Z"/>
+    </clipPath>
+    <clipPath id="clip1">
+      <path d="M8 0L151 0A8 8 0 0 1 159 8L159 19A8 8 0 0 1 151 27L8 27A8 8 0 0 1 0 19L0 8A8 8 0 0 1 8 0Z"/>
+    </clipPath>
+    <clipPath id="clip2">
+      <path d="M8 0L237 0A8 8 0 0 1 245 8L245 19A8 8 0 0 1 237 27L8 27A8 8 0 0 1 0 19L0 8A8 8 0 0 1 8 0Z"/>
+    </clipPath>
+    <clipPath id="clip3">
+      <path d="M18 0L582 0A18 18 0 0 1 600 18L600 998A18 18 0 0 1 582 1016L18 1016A18 18 0 0 1 0 998L0 18A18 18 0 0 1 18 0Z"/>
+    </clipPath>
+    <clipPath id="clip4">
+      <path d="M12 0L540 0A12 12 0 0 1 552 12L552 118A12 12 0 0 1 540 130L12 130A12 12 0 0 1 0 118L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip5">
+      <path d="M12 0L540 0A12 12 0 0 1 552 12L552 118A12 12 0 0 1 540 130L12 130A12 12 0 0 1 0 118L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip6">
+      <path d="M12 0L540 0A12 12 0 0 1 552 12L552 118A12 12 0 0 1 540 130L12 130A12 12 0 0 1 0 118L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <filter id="fx7" x="-10" y="-2" width="436" height="260" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+      <feOffset in="hardAlpha" dx="0" dy="2.5" result="fx7_offset1"/>
+      <feGaussianBlur in="fx7_offset1" stdDeviation="1" result="fx7_blur2"/>
+      <feFlood flood-color="#000000" flood-opacity="0.02" result="fx7_color4"/>
+      <feComposite in="fx7_color4" in2="fx7_blur2" operator="in" result="fx7_dropShadow3"/>
+      <feBlend mode="normal" in="fx7_dropShadow3" in2="BackgroundImageFix" result="fx7_dropShadowBlend5"/>
+      <feOffset in="hardAlpha" dx="0" dy="3" result="fx7_offset6"/>
+      <feGaussianBlur in="fx7_offset6" stdDeviation="2.5" result="fx7_blur7"/>
+      <feFlood flood-color="#000000" flood-opacity="0.04" result="fx7_color9"/>
+      <feComposite in="fx7_color9" in2="fx7_blur7" operator="in" result="fx7_dropShadow8"/>
+      <feBlend mode="normal" in="fx7_dropShadow8" in2="fx7_dropShadowBlend5" result="fx7_dropShadowBlend10"/>
+      <feOffset in="hardAlpha" dx="0" dy="8" result="fx7_offset11"/>
+      <feGaussianBlur in="fx7_offset11" stdDeviation="5" result="fx7_blur12"/>
+      <feFlood flood-color="#000000" flood-opacity="0.08" result="fx7_color14"/>
+      <feComposite in="fx7_color14" in2="fx7_blur12" operator="in" result="fx7_dropShadow13"/>
+      <feBlend mode="normal" in="fx7_dropShadow13" in2="fx7_dropShadowBlend10" result="fx7_dropShadowBlend15"/>
+      <feBlend mode="normal" in="SourceGraphic" in2="fx7_dropShadowBlend15" result="fx7_shape16"/>
+    </filter>
+    <clipPath id="clip8">
+      <path d="M18 0L602 0A18 18 0 0 1 620 18L620 998A18 18 0 0 1 602 1016L18 1016A18 18 0 0 1 0 998L0 18A18 18 0 0 1 18 0Z"/>
+    </clipPath>
+    <clipPath id="clip9">
+      <path d="M12 0L560 0A12 12 0 0 1 572 12L572 118A12 12 0 0 1 560 130L12 130A12 12 0 0 1 0 118L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip10">
+      <path d="M12 0L560 0A12 12 0 0 1 572 12L572 143A12 12 0 0 1 560 155L12 155A12 12 0 0 1 0 143L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip11">
+      <path d="M12 0L560 0A12 12 0 0 1 572 12L572 118A12 12 0 0 1 560 130L12 130A12 12 0 0 1 0 118L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip12">
+      <path d="M18 0L586 0A18 18 0 0 1 604 18L604 998A18 18 0 0 1 586 1016L18 1016A18 18 0 0 1 0 998L0 18A18 18 0 0 1 18 0Z"/>
+    </clipPath>
+    <clipPath id="clip13">
+      <path d="M12 0L544 0A12 12 0 0 1 556 12L556 135A12 12 0 0 1 544 147L12 147A12 12 0 0 1 0 135L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <clipPath id="clip14">
+      <path d="M12 0L544 0A12 12 0 0 1 556 12L556 118A12 12 0 0 1 544 130L12 130A12 12 0 0 1 0 118L0 12A12 12 0 0 1 12 0Z"/>
+    </clipPath>
+    <filter id="fx15" x="-10" y="-2" width="436" height="260" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+      <feOffset in="hardAlpha" dx="0" dy="2.5" result="fx15_offset1"/>
+      <feGaussianBlur in="fx15_offset1" stdDeviation="1" result="fx15_blur2"/>
+      <feFlood flood-color="#000000" flood-opacity="0.02" result="fx15_color4"/>
+      <feComposite in="fx15_color4" in2="fx15_blur2" operator="in" result="fx15_dropShadow3"/>
+      <feBlend mode="normal" in="fx15_dropShadow3" in2="BackgroundImageFix" result="fx15_dropShadowBlend5"/>
+      <feOffset in="hardAlpha" dx="0" dy="3" result="fx15_offset6"/>
+      <feGaussianBlur in="fx15_offset6" stdDeviation="2.5" result="fx15_blur7"/>
+      <feFlood flood-color="#000000" flood-opacity="0.04" result="fx15_color9"/>
+      <feComposite in="fx15_color9" in2="fx15_blur7" operator="in" result="fx15_dropShadow8"/>
+      <feBlend mode="normal" in="fx15_dropShadow8" in2="fx15_dropShadowBlend5" result="fx15_dropShadowBlend10"/>
+      <feOffset in="hardAlpha" dx="0" dy="8" result="fx15_offset11"/>
+      <feGaussianBlur in="fx15_offset11" stdDeviation="5" result="fx15_blur12"/>
+      <feFlood flood-color="#000000" flood-opacity="0.08" result="fx15_color14"/>
+      <feComposite in="fx15_color14" in2="fx15_blur12" operator="in" result="fx15_dropShadow13"/>
+      <feBlend mode="normal" in="fx15_dropShadow13" in2="fx15_dropShadowBlend10" result="fx15_dropShadowBlend15"/>
+      <feBlend mode="normal" in="SourceGraphic" in2="fx15_dropShadowBlend15" result="fx15_shape16"/>
+    </filter>
+    <clipPath id="clip16">
+      <path d="M20 0L980 0A20 20 0 0 1 1000 20L1000 952A20 20 0 0 1 980 972L20 972A20 20 0 0 1 0 952L0 20A20 20 0 0 1 20 0Z"/>
+    </clipPath>
+    <clipPath id="clip17">
+      <path d="M33.6 0L196.4 0C214.96 0 230 15.04 230 33.6L230 50.4C230 68.96 214.96 84 196.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip18">
+      <path d="M33.6 0L196.4 0C214.96 0 230 15.04 230 33.6L230 50.4C230 68.96 214.96 84 196.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip19">
+      <path d="M75.31 3.75C77.9 1.68 82.1 1.68 84.69 3.75L155.31 60.25C157.9 62.32 157.9 65.68 155.31 67.75L84.69 124.25C82.1 126.32 77.9 126.32 75.31 124.25L4.69 67.75C2.1 65.68 2.1 62.32 4.69 60.25Z"/>
+    </clipPath>
+    <clipPath id="clip20">
+      <path d="M30.4 0L189.6 0C206.39 0 220 13.61 220 30.4L220 45.6C220 62.39 206.39 76 189.6 76L30.4 76C13.61 76 0 62.39 0 45.6L0 30.4C0 13.61 13.61 0 30.4 0Z"/>
+    </clipPath>
+    <clipPath id="clip21">
+      <path d="M30.4 0L189.6 0C206.39 0 220 13.61 220 30.4L220 45.6C220 62.39 206.39 76 189.6 76L30.4 76C13.61 76 0 62.39 0 45.6L0 30.4C0 13.61 13.61 0 30.4 0Z"/>
+    </clipPath>
+    <clipPath id="clip22">
+      <path d="M33.6 0L196.4 0C214.96 0 230 15.04 230 33.6L230 50.4C230 68.96 214.96 84 196.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip23">
+      <path d="M0 24C0 10.75 47.01 0 105 0C162.99 0 210 10.75 210 24L210 112C210 125.25 162.99 136 105 136C47.01 136 0 125.25 0 112Z"/>
+    </clipPath>
+    <clipPath id="clip24">
+      <path d="M0 24C0 10.75 47.01 0 105 0C162.99 0 210 10.75 210 24L210 112C210 125.25 162.99 136 105 136C47.01 136 0 125.25 0 112Z"/>
+    </clipPath>
+    <clipPath id="clip25">
+      <path d="M33.6 0L206.4 0C224.96 0 240 15.04 240 33.6L240 50.4C240 68.96 224.96 84 206.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip26">
+      <path d="M33.6 0L196.4 0C214.96 0 230 15.04 230 33.6L230 50.4C230 68.96 214.96 84 196.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip27">
+      <path d="M20 0L730 0A20 20 0 0 1 750 20L750 1000A20 20 0 0 1 730 1020L20 1020A20 20 0 0 1 0 1000L0 20A20 20 0 0 1 20 0Z"/>
+    </clipPath>
+    <clipPath id="clip28">
+      <path d="M14 0L680 0A14 14 0 0 1 694 14L694 326A14 14 0 0 1 680 340L14 340A14 14 0 0 1 0 326L0 14A14 14 0 0 1 14 0Z"/>
+    </clipPath>
+    <clipPath id="clip29">
+      <path d="M18.4 0L111.6 0C121.76 0 130 8.24 130 18.4L130 27.6C130 37.76 121.76 46 111.6 46L18.4 46C8.24 46 0 37.76 0 27.6L0 18.4C0 8.24 8.24 0 18.4 0Z"/>
+    </clipPath>
+    <clipPath id="clip30">
+      <path d="M18.4 0L111.6 0C121.76 0 130 8.24 130 18.4L130 27.6C130 37.76 121.76 46 111.6 46L18.4 46C8.24 46 0 37.76 0 27.6L0 18.4C0 8.24 8.24 0 18.4 0Z"/>
+    </clipPath>
+    <clipPath id="clip31">
+      <path d="M18.4 0L111.6 0C121.76 0 130 8.24 130 18.4L130 27.6C130 37.76 121.76 46 111.6 46L18.4 46C8.24 46 0 37.76 0 27.6L0 18.4C0 8.24 8.24 0 18.4 0Z"/>
+    </clipPath>
+    <clipPath id="clip32">
+      <path d="M18.4 0L111.6 0C121.76 0 130 8.24 130 18.4L130 27.6C130 37.76 121.76 46 111.6 46L18.4 46C8.24 46 0 37.76 0 27.6L0 18.4C0 8.24 8.24 0 18.4 0Z"/>
+    </clipPath>
+    <clipPath id="clip33">
+      <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip34">
+      <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip35">
+      <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip36">
+      <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip37">
+      <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip38">
+      <path d="M25.6 0L104.4 0C118.54 0 130 11.46 130 25.6L130 38.4C130 52.54 118.54 64 104.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip39">
+      <path d="M22.4 0L631.6 0C643.97 0 654 10.03 654 22.4L654 33.6C654 45.97 643.97 56 631.6 56L22.4 56C10.03 56 0 45.97 0 33.6L0 22.4C0 10.03 10.03 0 22.4 0Z"/>
+    </clipPath>
+    <clipPath id="clip40">
+      <path d="M14 0L680 0A14 14 0 0 1 694 14L694 226A14 14 0 0 1 680 240L14 240A14 14 0 0 1 0 226L0 14A14 14 0 0 1 14 0Z"/>
+    </clipPath>
+    <clipPath id="clip41">
+      <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip42">
+      <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip43">
+      <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip44">
+      <path d="M22.4 0L627.6 0C639.97 0 650 10.03 650 22.4L650 33.6C650 45.97 639.97 56 627.6 56L22.4 56C10.03 56 0 45.97 0 33.6L0 22.4C0 10.03 10.03 0 22.4 0Z"/>
+    </clipPath>
+    <clipPath id="clip45">
+      <path d="M14 0L680 0A14 14 0 0 1 694 14L694 256A14 14 0 0 1 680 270L14 270A14 14 0 0 1 0 256L0 14A14 14 0 0 1 14 0Z"/>
+    </clipPath>
+    <clipPath id="clip46">
+      <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip47">
+      <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip48">
+      <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip49">
+      <path d="M32 0L618 0C635.67 0 650 14.33 650 32L650 48C650 65.67 635.67 80 618 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip50">
+      <path d="M20 0L730 0A20 20 0 0 1 750 20L750 1000A20 20 0 0 1 730 1020L20 1020A20 20 0 0 1 0 1000L0 20A20 20 0 0 1 20 0Z"/>
+    </clipPath>
+    <clipPath id="clip51">
+      <path d="M30.4 0L259.6 0C276.39 0 290 13.61 290 30.4L290 45.6C290 62.39 276.39 76 259.6 76L30.4 76C13.61 76 0 62.39 0 45.6L0 30.4C0 13.61 13.61 0 30.4 0Z"/>
+    </clipPath>
+    <clipPath id="clip52">
+      <path d="M33.6 0L226.4 0C244.96 0 260 15.04 260 33.6L260 50.4C260 68.96 244.96 84 226.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip53">
+      <path d="M33.6 0L226.4 0C244.96 0 260 15.04 260 33.6L260 50.4C260 68.96 244.96 84 226.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip54">
+      <path d="M33.6 0L226.4 0C244.96 0 260 15.04 260 33.6L260 50.4C260 68.96 244.96 84 226.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z"/>
+    </clipPath>
+    <clipPath id="clip55">
+      <path d="M32 0L168 0C185.67 0 200 14.33 200 32L200 48C200 65.67 185.67 80 168 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip56">
+      <path d="M32 0L168 0C185.67 0 200 14.33 200 32L200 48C200 65.67 185.67 80 168 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip57">
+      <path d="M32 0L168 0C185.67 0 200 14.33 200 32L200 48C200 65.67 185.67 80 168 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip58">
+      <path d="M0 24C0 10.75 60.44 0 135 0C209.56 0 270 10.75 270 24L270 112C270 125.25 209.56 136 135 136C60.44 136 0 125.25 0 112Z"/>
+    </clipPath>
+    <clipPath id="clip59">
+      <path d="M0 24C0 10.75 60.44 0 135 0C209.56 0 270 10.75 270 24L270 112C270 125.25 209.56 136 135 136C60.44 136 0 125.25 0 112Z"/>
+    </clipPath>
+    <clipPath id="clip60">
+      <path d="M0 24C0 10.75 60.44 0 135 0C209.56 0 270 10.75 270 24L270 112C270 125.25 209.56 136 135 136C60.44 136 0 125.25 0 112Z"/>
+    </clipPath>
+    <clipPath id="clip61">
+      <path d="M0 24C0 10.75 60.44 0 135 0C209.56 0 270 10.75 270 24L270 112C270 125.25 209.56 136 135 136C60.44 136 0 125.25 0 112Z"/>
+    </clipPath>
+    <clipPath id="clip62">
+      <path d="M20 0L860 0A20 20 0 0 1 880 20L880 1000A20 20 0 0 1 860 1020L20 1020A20 20 0 0 1 0 1000L0 20A20 20 0 0 1 20 0Z"/>
+    </clipPath>
+    <clipPath id="clip63">
+      <path d="M2 0L814 0A2 2 0 0 1 816 2L816 134A2 2 0 0 1 814 136L2 136A2 2 0 0 1 0 134L0 2A2 2 0 0 1 2 0Z"/>
+    </clipPath>
+    <clipPath id="clip64">
+      <path d="M2 0L742 0A2 2 0 0 1 744 2L744 134A2 2 0 0 1 742 136L2 136A2 2 0 0 1 0 134L0 2A2 2 0 0 1 2 0Z"/>
+    </clipPath>
+    <clipPath id="clip65">
+      <path d="M2 0L694 0A2 2 0 0 1 696 2L696 134A2 2 0 0 1 694 136L2 136A2 2 0 0 1 0 134L0 2A2 2 0 0 1 2 0Z"/>
+    </clipPath>
+    <clipPath id="clip66">
+      <path d="M2 0L242 0A2 2 0 0 1 244 2L244 126A2 2 0 0 1 242 128L2 128A2 2 0 0 1 0 126L0 2A2 2 0 0 1 2 0Z"/>
+    </clipPath>
+  </defs>
+  <g>
+    <rect width="2320" height="1240" rx="24" ry="24" fill="#F8FAFC"/>
+    <path d="M24 0L2296 0A24 24 0 0 1 2320 24L2320 1216A24 24 0 0 1 2296 1240L24 1240A24 24 0 0 1 0 1216L0 24A24 24 0 0 1 24 0Z" fill="none" stroke="#E2E8F0" stroke-width="4" clip-path="url(#clip0)"/>
+    <g transform="translate(48, 36)">
+      <rect width="2224" height="112" rx="16" ry="16" fill="#0F172A"/>
+      <g transform="translate(32, 27.5)">
+        <g>
+          <text font-family="Inter" font-size="28" font-weight="700" fill="#F8FAFC" xml:space="preserve"><tspan x="0" y="27.19">02. Control Plane, HA &amp; Remote Orchestration</tspan></text>
+        </g>
+        <g transform="translate(0, 40)">
+          <text font-family="Inter" font-size="14" fill="#94A3B8" xml:space="preserve"><tspan x="0" y="13.59">Origin lifecycle, Edge discovery, multi-HA registration &amp; live config push (Current vs cloudflared-inspired Target)</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(1776, 42.5)">
+        <g>
+          <rect width="159" height="27" rx="8" ry="8" fill="#064E3B"/>
+          <path d="M8 0L151 0A8 8 0 0 1 159 8L159 19A8 8 0 0 1 151 27L8 27A8 8 0 0 1 0 19L0 8A8 8 0 0 1 8 0Z" fill="none" stroke="#10B981" stroke-width="2" clip-path="url(#clip1)"/>
+          <g transform="translate(12, 6)">
+            <text font-family="Inter" font-size="12" font-weight="500" fill="#6EE7B7" xml:space="preserve"><tspan x="0" y="11.87">Implemented in tunneld</tspan></text>
+          </g>
+        </g>
+        <g transform="translate(171, 0)">
+          <rect width="245" height="27" rx="8" ry="8" fill="#1E1B4B"/>
+          <path d="M8 0L237 0A8 8 0 0 1 245 8L245 19A8 8 0 0 1 237 27L8 27A8 8 0 0 1 0 19L0 8A8 8 0 0 1 8 0Z" fill="none" stroke="#818CF8" stroke-width="2" clip-path="url(#clip2)"/>
+          <g transform="translate(12, 6)">
+            <text font-family="Inter" font-size="12" font-weight="500" fill="#C7D2FE" xml:space="preserve"><tspan x="0" y="11.87">Target Direction (cloudflared-inspired)</tspan></text>
+          </g>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(48, 176)">
+      <rect width="600" height="1016" rx="18" ry="18" fill="#FFFBEB"/>
+      <path d="M18 0L582 0A18 18 0 0 1 600 18L600 998A18 18 0 0 1 582 1016L18 1016A18 18 0 0 1 0 998L0 18A18 18 0 0 1 18 0Z" fill="none" stroke="#FDE68A" stroke-width="4" clip-path="url(#clip3)"/>
+      <g transform="translate(24, 20)">
+        <text font-family="Inter" font-size="16" font-weight="700" fill="#92400E" xml:space="preserve"><tspan x="0" y="15.32">1. Origin Discovery &amp; HA Supervisor</tspan></text>
+      </g>
+      <g transform="translate(24, 44)">
+        <text font-family="Inter" font-size="12" fill="#D97706" xml:space="preserve"><tspan x="0" y="11.87">tunneld-origin (supervisor.rs, origin_agent.rs)</tspan></text>
+      </g>
+      <g transform="translate(24, 84)">
+        <rect width="552" height="130" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L540 0A12 12 0 0 1 552 12L552 118A12 12 0 0 1 540 130L12 130A12 12 0 0 1 0 118L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#818CF8" stroke-width="4" stroke-dasharray="6 4" clip-path="url(#clip4)"/>
+        <g transform="translate(18, 18)">
+          <g transform="translate(0, 0.5)">
+            <text font-family="Inter" font-size="15" font-weight="700" fill="#3730A3" xml:space="preserve"><tspan x="0" y="14.46">Edge Discovery &amp; Bootstrap</tspan></text>
+          </g>
+          <g transform="translate(375, 0)">
+            <rect width="141" height="19" rx="6" ry="6" fill="#E0E7FF"/>
+            <g transform="translate(8, 3)">
+              <text font-family="Inter" font-size="11" font-weight="500" fill="#4338CA" xml:space="preserve"><tspan x="0" y="10.5">Target · edgediscovery/</tspan></text>
+            </g>
+          </g>
+        </g>
+        <g transform="translate(18, 45)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Current: Static Edge host/port list from TOML config</tspan></text>
+        </g>
+        <g transform="translate(18, 70)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Target: DNS SRV / multi-region PoP discovery &amp; Bootstrap SNI fetch</tspan></text>
+        </g>
+        <g transform="translate(18, 95)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Target: Region-change connection group drain &amp; SNI refresh</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(24, 310)">
+        <rect width="552" height="130" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L540 0A12 12 0 0 1 552 12L552 118A12 12 0 0 1 540 130L12 130A12 12 0 0 1 0 118L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip5)"/>
+        <g transform="translate(18, 18)">
+          <g transform="translate(0, 0.5)">
+            <text font-family="Inter" font-size="15" font-weight="700" fill="#065F46" xml:space="preserve"><tspan x="0" y="14.46">OriginSupervisor (HA Manager)</tspan></text>
+          </g>
+          <g transform="translate(353, 0)">
+            <rect width="163" height="19" rx="6" ry="6" fill="#D1FAE5"/>
+            <g transform="translate(8, 3)">
+              <text font-family="Inter" font-size="11" font-weight="500" fill="#047857" xml:space="preserve"><tspan x="0" y="10.5">Implemented · supervisor.rs</tspan></text>
+            </g>
+          </g>
+        </g>
+        <g transform="translate(18, 45)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Maintains ha_connections (default 4) concurrent Edge tunnels</tspan></text>
+        </g>
+        <g transform="translate(18, 70)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Local TOML hot-reload via notify watcher + graceful drain</tspan></text>
+        </g>
+        <g transform="translate(18, 95)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Resilience: exponential reconnect, circuit_breaker, CancellationToken</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(24, 550)">
+        <rect width="552" height="130" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L540 0A12 12 0 0 1 552 12L552 118A12 12 0 0 1 540 130L12 130A12 12 0 0 1 0 118L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#F59E0B" stroke-width="4" clip-path="url(#clip6)"/>
+        <g transform="translate(18, 18)">
+          <g transform="translate(0, 0.5)">
+            <text font-family="Inter" font-size="15" font-weight="700" fill="#92400E" xml:space="preserve"><tspan x="0" y="14.46">HA OriginConnections (conn_index 0..N-1)</tspan></text>
+          </g>
+          <g transform="translate(427, 0)">
+            <rect width="89" height="19" rx="6" ry="6" fill="#FEF3C7"/>
+            <g transform="translate(8, 3)">
+              <text font-family="Inter" font-size="11" font-weight="500" fill="#B45309" xml:space="preserve"><tspan x="0" y="10.5">connection.rs</tspan></text>
+            </g>
+          </g>
+        </g>
+        <g transform="translate(18, 45)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Each connection dials Edge via TunnelTransport (QUIC → Yamux → H2)</tspan></text>
+        </g>
+        <g transform="translate(18, 70)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Opens control bi-stream &amp; sends RegisterConnection + TunnelAuth</tspan></text>
+        </g>
+        <g transform="translate(18, 95)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Target: Per-connection state tracking (Connected / Disconnected / Draining)</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(24, 780)" filter="url(#fx7)">
+        <rect width="416" height="240" fill="#FFE299"/>
+        <g transform="translate(20, 20)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="0" y="17.82">cloudflared uses supervisor/ + edgediscovery/ to </tspan><tspan x="0" y="41.82">spread 4 HA connections across different Edge </tspan><tspan x="0" y="65.82">PoPs. Adding DNS/SRV discovery + region </tspan><tspan x="0" y="89.82">diversity to OriginSupervisor is the #1 HA upgrade </tspan><tspan x="0" y="113.82">for tunneld.</tspan></text>
+        </g>
+        <g transform="translate(20, 204)">
+          <text font-family="Inter" font-size="12" font-weight="500" fill="#000000" fill-opacity="0.5" letter-spacing="-0.13" xml:space="preserve"><tspan x="0" y="12.37">Design Direction</tspan></text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(848, 176)">
+      <rect width="620" height="1016" rx="18" ry="18" fill="#F0FDFA"/>
+      <path d="M18 0L602 0A18 18 0 0 1 620 18L620 998A18 18 0 0 1 602 1016L18 1016A18 18 0 0 1 0 998L0 18A18 18 0 0 1 18 0Z" fill="none" stroke="#99F6E4" stroke-width="4" clip-path="url(#clip8)"/>
+      <g transform="translate(24, 20)">
+        <text font-family="Inter" font-size="16" font-weight="700" fill="#115E59" xml:space="preserve"><tspan x="0" y="15.32">2. Edge Control Plane &amp; Registry</tspan></text>
+      </g>
+      <g transform="translate(24, 44)">
+        <text font-family="Inter" font-size="12" fill="#0D9488" xml:space="preserve"><tspan x="0" y="11.87">tunneld-edge (server.rs, registry.rs, router.rs)</tspan></text>
+      </g>
+      <g transform="translate(24, 84)">
+        <rect width="572" height="130" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L560 0A12 12 0 0 1 572 12L572 118A12 12 0 0 1 560 130L12 130A12 12 0 0 1 0 118L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip9)"/>
+        <g transform="translate(18, 18)">
+          <g transform="translate(0, 0.5)">
+            <text font-family="Inter" font-size="15" font-weight="700" fill="#065F46" xml:space="preserve"><tspan x="0" y="14.46">Control Stream Acceptor &amp; Auth</tspan></text>
+          </g>
+          <g transform="translate(395, 0)">
+            <rect width="141" height="19" rx="6" ry="6" fill="#D1FAE5"/>
+            <g transform="translate(8, 3)">
+              <text font-family="Inter" font-size="11" font-weight="500" fill="#047857" xml:space="preserve"><tspan x="0" y="10.5">Implemented · server.rs</tspan></text>
+            </g>
+          </g>
+        </g>
+        <g transform="translate(18, 45)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Terminates TLS (rustls) &amp; accepts TunnelTransport control bi-stream</tspan></text>
+        </g>
+        <g transform="translate(18, 70)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Decodes FrameCodec + postcard RegisterConnection</tspan></text>
+        </g>
+        <g transform="translate(18, 95)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Validates TunnelAuth (SHA-256 constant-time token compare)</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(24, 320)">
+        <rect width="572" height="155" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L560 0A12 12 0 0 1 572 12L572 143A12 12 0 0 1 560 155L12 155A12 12 0 0 1 0 143L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#14B8A6" stroke-width="4" clip-path="url(#clip10)"/>
+        <g transform="translate(18, 18)">
+          <g transform="translate(0, 0.5)">
+            <text font-family="Inter" font-size="15" font-weight="700" fill="#0F766E" xml:space="preserve"><tspan x="0" y="14.46">OriginRegistry &amp; Health Selection</tspan></text>
+          </g>
+          <g transform="translate(412, 0)">
+            <rect width="124" height="19" rx="6" ry="6" fill="#CCFBF1"/>
+            <g transform="translate(8, 3)">
+              <text font-family="Inter" font-size="11" font-weight="500" fill="#0F766E" xml:space="preserve"><tspan x="0" y="10.5">registry.rs · router.rs</tspan></text>
+            </g>
+          </g>
+        </g>
+        <g transform="translate(18, 45)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• DashMap keyed by (account_tag, tunnel_id) → list of HA connections</tspan></text>
+        </g>
+        <g transform="translate(18, 70)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Returns RegisterConnectionResponse (assigned conn_id / options)</tspan></text>
+        </g>
+        <g transform="translate(18, 95)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Unregisters on UnregisterConnection or connection drop/drain</tspan></text>
+        </g>
+        <g transform="translate(18, 120)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Target: Latency/load-aware HA selection &amp; cross-Edge forwarding</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(24, 600)">
+        <rect width="572" height="130" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L560 0A12 12 0 0 1 572 12L572 118A12 12 0 0 1 560 130L12 130A12 12 0 0 1 0 118L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#818CF8" stroke-width="4" stroke-dasharray="6 4" clip-path="url(#clip11)"/>
+        <g transform="translate(18, 18)">
+          <g transform="translate(0, 0.5)">
+            <text font-family="Inter" font-size="15" font-weight="700" fill="#3730A3" xml:space="preserve"><tspan x="0" y="14.46">Telemetry, Admin &amp; Remote Diagnostics</tspan></text>
+          </g>
+          <g transform="translate(336, 0)">
+            <rect width="200" height="19" rx="6" ry="6" fill="#E0E7FF"/>
+            <g transform="translate(8, 3)">
+              <text font-family="Inter" font-size="11" font-weight="500" fill="#4338CA" xml:space="preserve"><tspan x="0" y="10.5">Partial · diagnostic/ · management/</tspan></text>
+            </g>
+          </g>
+        </g>
+        <g transform="translate(18, 45)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Current: Edge /metrics &amp; conn list; Origin /ping, /host_details, /logs, pprof</tspan></text>
+        </g>
+        <g transform="translate(18, 70)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Target: Remote diagnostic bundle (diagnostic/network) &amp; tunnelstate events</tspan></text>
+        </g>
+        <g transform="translate(18, 95)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Target: OpenTelemetry trace propagation across Client ↔ Edge ↔ Origin</tspan></text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(1668, 176)">
+      <rect width="604" height="1016" rx="18" ry="18" fill="#EEF2FF"/>
+      <path d="M18 0L586 0A18 18 0 0 1 604 18L604 998A18 18 0 0 1 586 1016L18 1016A18 18 0 0 1 0 998L0 18A18 18 0 0 1 18 0Z" fill="none" stroke="#C7D2FE" stroke-width="4" clip-path="url(#clip12)"/>
+      <g transform="translate(24, 20)">
+        <text font-family="Inter" font-size="16" font-weight="700" fill="#3730A3" xml:space="preserve"><tspan x="0" y="15.32">3. Remote Orchestration &amp; Config Push</tspan></text>
+      </g>
+      <g transform="translate(24, 44)">
+        <text font-family="Inter" font-size="12" fill="#4F46E5" xml:space="preserve"><tspan x="0" y="11.87">Inspired by cloudflared/orchestration/ &amp; tunnelrpc/</tspan></text>
+      </g>
+      <g transform="translate(24, 84)">
+        <rect width="556" height="147" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L544 0A12 12 0 0 1 556 12L556 135A12 12 0 0 1 544 147L12 147A12 12 0 0 1 0 135L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#818CF8" stroke-width="4" stroke-dasharray="6 4" clip-path="url(#clip13)"/>
+        <g transform="translate(18, 18)">
+          <g transform="translate(0, 0.5)">
+            <text font-family="Inter" font-size="15" font-weight="700" fill="#3730A3" xml:space="preserve"><tspan x="0" y="14.46">Live Config Push (UpdateConfiguration)</tspan></text>
+          </g>
+          <g transform="translate(352, 0)">
+            <rect width="168" height="19" rx="6" ry="6" fill="#E0E7FF"/>
+            <g transform="translate(8, 3)">
+              <text font-family="Inter" font-size="11" font-weight="500" fill="#4338CA" xml:space="preserve"><tspan x="0" y="10.5">Proto Ready · Wiring Needed</tspan></text>
+            </g>
+          </g>
+        </g>
+        <g transform="translate(18, 45)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Already in tunneld-proto: UpdateConfiguration, UpdateConfigurationResponse, </tspan><tspan x="0" y="29.87">SendLocalConfiguration</tspan></text>
+        </g>
+        <g transform="translate(18, 87)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Target Flow: Control API pushes versioned ingress/route config → Edge → Origin</tspan></text>
+        </g>
+        <g transform="translate(18, 112)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Origin atomically swaps ArcSwap ingress rules without dropping active streams</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(24, 350)">
+        <rect width="556" height="130" rx="12" ry="12" fill="#FFFFFF"/>
+        <path d="M12 0L544 0A12 12 0 0 1 556 12L556 118A12 12 0 0 1 544 130L12 130A12 12 0 0 1 0 118L0 12A12 12 0 0 1 12 0Z" fill="none" stroke="#818CF8" stroke-width="4" stroke-dasharray="6 4" clip-path="url(#clip14)"/>
+        <g transform="translate(18, 18)">
+          <g transform="translate(0, 0.5)">
+            <text font-family="Inter" font-size="15" font-weight="700" fill="#3730A3" xml:space="preserve"><tspan x="0" y="14.46">Credentials &amp; Quick Tunnels</tspan></text>
+          </g>
+          <g transform="translate(329, 0)">
+            <rect width="191" height="19" rx="6" ry="6" fill="#E0E7FF"/>
+            <g transform="translate(8, 3)">
+              <text font-family="Inter" font-size="11" font-weight="500" fill="#4338CA" xml:space="preserve"><tspan x="0" y="10.5">Target · token/ · quicktunnelauth/</tspan></text>
+            </g>
+          </g>
+        </g>
+        <g transform="translate(18, 45)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Current: Static TunnelAuth token in TOML + SHA-256 verification</tspan></text>
+        </g>
+        <g transform="translate(18, 70)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Target: Signed tunnel tokens (account_tag, tunnel_id, secret) + mTLS origin certs</tspan></text>
+        </g>
+        <g transform="translate(18, 95)">
+          <text font-family="Inter" font-size="12" fill="#334155" xml:space="preserve"><tspan x="0" y="12.87">• Target: Ephemeral Quick Tunnels (zero-config dev URLs like TryCloudflare)</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(24, 610)" filter="url(#fx15)">
+        <rect width="416" height="240" fill="#D3BDFF"/>
+        <g transform="translate(20, 20)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="0" y="17.82">tunneld-proto already defines </tspan><tspan x="0" y="41.82">UpdateConfiguration &amp; SendLocalConfiguration, </tspan><tspan x="0" y="65.82">and Cargo.toml already includes arc-swap! Wiring </tspan><tspan x="0" y="89.82">live config push over the control stream gives </tspan><tspan x="0" y="113.82">tunneld cloudflared-grade remote management.</tspan></text>
+        </g>
+        <g transform="translate(20, 204)">
+          <text font-family="Inter" font-size="12" font-weight="500" fill="#000000" fill-opacity="0.5" letter-spacing="-0.13" xml:space="preserve"><tspan x="0" y="12.37">Why this matters</tspan></text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(260.5, 393.5)">
+      <g transform="translate(87.5, 0)">
+        <path d="M0 0L0 24.28M0 65.28L0 80.55" fill="none" stroke="#6366F1" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 4"/>
+        <path d="M0 89.55L5.77 79.55L-5.77 79.55Z" fill="#6366F1"/>
+      </g>
+      <g transform="translate(0, 24.28)">
+        <rect width="175" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(8.5, 32.78)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.07" y="17.82">Edge PoP List &amp; SNIs</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(251.5, 620.13)">
+      <g transform="translate(96.5, 0)">
+        <path d="M0 0L0 30.91M0 71.91L0 91.58" fill="none" stroke="#D97706" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M0 102.83L7.22 90.33L-7.22 90.33Z" fill="#D97706"/>
+      </g>
+      <g transform="translate(0, 30.91)">
+        <rect width="193" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(8.5, 39.41)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.23" y="17.82">Spawn ha_connections</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(627.25, 325)">
+      <g>
+        <path d="M11.25 466L96.75 466C110 466 120.75 455.25 120.75 442L120.75 253.5M120.75 212.5L120.75 24C120.75 10.75 131.5 0 144.75 0L230.46 0" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M0 466L12.5 473.22L12.5 458.78Z" fill="#0F766E"/>
+        <path d="M241.71 0L229.21 -7.22L229.21 7.22Z" fill="#0F766E"/>
+      </g>
+      <g transform="translate(9.75, 212.5)">
+        <rect width="222" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(18.25, 221)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.12" y="17.82">RegisterConnection + Auth</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(1040, 393.5)">
+      <g transform="translate(118, 0)">
+        <path d="M0 0L0 29.28M0 70.28L0 90.55" fill="none" stroke="#0D9488" stroke-width="2" stroke-linecap="round"/>
+        <path d="M0 99.55L5.77 89.55L-5.77 89.55Z" fill="#0D9488"/>
+      </g>
+      <g transform="translate(0, 29.28)">
+        <rect width="236" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(8.5, 37.78)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.37" y="17.82">Store by (account, tunnel_id)</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(1447.05, 333.5)">
+      <g>
+        <path d="M240.83 0L144.95 0C131.7 0 120.95 10.75 120.95 24L120.95 99.5M120.95 140.5L120.95 216C120.95 229.25 110.21 240 96.95 240L11.25 240" fill="none" stroke="#6366F1" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="6 4"/>
+        <path d="M0 240L12.5 247.22L12.5 232.78Z" fill="#6366F1"/>
+      </g>
+      <g transform="translate(11.95, 99.5)">
+        <rect width="218" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(20.45, 108)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.06" y="17.82">UpdateConfiguration Push</tspan></text>
+      </g>
+    </g>
+  </g>
+  <g transform="translate(0, 1300)">
+    <rect width="1000" height="972" rx="20" ry="20" fill="#FFFFFF"/>
+    <path d="M20 0L980 0A20 20 0 0 1 1000 20L1000 952A20 20 0 0 1 980 972L20 972A20 20 0 0 1 0 952L0 20A20 20 0 0 1 20 0Z" fill="none" stroke="#CBD5E1" stroke-width="4" clip-path="url(#clip16)"/>
+    <g transform="translate(28, 24)">
+      <text font-family="Inter" font-size="20" font-weight="700" fill="#0F172A" xml:space="preserve"><tspan x="0" y="19.28">3. Control Plane &amp; HA Supervisor Flow</tspan></text>
+    </g>
+    <g transform="translate(28, 52)">
+      <text font-family="Inter" font-size="13" fill="#64748B" xml:space="preserve"><tspan x="0" y="12.73">Dynamic HA reconciliation, ConnTracker (tunnelstate) &amp; zero-downtime ArcSwap config push</tspan></text>
+    </g>
+    <g transform="translate(48, 110)">
+      <path d="M33.6 0L196.4 0C214.96 0 230 15.04 230 33.6L230 50.4C230 68.96 214.96 84 196.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="#E0E7FF"/>
+      <path d="M33.6 0L196.4 0C214.96 0 230 15.04 230 33.6L230 50.4C230 68.96 214.96 84 196.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="none" stroke="#6366F1" stroke-width="4" stroke-dasharray="6 4" clip-path="url(#clip17)"/>
+      <g transform="translate(8, 18)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="48.73" y="17.82">Edge Discovery</tspan><tspan x="52.75" y="41.82">DNS SRV / SNI</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(48, 270)">
+      <path d="M33.6 0L196.4 0C214.96 0 230 15.04 230 33.6L230 50.4C230 68.96 214.96 84 196.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="#FEF3C7"/>
+      <path d="M33.6 0L196.4 0C214.96 0 230 15.04 230 33.6L230 50.4C230 68.96 214.96 84 196.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="none" stroke="#D97706" stroke-width="4" clip-path="url(#clip18)"/>
+      <g transform="translate(8, 18)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="44.11" y="17.82">OriginSupervisor</tspan><tspan x="4.2" y="41.82">Dynamic HA + ConnTracker</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(365, 248)">
+      <path d="M75.31 3.75C77.9 1.68 82.1 1.68 84.69 3.75L155.31 60.25C157.9 62.32 157.9 65.68 155.31 67.75L84.69 124.25C82.1 126.32 77.9 126.32 75.31 124.25L4.69 67.75C2.1 65.68 2.1 62.32 4.69 60.25Z" fill="#CCFBF1"/>
+      <path d="M75.31 3.75C77.9 1.68 82.1 1.68 84.69 3.75L155.31 60.25C157.9 62.32 157.9 65.68 155.31 67.75L84.69 124.25C82.1 126.32 77.9 126.32 75.31 124.25L4.69 67.75C2.1 65.68 2.1 62.32 4.69 60.25Z" fill="none" stroke="#0D9488" stroke-width="4" clip-path="url(#clip19)"/>
+      <g transform="translate(44, 40)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="16.23" y="17.82">QUIC</tspan><tspan x="20.36" y="41.82">OK?</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(620, 130)">
+      <path d="M30.4 0L189.6 0C206.39 0 220 13.61 220 30.4L220 45.6C220 62.39 206.39 76 189.6 76L30.4 76C13.61 76 0 62.39 0 45.6L0 30.4C0 13.61 13.61 0 30.4 0Z" fill="#D1FAE5"/>
+      <path d="M30.4 0L189.6 0C206.39 0 220 13.61 220 30.4L220 45.6C220 62.39 206.39 76 189.6 76L30.4 76C13.61 76 0 62.39 0 45.6L0 30.4C0 13.61 13.61 0 30.4 0Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip20)"/>
+      <g transform="translate(8, 14)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="44.42" y="17.82">QuinnTransport</tspan><tspan x="58.39" y="41.82">QUIC + TLS</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(620, 370)">
+      <path d="M30.4 0L189.6 0C206.39 0 220 13.61 220 30.4L220 45.6C220 62.39 206.39 76 189.6 76L30.4 76C13.61 76 0 62.39 0 45.6L0 30.4C0 13.61 13.61 0 30.4 0Z" fill="#F1F5F9"/>
+      <path d="M30.4 0L189.6 0C206.39 0 220 13.61 220 30.4L220 45.6C220 62.39 206.39 76 189.6 76L30.4 76C13.61 76 0 62.39 0 45.6L0 30.4C0 13.61 13.61 0 30.4 0Z" fill="none" stroke="#64748B" stroke-width="4" clip-path="url(#clip21)"/>
+      <g transform="translate(8, 14)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="59.18" y="17.82">Yamux / H2</tspan><tspan x="53.44" y="41.82">TCP Fallback</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(335, 520)">
+      <path d="M33.6 0L196.4 0C214.96 0 230 15.04 230 33.6L230 50.4C230 68.96 214.96 84 196.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="#FEF3C7"/>
+      <path d="M33.6 0L196.4 0C214.96 0 230 15.04 230 33.6L230 50.4C230 68.96 214.96 84 196.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="none" stroke="#D97706" stroke-width="4" clip-path="url(#clip22)"/>
+      <g transform="translate(8, 18)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="33.56" y="17.82">RegisterConnection</tspan><tspan x="39.75" y="41.82">+ Heartbeat (Gen)</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(645, 510)">
+      <path d="M0 24C0 10.75 47.01 0 105 0C162.99 0 210 10.75 210 24L210 112C210 125.25 162.99 136 105 136C47.01 136 0 125.25 0 112Z" fill="#CCFBF1"/>
+      <path d="M0 24C0 10.75 47.01 0 105 0C162.99 0 210 10.75 210 24L210 112C210 125.25 162.99 136 105 136C47.01 136 0 125.25 0 112Z" fill="none" stroke="#0D9488" stroke-width="4" clip-path="url(#clip23)"/>
+      <path d="M0 24C0 37.25 47.01 48 105 48C162.99 48 210 37.25 210 24" fill="none" stroke="#0D9488" stroke-width="2" clip-path="url(#clip24)"/>
+      <g transform="translate(16, 64)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="10.72" y="17.82">Unified EdgeRegistry</tspan><tspan x="33.85" y="41.82">Active HA Pool</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(620, 720)">
+      <path d="M33.6 0L206.4 0C224.96 0 240 15.04 240 33.6L240 50.4C240 68.96 224.96 84 206.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="#D1FAE5"/>
+      <path d="M33.6 0L206.4 0C224.96 0 240 15.04 240 33.6L240 50.4C240 68.96 224.96 84 206.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip25)"/>
+      <g transform="translate(8, 18)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="34.19" y="17.82">UpdateConfiguration</tspan><tspan x="64.11" y="41.82">Control Push</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(280, 720)">
+      <path d="M33.6 0L196.4 0C214.96 0 230 15.04 230 33.6L230 50.4C230 68.96 214.96 84 196.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="#D1FAE5"/>
+      <path d="M33.6 0L196.4 0C214.96 0 230 15.04 230 33.6L230 50.4C230 68.96 214.96 84 196.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip26)"/>
+      <g transform="translate(8, 18)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="45.78" y="17.82">ArcSwap Reload</tspan><tspan x="48.72" y="41.82">Zero-Downtime</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(123.5, 198.5)">
+      <g transform="translate(39.5, 0)">
+        <path d="M0 0L0 13.28M0 54.28L0 58.55" fill="none" stroke="#6366F1" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 4"/>
+        <path d="M0 67.55L5.77 57.55L-5.77 57.55Z" fill="#6366F1"/>
+      </g>
+      <g transform="translate(0, 13.28)">
+        <rect width="79" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(8.5, 21.78)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.47" y="17.82">PoP List</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(283.13, 291.5)">
+      <g transform="translate(0, 20.5)">
+        <path d="M0 0L15.92 0M61.91 0L66.58 0" fill="none" stroke="#D97706" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M77.83 0L65.33 -7.22L65.33 7.22Z" fill="#D97706"/>
+      </g>
+      <g transform="translate(15.91, 0)">
+        <rect width="46" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(24.41, 8.5)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.27" y="17.82">Dial</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(445, 147.5)">
+      <g transform="translate(0, 20.5)">
+        <path d="M0 74.88L0 24C0 10.75 10.75 0 24 0L62.98 0M107.98 0L159.71 0" fill="none" stroke="#10B981" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M170.96 0L158.46 -7.22L158.46 7.22Z" fill="#10B981"/>
+      </g>
+      <g transform="translate(62.98, 0)">
+        <rect width="45" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(71.48, 8.5)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.26" y="17.82">Yes</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(445, 380.5)">
+      <g>
+        <path d="M0 0L0 21.75C0 33.76 9.74 43.5 21.75 43.5L44.25 43.5M83.25 43.5L119.5 43.5C123.92 43.5 127.5 39.92 127.5 35.5L127.5 35.5C127.5 31.08 131.08 27.5 135.5 27.5L162.05 27.5" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+        <path d="M171.05 27.5L161.05 21.73L161.05 33.27Z" fill="#64748B"/>
+      </g>
+      <g transform="translate(44.25, 23)">
+        <rect width="39" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(52.75, 31.5)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.19" y="17.82">No</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(450, 210.5)">
+      <g>
+        <path d="M280 0L280 21.75C280 33.76 270.26 43.5 258.25 43.5L166.5 43.5C153.25 43.5 142.5 54.25 142.5 67.5L142.5 237.5C142.5 250.75 131.75 261.5 118.5 261.5L17.53 261.5C7.85 261.5 0 269.35 0 279.03L0 296.55" fill="none" stroke="#0D9488" stroke-width="2" stroke-linecap="round"/>
+        <path d="M0 305.55L5.77 295.55L-5.77 295.55Z" fill="#0D9488"/>
+      </g>
+      <g transform="translate(92.5, 140.5)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(450, 450.5)">
+      <g>
+        <path d="M280 0L280 16.25C280 25.22 272.72 32.5 263.75 32.5L12.03 32.5C5.38 32.5 0 37.88 0 44.53L0 56.55" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+        <path d="M0 65.55L5.77 55.55L-5.77 55.55Z" fill="#64748B"/>
+      </g>
+      <g transform="translate(90, 20.5)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(570.13, 557.5)">
+      <g transform="translate(0, 4.5)">
+        <path d="M0 0L32.5 0C33.81 0 34.88 1.06 34.88 2.38L34.88 4.75" fill="none" stroke="#0D9488" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M34.88 16L42.09 3.5L27.66 3.5Z" fill="#0D9488"/>
+      </g>
+      <g transform="translate(12.85, 0)">
+        <rect width="80" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(21.35, 8.5)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.26" y="17.82">Register</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(740, 650.5)">
+      <g>
+        <path d="M10 0L10 27.5C10 30.26 7.76 32.5 5 32.5L5 32.5C2.24 32.5 0 34.74 0 37.5L0 56.55" fill="none" stroke="#10B981" stroke-width="2" stroke-linecap="round"/>
+        <path d="M0 65.55L5.77 55.55L-5.77 55.55Z" fill="#10B981"/>
+      </g>
+      <g transform="translate(-50, 37.03)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(513.96, 741.5)">
+      <rect width="101" height="41" fill="none" stroke="#10B981" stroke-width="2.5" stroke-linecap="round"/>
+      <rect width="101" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      <g transform="translate(8.5, 8.5)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.1" y="17.82">Push Rules</tspan></text>
+      </g>
+    </g>
+  </g>
+  <g transform="translate(1040, 1300)">
+    <rect width="750" height="1020" rx="20" ry="20" fill="#FFFFFF"/>
+    <path d="M20 0L730 0A20 20 0 0 1 750 20L750 1000A20 20 0 0 1 730 1020L20 1020A20 20 0 0 1 0 1000L0 20A20 20 0 0 1 20 0Z" fill="none" stroke="#CBD5E1" stroke-width="4" clip-path="url(#clip27)"/>
+    <g transform="translate(28, 24)">
+      <text font-family="Inter" font-size="20" font-weight="700" fill="#0F172A" xml:space="preserve"><tspan x="0" y="19.28">10. Wire Protocol Sequence Flows</tspan></text>
+    </g>
+    <g transform="translate(28, 52)">
+      <text font-family="Inter" font-size="13" fill="#64748B" xml:space="preserve"><tspan x="0" y="12.73">Time-ordered message exchange for Stream Open, UDP Session &amp; Config Push</tspan></text>
+    </g>
+    <g transform="translate(28, 96)">
+      <rect width="694" height="340" rx="14" ry="14" fill="#F8FAFC"/>
+      <path d="M14 0L680 0A14 14 0 0 1 694 14L694 326A14 14 0 0 1 680 340L14 340A14 14 0 0 1 0 326L0 14A14 14 0 0 1 14 0Z" fill="none" stroke="#E2E8F0" stroke-width="3" clip-path="url(#clip28)"/>
+      <g transform="translate(16, 14)">
+        <text font-family="Inter" font-size="13" font-weight="700" fill="#0F766E" xml:space="preserve"><tspan x="0" y="12.73">A. Stream Open Sequence (L4 TCP/Client vs L7 HTTP)</tspan></text>
+      </g>
+      <g transform="translate(20, 50)">
+        <path d="M18.4 0L111.6 0C121.76 0 130 8.24 130 18.4L130 27.6C130 37.76 121.76 46 111.6 46L18.4 46C8.24 46 0 37.76 0 27.6L0 18.4C0 8.24 8.24 0 18.4 0Z" fill="#DBEAFE"/>
+        <path d="M18.4 0L111.6 0C121.76 0 130 8.24 130 18.4L130 27.6C130 37.76 121.76 46 111.6 46L18.4 46C8.24 46 0 37.76 0 27.6L0 18.4C0 8.24 8.24 0 18.4 0Z" fill="none" stroke="#2563EB" stroke-width="3" clip-path="url(#clip29)"/>
+        <g transform="translate(8, 11)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="15.11" y="17.82">Client/User</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(200, 50)">
+        <path d="M18.4 0L111.6 0C121.76 0 130 8.24 130 18.4L130 27.6C130 37.76 121.76 46 111.6 46L18.4 46C8.24 46 0 37.76 0 27.6L0 18.4C0 8.24 8.24 0 18.4 0Z" fill="#CCFBF1"/>
+        <path d="M18.4 0L111.6 0C121.76 0 130 8.24 130 18.4L130 27.6C130 37.76 121.76 46 111.6 46L18.4 46C8.24 46 0 37.76 0 27.6L0 18.4C0 8.24 8.24 0 18.4 0Z" fill="none" stroke="#0D9488" stroke-width="3" clip-path="url(#clip30)"/>
+        <g transform="translate(8, 11)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="37.96" y="17.82">Edge</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(380, 50)">
+        <path d="M18.4 0L111.6 0C121.76 0 130 8.24 130 18.4L130 27.6C130 37.76 121.76 46 111.6 46L18.4 46C8.24 46 0 37.76 0 27.6L0 18.4C0 8.24 8.24 0 18.4 0Z" fill="#FEF3C7"/>
+        <path d="M18.4 0L111.6 0C121.76 0 130 8.24 130 18.4L130 27.6C130 37.76 121.76 46 111.6 46L18.4 46C8.24 46 0 37.76 0 27.6L0 18.4C0 8.24 8.24 0 18.4 0Z" fill="none" stroke="#D97706" stroke-width="3" clip-path="url(#clip31)"/>
+        <g transform="translate(8, 11)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="34.55" y="17.82">Origin</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(544, 50)">
+        <path d="M18.4 0L111.6 0C121.76 0 130 8.24 130 18.4L130 27.6C130 37.76 121.76 46 111.6 46L18.4 46C8.24 46 0 37.76 0 27.6L0 18.4C0 8.24 8.24 0 18.4 0Z" fill="#F1F5F9"/>
+        <path d="M18.4 0L111.6 0C121.76 0 130 8.24 130 18.4L130 27.6C130 37.76 121.76 46 111.6 46L18.4 46C8.24 46 0 37.76 0 27.6L0 18.4C0 8.24 8.24 0 18.4 0Z" fill="none" stroke="#475569" stroke-width="3" clip-path="url(#clip32)"/>
+        <g transform="translate(8, 11)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="33.16" y="17.82">Target</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(20, 124)">
+        <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z" fill="#FFFFFF"/>
+        <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z" fill="none" stroke="#93C5FD" stroke-width="2" clip-path="url(#clip33)"/>
+        <g transform="translate(8, 10)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="7.96" y="17.82">1. ClientOpen</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(200, 124)">
+        <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z" fill="#FFFFFF"/>
+        <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z" fill="none" stroke="#5EEAD4" stroke-width="2" clip-path="url(#clip34)"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="9.18" y="17.82">2. TcpOpen /</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(380, 124)">
+        <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z" fill="#FFFFFF"/>
+        <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z" fill="none" stroke="#FCD34D" stroke-width="2" clip-path="url(#clip35)"/>
+        <g transform="translate(8, 10)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="8.33" y="17.82">3. Dial Target</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(544, 124)">
+        <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z" fill="#FFFFFF"/>
+        <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z" fill="none" stroke="#94A3B8" stroke-width="2" clip-path="url(#clip36)"/>
+        <g transform="translate(8, 10)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="12.35" y="17.82">4. SYN/ACK</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(380, 200)">
+        <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z" fill="#D1FAE5"/>
+        <path d="M17.6 0L112.4 0C122.12 0 130 7.88 130 17.6L130 26.4C130 36.12 122.12 44 112.4 44L17.6 44C7.88 44 0 36.12 0 26.4L0 17.6C0 7.88 7.88 0 17.6 0Z" fill="none" stroke="#10B981" stroke-width="3" clip-path="url(#clip37)"/>
+        <g transform="translate(8, 10)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="20.37" y="17.82">5. TcpAck</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(200, 200)">
+        <path d="M25.6 0L104.4 0C118.54 0 130 11.46 130 25.6L130 38.4C130 52.54 118.54 64 104.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z" fill="#D1FAE5"/>
+        <path d="M25.6 0L104.4 0C118.54 0 130 11.46 130 25.6L130 38.4C130 52.54 118.54 64 104.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z" fill="none" stroke="#10B981" stroke-width="3" clip-path="url(#clip38)"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="50.14" y="17.82">6. </tspan><tspan x="1.03" y="41.82">ClientOpenAck</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(20, 272)">
+        <path d="M22.4 0L631.6 0C643.97 0 654 10.03 654 22.4L654 33.6C654 45.97 643.97 56 631.6 56L22.4 56C10.03 56 0 45.97 0 33.6L0 22.4C0 10.03 10.03 0 22.4 0Z" fill="#EFF6FF"/>
+        <path d="M22.4 0L631.6 0C643.97 0 654 10.03 654 22.4L654 33.6C654 45.97 643.97 56 631.6 56L22.4 56C10.03 56 0 45.97 0 33.6L0 22.4C0 10.03 10.03 0 22.4 0Z" fill="none" stroke="#3B82F6" stroke-width="3" clip-path="url(#clip39)"/>
+        <g transform="translate(16, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="84.23" y="17.82">7. Bidirectional Byte Splice (Stream Copy) ↔ Half-Close / FIN</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(153.75, 146)">
+        <g>
+          <path d="M0 0L36.15 0" fill="none" stroke="#2563EB" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M42.9 0L35.4 -4.33L35.4 4.33Z" fill="#2563EB"/>
+        </g>
+        <g transform="translate(-28.55, -12)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+      <g transform="translate(333.75, 146)">
+        <g>
+          <path d="M0 0L36.15 0" fill="none" stroke="#0D9488" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M42.9 0L35.4 -4.33L35.4 4.33Z" fill="#0D9488"/>
+        </g>
+        <g transform="translate(-28.55, -12)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+      <g transform="translate(513.75, 146)">
+        <g>
+          <path d="M0 0L20.15 0" fill="none" stroke="#D97706" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M26.9 0L19.4 -4.33L19.4 4.33Z" fill="#D97706"/>
+        </g>
+        <g transform="translate(-36.55, -12)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+      <g transform="translate(513.6, 171.75)">
+        <g>
+          <path d="M95.4 0L95.4 26.25C95.4 39.5 84.66 50.25 71.4 50.25L6.75 50.25" fill="none" stroke="#10B981" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M0 50.25L7.5 54.58L7.5 45.92Z" fill="#10B981"/>
+        </g>
+        <g transform="translate(-2.3, 38.25)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+      <g transform="translate(333.6, 222)">
+        <g>
+          <path d="M42.4 0L26.4 0C23.64 0 21.4 2.24 21.4 5L21.4 5C21.4 7.76 19.16 10 16.4 10L6.75 10" fill="none" stroke="#10B981" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M0 10L7.5 14.33L7.5 5.67Z" fill="#10B981"/>
+        </g>
+        <g transform="translate(-39.3, -2)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(28, 456)">
+      <rect width="694" height="240" rx="14" ry="14" fill="#F8FAFC"/>
+      <path d="M14 0L680 0A14 14 0 0 1 694 14L694 226A14 14 0 0 1 680 240L14 240A14 14 0 0 1 0 226L0 14A14 14 0 0 1 14 0Z" fill="none" stroke="#E2E8F0" stroke-width="3" clip-path="url(#clip40)"/>
+      <g transform="translate(16, 14)">
+        <text font-family="Inter" font-size="13" font-weight="700" fill="#1E40AF" xml:space="preserve"><tspan x="0" y="12.73">B. UDP Datagram Session Sequence</tspan></text>
+      </g>
+      <g transform="translate(20, 56)">
+        <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z" fill="#DBEAFE"/>
+        <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z" fill="none" stroke="#2563EB" stroke-width="3" clip-path="url(#clip41)"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="12.54" y="17.82">1. RegisterDatagram</tspan><tspan x="57.63" y="41.82">Session</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(250, 56)">
+        <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z" fill="#CCFBF1"/>
+        <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z" fill="none" stroke="#0D9488" stroke-width="3" clip-path="url(#clip42)"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="27.41" y="17.82">2. Alloc sid: u64</tspan><tspan x="22.65" y="41.82">Forward to Origin</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(480, 56)">
+        <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z" fill="#FEF3C7"/>
+        <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z" fill="none" stroke="#D97706" stroke-width="3" clip-path="url(#clip43)"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="14.99" y="17.82">3. Open Connected</tspan><tspan x="42.78" y="41.82">UDP Socket</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(20, 150)">
+        <path d="M22.4 0L627.6 0C639.97 0 650 10.03 650 22.4L650 33.6C650 45.97 639.97 56 627.6 56L22.4 56C10.03 56 0 45.97 0 33.6L0 22.4C0 10.03 10.03 0 22.4 0Z" fill="#FFFFFF"/>
+        <path d="M22.4 0L627.6 0C639.97 0 650 10.03 650 22.4L650 33.6C650 45.97 639.97 56 627.6 56L22.4 56C10.03 56 0 45.97 0 33.6L0 22.4C0 10.03 10.03 0 22.4 0Z" fill="none" stroke="#0D9488" stroke-width="3" clip-path="url(#clip44)"/>
+        <g transform="translate(16, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="36.68" y="17.82">4. Steady State: [sid][payload] ↔ UnregisterDatagramSession on Idle GC</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(214, 88)">
+        <g>
+          <path d="M0 0L25.65 0" fill="none" stroke="#2563EB" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M32.4 0L24.9 -4.33L24.9 4.33Z" fill="#2563EB"/>
+        </g>
+        <g transform="translate(-33.8, -12)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+      <g transform="translate(444, 88)">
+        <g>
+          <path d="M0 0L25.65 0" fill="none" stroke="#0D9488" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M32.4 0L24.9 -4.33L24.9 4.33Z" fill="#0D9488"/>
+        </g>
+        <g transform="translate(-33.8, -12)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(28, 716)">
+      <rect width="694" height="270" rx="14" ry="14" fill="#ECFDF5"/>
+      <path d="M14 0L680 0A14 14 0 0 1 694 14L694 256A14 14 0 0 1 680 270L14 270A14 14 0 0 1 0 256L0 14A14 14 0 0 1 14 0Z" fill="none" stroke="#A7F3D0" stroke-width="3" clip-path="url(#clip45)"/>
+      <g transform="translate(16, 14)">
+        <text font-family="Inter" font-size="13" font-weight="700" fill="#065F46" xml:space="preserve"><tspan x="0" y="12.73">C. Live Config Push Sequence (Implemented)</tspan></text>
+      </g>
+      <g transform="translate(20, 64)">
+        <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z" fill="#FFFFFF"/>
+        <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z" fill="none" stroke="#10B981" stroke-width="3" clip-path="url(#clip46)"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="31.21" y="17.82">1. Edge Pushes</tspan><tspan x="9.19" y="41.82">UpdateConfiguration</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(250, 64)">
+        <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z" fill="#FFFFFF"/>
+        <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z" fill="none" stroke="#10B981" stroke-width="3" clip-path="url(#clip47)"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="19.66" y="17.82">2. Origin Validates</tspan><tspan x="22.76" y="41.82">&amp; ArcSwap::store</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(480, 64)">
+        <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z" fill="#FFFFFF"/>
+        <path d="M25.6 0L164.4 0C178.54 0 190 11.46 190 25.6L190 38.4C190 52.54 178.54 64 164.4 64L25.6 64C11.46 64 0 52.54 0 38.4L0 25.6C0 11.46 11.46 0 25.6 0Z" fill="none" stroke="#10B981" stroke-width="3" clip-path="url(#clip48)"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="26.18" y="17.82">3. UpdateConfig</tspan><tspan x="33.89" y="41.82">Response Ack</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(20, 168)">
+        <path d="M32 0L618 0C635.67 0 650 14.33 650 32L650 48C650 65.67 635.67 80 618 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#FFFFFF"/>
+        <path d="M32 0L618 0C635.67 0 650 14.33 650 32L650 48C650 65.67 635.67 80 618 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#10B981" stroke-width="3" clip-path="url(#clip49)"/>
+        <g transform="translate(16, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="51.82" y="17.82">Active Streams Keep Running Uninterrupted; New Streams Read New </tspan><tspan x="217.88" y="41.82">ArcSwap&lt;IngressTable&gt;</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(214, 96)">
+        <g>
+          <path d="M0 0L25.65 0" fill="none" stroke="#10B981" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M32.4 0L24.9 -4.33L24.9 4.33Z" fill="#10B981"/>
+        </g>
+        <g transform="translate(-33.8, -12)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+      <g transform="translate(444, 96)">
+        <g>
+          <path d="M0 0L25.65 0" fill="none" stroke="#10B981" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M32.4 0L24.9 -4.33L24.9 4.33Z" fill="#10B981"/>
+        </g>
+        <g transform="translate(-33.8, -12)">
+          <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+        </g>
+      </g>
+    </g>
+  </g>
+  <g transform="translate(1830, 1300)">
+    <rect width="750" height="1020" rx="20" ry="20" fill="#FFFFFF"/>
+    <path d="M20 0L730 0A20 20 0 0 1 750 20L750 1000A20 20 0 0 1 730 1020L20 1020A20 20 0 0 1 0 1000L0 20A20 20 0 0 1 20 0Z" fill="none" stroke="#CBD5E1" stroke-width="4" clip-path="url(#clip50)"/>
+    <g transform="translate(28, 24)">
+      <text font-family="Inter" font-size="20" font-weight="700" fill="#0F172A" xml:space="preserve"><tspan x="0" y="19.28">11. Tokio Concurrency &amp; Task Tree</tspan></text>
+    </g>
+    <g transform="translate(28, 52)">
+      <text font-family="Inter" font-size="13" fill="#64748B" xml:space="preserve"><tspan x="0" y="12.73">Async task supervision, CancellationToken hierarchy &amp; lock-free state</tspan></text>
+    </g>
+    <g transform="translate(230, 105)">
+      <path d="M30.4 0L259.6 0C276.39 0 290 13.61 290 30.4L290 45.6C290 62.39 276.39 76 259.6 76L30.4 76C13.61 76 0 62.39 0 45.6L0 30.4C0 13.61 13.61 0 30.4 0Z" fill="#E2E8F0"/>
+      <path d="M30.4 0L259.6 0C276.39 0 290 13.61 290 30.4L290 45.6C290 62.39 276.39 76 259.6 76L30.4 76C13.61 76 0 62.39 0 45.6L0 30.4C0 13.61 13.61 0 30.4 0Z" fill="none" stroke="#475569" stroke-width="4" clip-path="url(#clip51)"/>
+      <g transform="translate(8, 14)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="65.23" y="17.82">Tokio Runtime Root</tspan><tspan x="49.83" y="41.82">Root CancellationToken</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(40, 245)">
+      <path d="M33.6 0L226.4 0C244.96 0 260 15.04 260 33.6L260 50.4C260 68.96 244.96 84 226.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="#FEF3C7"/>
+      <path d="M33.6 0L226.4 0C244.96 0 260 15.04 260 33.6L260 50.4C260 68.96 244.96 84 226.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="none" stroke="#D97706" stroke-width="4" clip-path="url(#clip52)"/>
+      <g transform="translate(8, 18)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="39.66" y="17.82">OriginSupervisor Task</tspan><tspan x="35.21" y="41.82">Spawns N Connections</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(440, 245)">
+      <path d="M33.6 0L226.4 0C244.96 0 260 15.04 260 33.6L260 50.4C260 68.96 244.96 84 226.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="#FEF3C7"/>
+      <path d="M33.6 0L226.4 0C244.96 0 260 15.04 260 33.6L260 50.4C260 68.96 244.96 84 226.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="none" stroke="#D97706" stroke-width="4" clip-path="url(#clip53)"/>
+      <g transform="translate(8, 18)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="39.39" y="17.82">Notify Config Watcher</tspan><tspan x="47.15" y="41.82">TOML Reload Signal</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(40, 405)">
+      <path d="M33.6 0L226.4 0C244.96 0 260 15.04 260 33.6L260 50.4C260 68.96 244.96 84 226.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="#FDE68A"/>
+      <path d="M33.6 0L226.4 0C244.96 0 260 15.04 260 33.6L260 50.4C260 68.96 244.96 84 226.4 84L33.6 84C15.04 84 0 68.96 0 50.4L0 33.6C0 15.04 15.04 0 33.6 0Z" fill="none" stroke="#B45309" stroke-width="4" clip-path="url(#clip54)"/>
+      <g transform="translate(8, 18)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="34.48" y="17.82">Connection[0..N] Tasks</tspan><tspan x="52.41" y="41.82">Child CancelToken</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(40, 565)">
+      <path d="M32 0L168 0C185.67 0 200 14.33 200 32L200 48C200 65.67 185.67 80 168 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#CCFBF1"/>
+      <path d="M32 0L168 0C185.67 0 200 14.33 200 32L200 48C200 65.67 185.67 80 168 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#0D9488" stroke-width="4" clip-path="url(#clip55)"/>
+      <g transform="translate(8, 16)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="25.5" y="17.82">Control Bi-Stream</tspan><tspan x="46.06" y="41.82">Reader Task</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(275, 565)">
+      <path d="M32 0L168 0C185.67 0 200 14.33 200 32L200 48C200 65.67 185.67 80 168 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#CCFBF1"/>
+      <path d="M32 0L168 0C185.67 0 200 14.33 200 32L200 48C200 65.67 185.67 80 168 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#0D9488" stroke-width="4" clip-path="url(#clip56)"/>
+      <g transform="translate(8, 16)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="29.56" y="17.82">Datagram RX/TX</tspan><tspan x="35.97" y="41.82">Bounded mpsc</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(510, 565)">
+      <path d="M32 0L168 0C185.67 0 200 14.33 200 32L200 48C200 65.67 185.67 80 168 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#DBEAFE"/>
+      <path d="M32 0L168 0C185.67 0 200 14.33 200 32L200 48C200 65.67 185.67 80 168 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#2563EB" stroke-width="4" clip-path="url(#clip57)"/>
+      <g transform="translate(8, 16)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="25.95" y="17.82">Per-Stream Tasks</tspan><tspan x="24.14" y="41.82">tokio::spawn copy</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(60, 760)">
+      <path d="M0 24C0 10.75 60.44 0 135 0C209.56 0 270 10.75 270 24L270 112C270 125.25 209.56 136 135 136C60.44 136 0 125.25 0 112Z" fill="#FFFFFF"/>
+      <path d="M0 24C0 10.75 60.44 0 135 0C209.56 0 270 10.75 270 24L270 112C270 125.25 209.56 136 135 136C60.44 136 0 125.25 0 112Z" fill="none" stroke="#0D9488" stroke-width="4" clip-path="url(#clip58)"/>
+      <path d="M0 24C0 37.25 60.44 48 135 48C209.56 48 270 37.25 270 24" fill="none" stroke="#0D9488" stroke-width="2" clip-path="url(#clip59)"/>
+      <g transform="translate(16, 64)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="40.72" y="17.82">Unified EdgeRegistry</tspan><tspan x="78.02" y="41.82">(DashMap)</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(420, 760)">
+      <path d="M0 24C0 10.75 60.44 0 135 0C209.56 0 270 10.75 270 24L270 112C270 125.25 209.56 136 135 136C60.44 136 0 125.25 0 112Z" fill="#D1FAE5"/>
+      <path d="M0 24C0 10.75 60.44 0 135 0C209.56 0 270 10.75 270 24L270 112C270 125.25 209.56 136 135 136C60.44 136 0 125.25 0 112Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip60)"/>
+      <path d="M0 24C0 37.25 60.44 48 135 48C209.56 48 270 37.25 270 24" fill="none" stroke="#10B981" stroke-width="2" clip-path="url(#clip61)"/>
+      <g transform="translate(16, 64)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="27.88" y="17.82">ArcSwap&lt;IngressTable&gt;</tspan><tspan x="38.07" y="41.82">Lock-Free Rule Reads</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(170, 185.5)">
+      <g>
+        <path d="M205 0L205 13.75C205 21.34 198.84 27.5 191.25 27.5L9.53 27.5C4.27 27.5 0 31.77 0 37.03L0 46.55" fill="none" stroke="#D97706" stroke-width="2" stroke-linecap="round"/>
+        <path d="M0 55.55L5.77 45.55L-5.77 45.55Z" fill="#D97706"/>
+      </g>
+      <g transform="translate(52.5, 15.5)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(375, 185.5)">
+      <g>
+        <path d="M0 0L0 13.75C0 21.34 6.16 27.5 13.75 27.5L185.47 27.5C190.73 27.5 195 31.77 195 37.03L195 46.55" fill="none" stroke="#D97706" stroke-width="2" stroke-linecap="round"/>
+        <path d="M195 55.55L200.77 45.55L189.23 45.55Z" fill="#D97706"/>
+      </g>
+      <g transform="translate(47.5, 15.5)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(303.95, 266.5)">
+      <g transform="translate(0, 20.5)">
+        <path d="M131.55 0L100.28 0M31.28 0L9 0" fill="none" stroke="#D97706" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 4"/>
+        <path d="M0 0L10 5.77L10 -5.77Z" fill="#D97706"/>
+      </g>
+      <g transform="translate(31.28, 0)">
+        <rect width="69" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(39.78, 8.5)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.01" y="17.82">Reload</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(170, 334.13)">
+      <g>
+        <path d="M0 0L0 55.58" fill="none" stroke="#B45309" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M0 66.83L7.22 54.33L-7.22 54.33Z" fill="#B45309"/>
+      </g>
+      <g transform="translate(-50, 21.41)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(140, 493.5)">
+      <g>
+        <path d="M30 0L30 18.5C30 26.78 23.28 33.5 15 33.5L12.53 33.5C5.61 33.5 0 39.11 0 46.03L0 58.55" fill="none" stroke="#0D9488" stroke-width="2" stroke-linecap="round"/>
+        <path d="M0 67.55L5.77 57.55L-5.77 57.55Z" fill="#0D9488"/>
+      </g>
+      <g transform="translate(-50, 38.53)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(170, 493.5)">
+      <g>
+        <path d="M0 0L0 16.75C0 26 7.5 33.5 16.75 33.5L192.47 33.5C199.39 33.5 205 39.11 205 46.03L205 58.55" fill="none" stroke="#0D9488" stroke-width="2" stroke-linecap="round"/>
+        <path d="M205 67.55L210.77 57.55L199.23 57.55Z" fill="#0D9488"/>
+      </g>
+      <g transform="translate(52.5, 21.5)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(304.5, 447)">
+      <g>
+        <path d="M0 0L281.5 0C294.75 0 305.5 10.75 305.5 24L305.5 105.05" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round"/>
+        <path d="M305.5 114.05L311.27 104.05L299.73 104.05Z" fill="#2563EB"/>
+      </g>
+      <g transform="translate(102.75, -12)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+  </g>
+  <g transform="translate(2620, 1300)">
+    <rect width="880" height="1020" rx="20" ry="20" fill="#F8FAFC"/>
+    <path d="M20 0L860 0A20 20 0 0 1 880 20L880 1000A20 20 0 0 1 860 1020L20 1020A20 20 0 0 1 0 1000L0 20A20 20 0 0 1 20 0Z" fill="none" stroke="#6366F1" stroke-width="4" clip-path="url(#clip62)"/>
+    <g transform="translate(28, 24)">
+      <text font-family="Inter" font-size="20" font-weight="700" fill="#0F172A" xml:space="preserve"><tspan x="0" y="19.28">14. Wire Protocol Evolution &amp; Hot-Path Framing</tspan></text>
+    </g>
+    <g transform="translate(28, 54)">
+      <text font-family="Inter" font-size="13" fill="#475569" xml:space="preserve"><tspan x="0" y="12.73">Retaining Postcard simplicity while eliminating BodyChunk overhead and enabling rolling upgrades</tspan></text>
+    </g>
+    <g transform="translate(28, 92)">
+      <text font-family="Inter" font-size="14" fill="#334155" xml:space="preserve"><tspan x="0" y="13.59">Current (v1): FrameCodec (4B len) + postcard Envelope { version, kind, payload } wraps both Control </tspan><tspan x="0" y="30.59">RPC and every BodyChunk.</tspan><tspan x="0" y="47.59">Proposed (v2):</tspan><tspan x="0" y="64.59">1. Control RPC: Keep Envelope + add capabilities: u64 bitmask &amp; ProtoErrorPayload { code, message, </tspan><tspan x="0" y="81.59">retryable }.</tspan><tspan x="0" y="98.59">2. Data Hot Path: Send ONE Envelope header + traceparent, then switch to raw zero-copy byte relay </tspan><tspan x="0" y="115.59">(no per-BodyChunk Envelope).</tspan><tspan x="0" y="132.59">3. Datagrams &amp; L3: Keep [session_id: u64 BE][payload] outside Envelope (sid=0 -&gt; L3 IP/ICMP, sid&gt;0 </tspan><tspan x="0" y="149.59">-&gt; UDP).</tspan></text>
+    </g>
+    <g transform="translate(28, 300)">
+      <rect width="816" height="136" rx="2" ry="2" fill="#FFFFFF"/>
+      <path d="M2 0L814 0A2 2 0 0 1 816 2L816 134A2 2 0 0 1 814 136L2 136A2 2 0 0 1 0 134L0 2A2 2 0 0 1 2 0Z" fill="none" stroke="#CBD5E1" stroke-width="2" clip-path="url(#clip63)"/>
+      <g transform="translate(24, 48)">
+        <path d="M0 6C0 2.69 2.69 0 6 0L210 0C213.31 0 216 2.69 216 6L216 58C216 61.31 213.31 64 210 64L6 64C2.69 64 0 61.31 0 58Z" fill="#FFFFFF" stroke="#757575" stroke-width="4"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="19.4" y="17.82">RegisterConnection + </tspan><tspan x="57.82" y="41.82">capabilities</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(300, 48)">
+        <path d="M0 6C0 2.69 2.69 0 6 0L210 0C213.31 0 216 2.69 216 6L216 58C216 61.31 213.31 64 210 64L6 64C2.69 64 0 61.31 0 58Z" fill="#FFFFFF" stroke="#757575" stroke-width="4"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="25.43" y="17.82">RegisterResponse + </tspan><tspan x="40.24" y="41.82">negotiated caps</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(576, 48)">
+        <path d="M0 6C0 2.69 2.69 0 6 0L210 0C213.31 0 216 2.69 216 6L216 58C216 61.31 213.31 64 210 64L6 64C2.69 64 0 61.31 0 58Z" fill="#FFFFFF" stroke="#757575" stroke-width="4"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="43.35" y="17.82">UpdateConfig / </tspan><tspan x="17.83" y="41.82">Heartbeat / ProtoError</tspan></text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(64, 476)">
+      <rect width="744" height="136" rx="2" ry="2" fill="#FFFFFF"/>
+      <path d="M2 0L742 0A2 2 0 0 1 744 2L744 134A2 2 0 0 1 742 136L2 136A2 2 0 0 1 0 134L0 2A2 2 0 0 1 2 0Z" fill="none" stroke="#F59E0B" stroke-width="2" clip-path="url(#clip64)"/>
+      <g transform="translate(24, 48)">
+        <path d="M0 6C0 2.69 2.69 0 6 0L210 0C213.31 0 216 2.69 216 6L216 58C216 61.31 213.31 64 210 64L6 64C2.69 64 0 61.31 0 58Z" fill="#FFFFFF" stroke="#757575" stroke-width="4"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="65.84" y="17.82">Envelope </tspan><tspan x="33.79" y="41.82">HttpRequestHead</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(300, 52)">
+        <path d="M0 6C0 2.69 2.69 0 6 0L198 0C201.31 0 204 2.69 204 6L204 50C204 53.31 201.31 56 198 56L6 56C2.69 56 0 53.31 0 50Z" fill="#FFFFFF" stroke="#757575" stroke-width="4"/>
+        <g transform="translate(8, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="0.05" y="17.82">Envelope BodyChunk x N</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(564, 52)">
+        <path d="M0 6C0 2.69 2.69 0 6 0L150 0C153.31 0 156 2.69 156 6L156 50C156 53.31 153.31 56 150 56L6 56C2.69 56 0 53.31 0 50Z" fill="#FFFFFF" stroke="#757575" stroke-width="4"/>
+        <g transform="translate(8, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="0.27" y="17.82">Envelope BodyEnd</tspan></text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(88, 652)">
+      <rect width="696" height="136" rx="2" ry="2" fill="#FFFFFF"/>
+      <path d="M2 0L694 0A2 2 0 0 1 696 2L696 134A2 2 0 0 1 694 136L2 136A2 2 0 0 1 0 134L0 2A2 2 0 0 1 2 0Z" fill="none" stroke="#10B981" stroke-width="2" clip-path="url(#clip65)"/>
+      <g transform="translate(24, 48)">
+        <path d="M0 6C0 2.69 2.69 0 6 0L210 0C213.31 0 216 2.69 216 6L216 58C216 61.31 213.31 64 210 64L6 64C2.69 64 0 61.31 0 58Z" fill="#FFFFFF" stroke="#757575" stroke-width="4"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="3.44" y="17.82">1-Shot Envelope Header + </tspan><tspan x="56.87" y="41.82">traceparent</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(300, 52)">
+        <path d="M0 6C0 2.69 2.69 0 6 0L90 0C93.31 0 96 2.69 96 6L96 50C96 53.31 93.31 56 90 56L6 56C2.69 56 0 53.31 0 50Z" fill="#FFFFFF" stroke="#757575" stroke-width="4"/>
+        <g transform="translate(8, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="25.59" y="17.82">Ack</tspan></text>
+        </g>
+      </g>
+      <g transform="translate(456, 48)">
+        <path d="M0 6C0 2.69 2.69 0 6 0L210 0C213.31 0 216 2.69 216 6L216 58C216 61.31 213.31 64 210 64L6 64C2.69 64 0 61.31 0 58Z" fill="#FFFFFF" stroke="#757575" stroke-width="4"/>
+        <g transform="translate(8, 8)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="22.82" y="17.82">Raw Zero-Copy Byte </tspan><tspan x="73.35" y="41.82">Stream</tspan></text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(314, 828)">
+      <rect width="244" height="128" rx="2" ry="2" fill="#FFFFFF"/>
+      <path d="M2 0L242 0A2 2 0 0 1 244 2L244 126A2 2 0 0 1 242 128L2 128A2 2 0 0 1 0 126L0 2A2 2 0 0 1 2 0Z" fill="none" stroke="#3B82F6" stroke-width="2" clip-path="url(#clip66)"/>
+      <g transform="translate(24, 48)">
+        <path d="M0 6C0 2.69 2.69 0 6 0L190 0C193.31 0 196 2.69 196 6L196 50C196 53.31 193.31 56 190 56L6 56C2.69 56 0 53.31 0 50Z" fill="#FFFFFF" stroke="#757575" stroke-width="4"/>
+        <g transform="translate(8, 16)">
+          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="0.04" y="17.82">8B session_id + payload</tspan></text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(276, 380)">
+      <g>
+        <path d="M0 0L28.66 0" fill="none" stroke="#757575" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M46.66 0L26.66 -11.55L26.66 11.55Z" fill="#757575"/>
+      </g>
+      <g transform="translate(-26.67, -12)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(552, 380)">
+      <g>
+        <path d="M0 0L28.66 0" fill="none" stroke="#757575" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M46.66 0L26.66 -11.55L26.66 11.55Z" fill="#757575"/>
+      </g>
+      <g transform="translate(-26.67, -12)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(312, 556)">
+      <g>
+        <path d="M0 0L28.66 0" fill="none" stroke="#757575" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M46.66 0L26.66 -11.55L26.66 11.55Z" fill="#757575"/>
+      </g>
+      <g transform="translate(-26.67, -12)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(576, 556)">
+      <g>
+        <path d="M0 0L28.66 0" fill="none" stroke="#757575" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M46.66 0L26.66 -11.55L26.66 11.55Z" fill="#757575"/>
+      </g>
+      <g transform="translate(-26.67, -12)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(336, 732)">
+      <g>
+        <path d="M0 0L28.66 0" fill="none" stroke="#757575" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M46.66 0L26.66 -11.55L26.66 11.55Z" fill="#757575"/>
+      </g>
+      <g transform="translate(-26.67, -12)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(492, 732)">
+      <g>
+        <path d="M0 0L28.66 0" fill="none" stroke="#757575" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M46.66 0L26.66 -11.55L26.66 11.55Z" fill="#757575"/>
+      </g>
+      <g transform="translate(-26.67, -12)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+  </g>
+</svg>
