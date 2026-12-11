@@ -195,6 +195,8 @@ impl OriginConnection {
                 compression_quality: 0,
                 num_previous_attempts: 0,
             },
+            capabilities: 0,
+            min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
         };
         let conn_uuid = reg.tunnel_id;
         let env = Envelope::new(
@@ -204,10 +206,26 @@ impl OriginConnection {
         write_frame(&mut send, &env).await?;
         // read response
         let resp_env = read_frame(&mut recv).await?;
+        if resp_env.kind == MessageKind::Error {
+            let msg = match tunneld_proto::decode::<tunneld_proto::ProtoErrorPayload>(&resp_env.payload) {
+                Ok(p) => p.message,
+                Err(_) => String::from_utf8_lossy(&resp_env.payload).into_owned(),
+            };
+            anyhow::bail!("edge registration failed: {}", msg);
+        }
         if resp_env.kind != MessageKind::RegisterConnectionResponse {
             anyhow::bail!("unexpected response kind");
         }
+        if resp_env.version < tunneld_proto::PROTOCOL_VERSION {
+            anyhow::bail!("edge protocol version below origin minimum");
+        }
         let resp: RegisterConnectionResponse = tunneld_proto::decode(&resp_env.payload)?;
+        if tunneld_proto::PROTOCOL_VERSION < resp.min_protocol_version {
+            anyhow::bail!("edge requires newer protocol than origin supports");
+        }
+        if tunneld_proto::validation::Validate::validate(&resp).is_err() {
+            anyhow::bail!("invalid registration response");
+        }
         // Honor the edge's remote-management intent from registration.
         if resp.remotely_managed {
             self.config.rcu(|cur| {

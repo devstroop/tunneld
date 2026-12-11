@@ -45,6 +45,8 @@ impl OriginAgent {
                 compression_quality: 0,
                 num_previous_attempts: 0,
             },
+            capabilities: 0,
+            min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
         };
         let (mut send, mut recv) = conn.open_bi().await?;
         let env = Envelope::new(
@@ -54,11 +56,29 @@ impl OriginAgent {
         write_frame(&mut send, &env).await?;
         // read and validate response
         let resp_env = read_frame(&mut recv).await?;
+        if resp_env.kind == MessageKind::Error {
+            let msg = match tunneld_proto::decode::<tunneld_proto::ProtoErrorPayload>(&resp_env.payload) {
+                Ok(p) => p.message,
+                Err(_) => String::from_utf8_lossy(&resp_env.payload).into_owned(),
+            };
+            return Err(anyhow::anyhow!("edge registration failed: {}", msg));
+        }
         if resp_env.kind != MessageKind::RegisterConnectionResponse {
             return Err(anyhow::anyhow!(
                 "unexpected registration response: {:?}",
                 resp_env.kind
             ));
+        }
+        if resp_env.version < tunneld_proto::PROTOCOL_VERSION {
+            return Err(anyhow::anyhow!("edge protocol version below origin minimum"));
+        }
+        let resp: tunneld_proto::RegisterConnectionResponse =
+            tunneld_proto::decode(&resp_env.payload)?;
+        if tunneld_proto::PROTOCOL_VERSION < resp.min_protocol_version {
+            return Err(anyhow::anyhow!("edge requires newer protocol than origin supports"));
+        }
+        if tunneld_proto::validation::Validate::validate(&resp).is_err() {
+            return Err(anyhow::anyhow!("invalid registration response"));
         }
         // keep control stream open by leaking? We close send? Keep in background task sleeping.
         tokio::spawn(async move {
