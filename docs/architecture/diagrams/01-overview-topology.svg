@@ -195,8 +195,8 @@
           <g transform="translate(310, 290)">
             <path d="M94.97 3.27C97.75 1.46 102.25 1.46 105.03 3.27L194.97 61.73C197.75 63.54 197.75 66.46 194.97 68.27L105.03 126.73C102.25 128.54 97.75 128.54 94.97 126.73L5.03 68.27C2.25 66.46 2.25 63.54 5.03 61.73Z" fill="#99F6E4"/>
             <path d="M94.97 3.27C97.75 1.46 102.25 1.46 105.03 3.27L194.97 61.73C197.75 63.54 197.75 66.46 194.97 68.27L105.03 126.73C102.25 128.54 97.75 128.54 94.97 126.73L5.03 68.27C2.25 66.46 2.25 63.54 5.03 61.73Z" fill="none" stroke="#0F766E" stroke-width="4" clip-path="url(#clip8)"/>
-            <g transform="translate(54, 36.5)">
-              <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="14.71" y="17.82">router.rs</tspan><tspan x="2.31" y="41.82">Healthy O</tspan></text>
+            <g transform="translate(44, 36.5)">
+              <text font-family="Inter" font-size="14" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="24" y="17.82">router.rs</tspan><tspan x="6" y="41.82">Healthy Origin</tspan></text>
             </g>
           </g>
           <g transform="translate(42, 480)">
@@ -248,8 +248,8 @@
           <g transform="translate(350, 290)">
             <path d="M90.05 3.39C92.78 1.52 97.22 1.52 99.95 3.39L185.05 61.61C187.78 63.48 187.78 66.52 185.05 68.39L99.95 126.61C97.22 128.48 92.78 128.48 90.05 126.61L4.95 68.39C2.22 66.52 2.22 63.48 4.95 61.61Z" fill="#D1FAE5"/>
             <path d="M90.05 3.39C92.78 1.52 97.22 1.52 99.95 3.39L185.05 61.61C187.78 63.48 187.78 66.52 185.05 68.39L99.95 126.61C97.22 128.48 92.78 128.48 90.05 126.61L4.95 68.39C2.22 66.52 2.22 63.48 4.95 61.61Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip16)"/>
-            <g transform="translate(51.5, 36.5)">
-              <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="0.78" y="17.82">IngressTa</tspan></text>
+            <g transform="translate(46, 48)">
+              <text font-family="Inter" font-size="14" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="6" y="17.82">IngressTable</tspan></text>
             </g>
           </g>
           <g transform="translate(335, 530)">

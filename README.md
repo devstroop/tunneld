@@ -1,43 +1,70 @@
 # tunneld
 
-A self-hosted Rust tunnel stack: QUIC (with TCP/TLS and HTTP/2 fallback)
-between an **origin** daemon, an **edge** server, and an access **client**.
+A self-hosted Rust reverse-tunnel, L4/L7 proxy, and L3 private networking stack: **QUIC** (with **HTTP/2**, **Yamux/TLS**, and **WebSocket** fallback racing) connecting private **origin** daemons (`tunneld-origin`), **edge** PoPs (`tunneld-edge`), and access **clients** (`tunneld-client`) without opening inbound firewall ports.
 
-Features:
-- HTTP/HTTPS proxy modes, SOCKS5, TCP proxy, bastion
-- UDP datagram forwarding and WebSocket access
-- ICMP/L3 routing with split tunneling and DNS proxy
-- Multi-HA origin connections and multi-PoP mesh
-- Ingress engine with weighted routing and health checks
-- Zero Trust access tokens and multi-tenant isolation
-- Management/observability endpoints, Prometheus metrics, tracing
-- Production TLS (SNI), Argon2id auth, fuzzing, CI/CD
+```mermaid
+flowchart LR
+  Eyeball["Public Eyeballs (HTTP/WS/TLS)"] --> Edge["tunneld-edge<br/>Router · Policy · Admin API"]
+  Client["tunneld-client<br/>TCP · SOCKS5 · Bastion · L3 TUN"] --> Edge
+  Edge <-->|"Outbound Tunnel<br/>QUIC · H2 · Yamux · WS"| FW["Firewall / NAT<br/>Inbound Ports: NONE"]
+  FW <--> Origin["tunneld-origin<br/>HA Supervisor · Ingress · Proxy"]
+  Origin --> Upstream["Private Services<br/>http:// · tcp:// · udp://"]
+```
 
-## Documentation
+> Full visual overview: [01-overview-topology.svg](docs/architecture/diagrams/01-overview-topology.svg) · Complete guide: [Architecture Book](docs/architecture.md)
 
-- [Architecture](docs/architecture.md)
+## Features
+
+- **Multi-Transport Fallback Racing**: QUIC (`quinn`), HTTP/2 (`h2`), Yamux over TLS-over-TCP, and WebSocket (`transport/racing.rs`)
+- **L4/L7 Proxy Modes**: HTTP/HTTPS edge termination, WebSocket, raw TCP, HTTP CONNECT, SOCKS5, Bastion, and UDP datagrams
+- **L7 Ingress & Middleware**: `ArcSwap<IngressTable>` with host/wildcard/path/method matching, weighted tiers, active health checks, rate limiting, header rewrites, CORS, and JWT checks
+- **L3 Private Routing & DNS**: Linux TUN / macOS `utun` (`sid=0`), `ClientIpAllocator`, longest-prefix IPv4/IPv6 CIDR routing, ICMP echo/TTL, split-DNS proxy, and Quick Tunnels (`--url`)
+- **Zero-Trust Security**: Post-quantum ML-KEM TLS (`TUNNELD_POST_QUANTUM`), rotatable mTLS, Argon2id auth, JWT policy engine (`policy.rs`), and multi-tenant isolation
+- **Resilience & Operations**: Dynamic HA `ConnTracker`, `CircuitBreaker`, `StreamLimiter` backpressure, Prometheus metrics, Admin Control API (`/admin/tunnels`, `/drain`, `/cordon`, `/audit`), and Kubernetes `Ingress` sync (`tunneld-k8s`)
+
+## Workspace Crates
+
+| Crate | Role |
+| :--- | :--- |
+| `tunneld-proto` | `FrameCodec`, `postcard` `Envelope`, `MessageKind`, datagram & IP/ICMP packet codecs |
+| `tunneld-core` | Transports (`quinn`, `h2`, `yamux`, `racing`), TLS/PQ, auth, JWT, audit log, mesh, L3/TUN, metrics |
+| `tunneld-edge` | Eyeball HTTP/WS listener, hostname `router`, TCP/SOCKS5/Bastion proxies, policy engine, Admin API, K8s sync |
+| `tunneld-origin` | `OriginSupervisor`, `OriginConnection`, `IngressTable` + L7 middleware, HTTP/TCP/UDP proxy, management API |
+| `tunneld-client` | Client CLI/library for TCP, WebSocket, and L3 TUN access |
+| `tunneld-k8s` | Standalone Kubernetes `Ingress` controller syncing routes to `tunneld-edge` |
+
+## Documentation & Architecture Book
+
+- [Architecture Index](docs/architecture.md)
+  - [01 — System Overview & Transports](docs/architecture/01-overview-and-transports.md)
+  - [02 — Control Plane, HA & Wire Protocol](docs/architecture/02-control-plane-and-ha.md)
+  - [03 — Data Plane, Routing & L7 Ingress](docs/architecture/03-data-plane-and-ingress.md)
+  - [04 — L3 Mesh, Split-DNS & Quick Tunnels](docs/architecture/04-l3-mesh-and-split-dns.md)
+  - [05 — Multi-PoP Mesh & Kubernetes](docs/architecture/05-multipop-and-k8s.md)
+  - [06 — Security, Resilience & Observability](docs/architecture/06-security-resilience-observability.md)
+  - [07 — Ecosystem Comparison (`tunneld` vs `cloudflared` vs `Pangolin`)](docs/architecture/07-ecosystem-comparison.md)
 - [Configuration reference](docs/configuration.md)
-- [Examples](examples/README.md)
 - [Kubernetes deployment](docs/kubernetes.md)
+- [Examples](examples/README.md)
 
-## Build
+## Build & Test
 
 ```sh
 cargo build --workspace
 cargo test --workspace
 ```
 
-## Run
+## Run (Dev Mode)
 
 ```sh
 # Edge
-tunneld-edge --listen 0.0.0.0:4433 --dev-mode
+cargo run --bin tunneld-edge -- --listen 0.0.0.0:4433 --dev-mode
 
 # Origin
-tunneld-origin --edge 127.0.0.1:4433 --dev-mode
+cargo run --bin tunneld-origin -- --edge 127.0.0.1:4433 --dev-mode
 
 # Client
-tunneld-client --edge 127.0.0.1:4433 --target 127.0.0.1:8080
+cargo run --bin tunneld-client -- --edge 127.0.0.1:4433 --target 127.0.0.1:8080
 ```
 
 ## Packaging

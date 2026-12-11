@@ -4,11 +4,15 @@
 
 ## 1. Edge Ingress Modes & Routing (`crates/edge`)
 
+`tunneld-edge` exposes **6** data-plane proxy/ingress modes:
+
 | Mode | Entrypoint | Routing / Selection |
 | :--- | :--- | :--- |
 | **HTTP / WebSocket** | `eyeball.rs` (`run_eyeball_listener`) | `router::resolve_transport_for_host` (strips `:port`, exact case-insensitive → single-label `*.domain` wildcard) |
-| **Raw TCP / Bastion** | `tcp_edge.rs` (`spawn_edge`) | `TcpOpen` over tunnel transport |
-| **HTTP CONNECT / SOCKS5** | `tcp_edge.rs` (`handle_http_proxy`, `handle_socks_proxy`) | `TcpOpen` to requested `host:port` |
+| **Raw TCP** | `tcp_edge.rs` (`spawn_edge`) | `TcpOpen` over tunnel transport |
+| **Bastion** | `tcp_edge.rs` (`spawn_edge`) | `TcpOpen` for SSH/RDP/DB bastion sessions |
+| **HTTP CONNECT** | `tcp_edge.rs` (`handle_http_proxy`) | `TcpOpen` to requested `host:port` |
+| **SOCKS5** | `tcp_edge.rs` (`handle_socks_proxy`) | `TcpOpen` to requested `host:port` |
 | **UDP Datagrams** | `lib.rs` (`RegisterDatagramSession`) | `[session_id: u64 BE][payload]` (`MAX_DATAGRAM = 1200`) |
 
 ## 2. L7 Ingress Rule & Middleware Pipeline (`crates/origin/src/{ingress,proxy}.rs`)
