@@ -383,6 +383,7 @@ struct OriginCleanupGuard {
     state: Arc<EdgeState>,
     tunnel_id: [u8; 16],
     transport: Arc<dyn tunneld_core::TunnelTransport + Send + Sync>,
+    conn_stable_id: usize,
 }
 
 impl Drop for OriginCleanupGuard {
@@ -407,6 +408,13 @@ impl Drop for OriginCleanupGuard {
         self.state.connections.remove_if(&self.tunnel_id, |_, v| {
             std::sync::Arc::ptr_eq(v, &self.transport)
         });
+        // `conns` is keyed by tunnel id and holds a single active
+        // quinn::Connection per tunnel; remove by stable id so a stale entry
+        // from a replaced connection is not dropped.
+        self.state
+            .conns
+            .remove_if(&self.tunnel_id, |_, c| c.stable_id() == self.conn_stable_id);
+        self.state.registry.remove(self.tunnel_id);
     }
 }
 
@@ -502,11 +510,23 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
     // Register the connection in the transport map first, then record tenant
     // ownership atomically (re-checking the cap) so concurrent registrations
     // cannot exceed the configured limit.
+    // Unified origin connection registry (ActiveConn).
+    let active = ActiveConn::new_with_tenant(reg.tunnel_id, reg.conn_index, tenant.clone())
+        .with_connection(conn.clone());
+    state.registry.register(active);
     state.connections.insert(reg.tunnel_id, transport.clone());
+    state.conns.insert(reg.tunnel_id, conn.clone());
     if !state.register_connection_tenant(reg.tunnel_id, tenant.clone()) {
+        // Tenant registration was rejected, so the tenant maps were never
+        // updated; only roll back the connection/transport/registry entries
+        // inserted above.
+        state.registry.remove(reg.tunnel_id);
         state
             .connections
             .remove_if(&reg.tunnel_id, |_, v| std::sync::Arc::ptr_eq(v, &transport));
+        state
+            .conns
+            .remove_if(&reg.tunnel_id, |_, c| c.stable_id() == conn.stable_id());
         tracing::warn!(tenant = %tenant, "origin registration rejected: tenant connection limit");
         // Close the registration stream so the origin does not hang.
         drop(framed);
@@ -518,6 +538,7 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
         state: state.clone(),
         tunnel_id: reg.tunnel_id,
         transport: transport.clone(),
+        conn_stable_id: conn.stable_id(),
     };
 
     let resp = RegisterConnectionResponse {

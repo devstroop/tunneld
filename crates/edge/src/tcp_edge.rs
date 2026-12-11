@@ -1,6 +1,5 @@
 //! TCP/WebSocket edge helpers (spawn_edge) preserving the v1 API.
 
-use dashmap::DashMap;
 use quinn::crypto::rustls::QuicServerConfig;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -14,284 +13,7 @@ use tunneld_proto::{
     TcpAck, TcpOpen,
 };
 
-#[derive(Clone)]
-pub struct EdgeState {
-    pub conns: Arc<DashMap<[u8; 16], quinn::Connection>>,
-    pub tcp_target: Option<(String, u16)>,
-    pub expected_account_tag: Option<String>,
-    pub expected_tunnel_secret: Option<Vec<u8>>,
-    /// Whether the edge is cordoned (reject new work).
-    pub cordoned: Arc<std::sync::atomic::AtomicBool>,
-    /// Tunnel ids currently draining.
-    pub draining_tunnels: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
-    // Multi-tenant additions
-    pub connection_tenants: Arc<DashMap<[u8; 16], String>>,
-    pub tenant_connections: Arc<DashMap<String, Vec<[u8; 16]>>>,
-    pub max_connections_per_tenant: Option<usize>,
-    pub default_tenant_max_connections: Option<usize>,
-    pub tenant_connection_limits: Arc<DashMap<String, usize>>,
-    /// Concurrent stream/request limiter for backpressure.
-    pub stream_limiter: Arc<tunneld_core::backpressure::StreamLimiter>,
-}
-
-static TCP_TENANT_REGISTRATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-impl EdgeState {
-    pub fn new() -> Self {
-        Self {
-            conns: Arc::new(DashMap::new()),
-            tcp_target: None,
-            expected_account_tag: None,
-            expected_tunnel_secret: None,
-            cordoned: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            draining_tunnels: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
-            connection_tenants: Arc::new(DashMap::new()),
-            tenant_connections: Arc::new(DashMap::new()),
-            max_connections_per_tenant: None,
-            default_tenant_max_connections: None,
-            tenant_connection_limits: Arc::new(DashMap::new()),
-            stream_limiter: Arc::new(tunneld_core::backpressure::StreamLimiter::new(4096)),
-        }
-    }
-
-    pub fn from_config(config: &tunneld_core::config::EdgeConfig) -> Self {
-        let mut state = Self::new();
-        state.max_connections_per_tenant = config.max_connections_per_tenant;
-        state.default_tenant_max_connections =
-            config.default_tenant_max_connections.or_else(|| {
-                config
-                    .default_tenant_quota
-                    .as_ref()
-                    .and_then(|q| q.max_connections)
-            });
-        if let Some(limits) = &config.tenant_limits {
-            for (tenant, limit) in limits {
-                state
-                    .tenant_connection_limits
-                    .insert(tenant.clone(), *limit);
-            }
-        }
-        if let Some(quotas) = &config.tenant_quotas {
-            for (tenant, quota) in quotas {
-                if let Some(limit) = quota.max_connections {
-                    state.tenant_connection_limits.insert(tenant.clone(), limit);
-                }
-            }
-        }
-        if let Some(tenants) = &config.tenants {
-            for tenant in tenants {
-                if tenant.tenant_id.is_empty() {
-                    continue;
-                }
-                let limit = tenant
-                    .max_connections
-                    .or_else(|| tenant.quota.as_ref().and_then(|q| q.max_connections))
-                    .or_else(|| tenant.quotas.as_ref().and_then(|q| q.max_connections));
-                if let Some(limit) = limit {
-                    state
-                        .tenant_connection_limits
-                        .insert(tenant.tenant_id.clone(), limit);
-                }
-            }
-        }
-        let stream_limit = config.stream_limit();
-        state.stream_limiter =
-            Arc::new(tunneld_core::backpressure::StreamLimiter::new(stream_limit));
-        state
-    }
-
-    pub fn new_with_config(config: &tunneld_core::config::EdgeConfig) -> Self {
-        Self::from_config(config)
-    }
-    pub fn with_config(config: &tunneld_core::config::EdgeConfig) -> Self {
-        Self::from_config(config)
-    }
-    pub fn from_edge_config(config: &tunneld_core::config::EdgeConfig) -> Self {
-        Self::from_config(config)
-    }
-    pub fn from_core_config(config: &tunneld_core::config::EdgeConfig) -> Self {
-        Self::from_config(config)
-    }
-    pub fn load_config(config: &tunneld_core::config::EdgeConfig) -> Self {
-        Self::from_config(config)
-    }
-    pub fn load(config: &tunneld_core::config::EdgeConfig) -> Self {
-        Self::from_config(config)
-    }
-
-    // --- tenant helpers (parity with registry::EdgeState) ---
-
-    pub fn register_connection_tenant(
-        &self,
-        tunnel_id: [u8; 16],
-        tenant: impl Into<String>,
-    ) -> bool {
-        let tenant = tenant.into();
-        let _guard = TCP_TENANT_REGISTRATION_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if let Some(existing) = self.connection_tenants.get(&tunnel_id) {
-            let existing = existing.clone();
-            if existing == tenant {
-                let mut present = false;
-                if let Some(v) = self.tenant_connections.get(&tenant) {
-                    present = v.contains(&tunnel_id);
-                }
-                if !present {
-                    if !self.can_register_connection(&tenant) {
-                        return false;
-                    }
-                    let mut entry = self.tenant_connections.entry(tenant.clone()).or_default();
-                    if !entry.contains(&tunnel_id) {
-                        entry.push(tunnel_id);
-                    }
-                }
-                return true;
-            }
-            if !self.can_register_connection(&tenant) {
-                return false;
-            }
-            if let Some(mut v) = self.tenant_connections.get_mut(&existing) {
-                v.retain(|x| *x != tunnel_id);
-            }
-            self.connection_tenants.insert(tunnel_id, tenant.clone());
-            let mut entry = self.tenant_connections.entry(tenant.clone()).or_default();
-            if !entry.contains(&tunnel_id) {
-                entry.push(tunnel_id);
-            }
-            return true;
-        }
-        if !self.can_register_connection(&tenant) {
-            return false;
-        }
-        self.connection_tenants.insert(tunnel_id, tenant.clone());
-        self.tenant_connections
-            .entry(tenant.clone())
-            .or_default()
-            .push(tunnel_id);
-        true
-    }
-
-    pub fn try_register_connection_tenant(
-        &self,
-        tunnel_id: [u8; 16],
-        tenant: impl Into<String>,
-    ) -> bool {
-        self.register_connection_tenant(tunnel_id, tenant)
-    }
-
-    pub fn unregister_connection_tenant(&self, tunnel_id: [u8; 16]) {
-        if let Some((_, tenant)) = self.connection_tenants.remove(&tunnel_id) {
-            if let Some(mut v) = self.tenant_connections.get_mut(&tenant) {
-                v.retain(|x| *x != tunnel_id);
-            }
-        }
-    }
-
-    pub fn tenant_for_connection(&self, tunnel_id: [u8; 16]) -> Option<String> {
-        self.connection_tenants.get(&tunnel_id).map(|v| v.clone())
-    }
-
-    pub fn connections_for_tenant(&self, tenant: &str) -> Vec<[u8; 16]> {
-        self.tenant_connections
-            .get(tenant)
-            .map(|v| v.clone())
-            .unwrap_or_default()
-    }
-
-    pub fn connection_count_for_tenant(&self, tenant: &str) -> usize {
-        if let Some(v) = self.tenant_connections.get(tenant) {
-            return v.len();
-        }
-        self.connection_tenants
-            .iter()
-            .filter(|e| e.value() == tenant)
-            .count()
-    }
-
-    pub fn tenant_connection_limit(&self, tenant: &str) -> Option<usize> {
-        self.tenant_connection_limits
-            .get(tenant)
-            .map(|v| *v)
-            .or(self.max_connections_per_tenant)
-            .or(self.default_tenant_max_connections)
-    }
-
-    pub fn can_register_connection(&self, tenant: &str) -> bool {
-        match self.tenant_connection_limit(tenant) {
-            Some(limit) => self.connection_count_for_tenant(tenant) < limit,
-            None => true,
-        }
-    }
-
-    pub fn is_cordoned(&self) -> bool {
-        self.cordoned.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    pub fn set_cordoned(&self, cordoned: bool) -> bool {
-        self.cordoned
-            .swap(cordoned, std::sync::atomic::Ordering::SeqCst)
-    }
-
-    pub fn drain_tunnel(&self, tunnel_id: impl AsRef<str>) -> bool {
-        let tid = tunnel_id.as_ref();
-        let bytes = match crate::registry::TunnelKey::from(tid).to_bytes() {
-            Some(b) => b,
-            None => return false,
-        };
-        if !self.conns.contains_key(&bytes) {
-            return false;
-        }
-        let key = crate::registry::TunnelKey::from(tid)
-            .to_hex()
-            .to_ascii_lowercase();
-        let mut g = self
-            .draining_tunnels
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        g.insert(key);
-        true
-    }
-
-    pub fn is_tunnel_draining(&self, tunnel_id: impl AsRef<str>) -> bool {
-        let key = crate::registry::TunnelKey::from(tunnel_id.as_ref())
-            .to_hex()
-            .to_ascii_lowercase();
-        let g = self
-            .draining_tunnels
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        g.contains(&key)
-    }
-
-    pub fn draining_tunnels(&self) -> Vec<String> {
-        let g = self
-            .draining_tunnels
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let mut out: Vec<String> = g.iter().cloned().collect();
-        out.sort();
-        out
-    }
-}
-
-impl Default for EdgeState {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl From<&tunneld_core::config::EdgeConfig> for EdgeState {
-    fn from(config: &tunneld_core::config::EdgeConfig) -> Self {
-        Self::from_config(config)
-    }
-}
-
-impl From<tunneld_core::config::EdgeConfig> for EdgeState {
-    fn from(config: tunneld_core::config::EdgeConfig) -> Self {
-        Self::from_config(&config)
-    }
-}
+pub type EdgeState = crate::registry::EdgeState;
 
 pub struct EdgeHandle {
     pub origin_addr: SocketAddr,
@@ -501,7 +223,31 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<EdgeState>) -> a
                         break;
                     }
                 }
+                let transport = crate::registry::transport_from_conn(conn.clone());
                 state.conns.insert(reg.tunnel_id, conn.clone());
+                // Unified origin connection registry (ActiveConn).
+                state.registry.register(
+                    crate::registry::ActiveConn::new_with_tenant(
+                        reg.tunnel_id,
+                        reg.conn_index,
+                        reg.auth.account_tag.clone(),
+                    )
+                    .with_connection(conn.clone()),
+                );
+                // Share the unified transport map so eyeball/router see this origin.
+                state.connections.insert(reg.tunnel_id, transport.clone());
+                if !state.register_connection_tenant(reg.tunnel_id, reg.auth.account_tag.clone()) {
+                    state.registry.remove(reg.tunnel_id);
+                    state
+                        .connections
+                        .remove_if(&reg.tunnel_id, |_, t| std::sync::Arc::ptr_eq(t, &transport));
+                    let sid = conn.stable_id();
+                    state
+                        .conns
+                        .remove_if(&reg.tunnel_id, |_, c| c.stable_id() == sid);
+                    tracing::warn!(tenant = %reg.auth.account_tag, "origin registration rejected: tenant connection limit");
+                    return Ok(());
+                }
                 let tunnel_id = reg.tunnel_id;
                 let sid = conn.stable_id();
                 use tunneld_proto::RegisterConnectionResponse;
@@ -524,6 +270,11 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<EdgeState>) -> a
                 state
                     .conns
                     .remove_if(&tunnel_id, |_, c| c.stable_id() == sid);
+                state
+                    .connections
+                    .remove_if(&tunnel_id, |_, t| std::sync::Arc::ptr_eq(t, &transport));
+                state.registry.remove(tunnel_id);
+                state.unregister_connection_tenant(tunnel_id);
                 return Ok(());
             }
             Err(_) => break,

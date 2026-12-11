@@ -666,6 +666,9 @@ pub type TenantHostMap = Arc<DashMap<String, [u8; 16]>>;
 #[derive(Clone)]
 pub struct EdgeState {
     pub connections: Arc<DashMap<[u8; 16], Arc<dyn TunnelTransport + Send + Sync>>>,
+    /// QUIC origin connections (tcp/socks/bastion/http-v1 proxy path) sharing
+    /// the same tunnel ids as `connections`.
+    pub conns: Arc<DashMap<[u8; 16], quinn::Connection>>,
     pub hostname_to_tunnel: Arc<DashMap<String, [u8; 16]>>,
     /// Tenant (account) that owns each connection.
     pub connection_tenants: Arc<DashMap<[u8; 16], String>>,
@@ -692,6 +695,10 @@ pub struct EdgeState {
     pub audit_log: Arc<crate::admin::AuditLog>,
     /// Concurrent stream/request limiter for eyeball backpressure.
     pub stream_limiter: Arc<tunneld_core::backpressure::StreamLimiter>,
+    // TCP/SOCKS/Bastion (tcp_edge) specific.
+    pub tcp_target: Option<(String, u16)>,
+    pub expected_account_tag: Option<String>,
+    pub expected_tunnel_secret: Option<Vec<u8>>,
     /// Whether the edge is cordoned (reject new work).
     pub cordoned: Arc<AtomicBool>,
     /// Tunnel ids currently draining.
@@ -722,6 +729,7 @@ impl EdgeState {
         let draining_tunnels: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
         let connections: Arc<DashMap<[u8; 16], Arc<dyn TunnelTransport + Send + Sync>>> =
             Arc::new(DashMap::new());
+        let conns: Arc<DashMap<[u8; 16], quinn::Connection>> = Arc::new(DashMap::new());
         // Prefer the canonical constructor, then share the cordon/draining Arcs
         // so admin mutations propagate to the unified registry view.
         let mut shared_edge_registry = EdgeRegistry::new();
@@ -738,11 +746,13 @@ impl EdgeState {
             draining_tunnels: draining_tunnels.clone(),
             cordoned: cordoned.clone(),
             edge_connections: Some(connections.clone()),
+            edge_conns: Some(conns.clone()),
             edge_registry: Some(shared_edge_registry.clone()),
             local_configurations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         };
         Self {
             connections,
+            conns,
             hostname_to_tunnel: Arc::new(DashMap::new()),
             connection_tenants: Arc::new(DashMap::new()),
             tenant_connections: Arc::new(DashMap::new()),
@@ -757,6 +767,9 @@ impl EdgeState {
             jwt_policy: Arc::new(std::sync::Mutex::new(None)),
             audit_log: Arc::new(crate::admin::AuditLog::default()),
             stream_limiter: Arc::new(tunneld_core::backpressure::StreamLimiter::new(4096)),
+            tcp_target: None,
+            expected_account_tag: None,
+            expected_tunnel_secret: None,
             cordoned,
             draining_tunnels,
             registry: shared_edge_registry.clone(),
@@ -1114,6 +1127,7 @@ impl EdgeState {
         // id bytes, so byte equality (equivalent to canonical hex equality) is
         // the correct comparison.
         let exists = self.connections.contains_key(&bytes)
+            || self.conns.contains_key(&bytes)
             || self
                 .registry
                 .connections
