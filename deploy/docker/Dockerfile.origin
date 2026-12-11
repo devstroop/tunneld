@@ -1,0 +1,15 @@
+# syntax=docker/dockerfile:1
+FROM rust:slim AS builder
+WORKDIR /src
+COPY . .
+RUN cargo build --release -p tunneld-origin
+
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --home /var/lib/tunneld --create-home --shell /usr/sbin/nologin tunneld
+COPY --from=builder /src/target/release/tunneld-origin /usr/local/bin/tunneld-origin
+USER tunneld
+ENTRYPOINT ["/usr/local/bin/tunneld-origin"]
+CMD ["--edge", "edge:4433", "--dev-mode"]

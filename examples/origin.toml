@@ -1,0 +1,8 @@
+# Minimal origin configuration
+edge_url = "127.0.0.1:4433"
+account_tag = "dev"
+tunnel_secret = "secret"
+ha_connections = 1
+# local_target = "127.0.0.1:8080"
+# route = "example"
+dev_mode = true

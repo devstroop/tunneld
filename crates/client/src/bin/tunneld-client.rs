@@ -1,19 +1,16 @@
 use clap::Parser;
-use tracing_subscriber::EnvFilter;
-
-#[derive(Parser, Debug)]
-#[command(name = "tunneld-client", version)]
-struct Args {
-    #[arg(short, long, default_value = "config.toml")]
-    config: String,
-}
+use tunneld_client::Args;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().with_env_filter(EnvFilter::from_default_env()).init();
     let args = Args::parse();
-    tracing::info!(config = %args.config, "tunneld-client starting");
-    // TODO: implement
-    tokio::signal::ctrl_c().await?;
-    Ok(())
+    let json_logs = args.log_json
+        || args.log_format.eq_ignore_ascii_case("json")
+        || tunneld_core::tracing_init::json_from_env();
+    let sample_rate = args
+        .log_sample_rate
+        .or_else(tunneld_core::tracing_init::sample_rate_from_env);
+    tunneld_core::tracing_init::init_with_options(json_logs, sample_rate, None);
+    tunneld_core::tls::install_crypto();
+    tunneld_client::run_with_args(args).await
 }

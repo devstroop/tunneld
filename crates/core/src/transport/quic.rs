@@ -58,19 +58,36 @@ pub struct QuinnTransport {
 
 #[async_trait]
 impl TunnelTransport for QuinnTransport {
-    async fn open_bi(&self) -> Result<(Box<dyn AsyncReadWrite + Send + Unpin>, ()), TransportError> {
-        let (send, recv) = self.conn.open_bi().await.map_err(|e| TransportError::Other(e.to_string()))?;
+    async fn open_bi(
+        &self,
+    ) -> Result<(Box<dyn AsyncReadWrite + Send + Unpin>, ()), TransportError> {
+        let (send, recv) = self
+            .conn
+            .open_bi()
+            .await
+            .map_err(|e| TransportError::Other(e.to_string()))?;
         Ok((Box::new(QuinnBiStream { send, recv }), ()))
     }
-    async fn accept_bi(&self) -> Result<(Box<dyn AsyncReadWrite + Send + Unpin>, ()), TransportError> {
-        let (send, recv) = self.conn.accept_bi().await.map_err(|e| TransportError::Other(e.to_string()))?;
+    async fn accept_bi(
+        &self,
+    ) -> Result<(Box<dyn AsyncReadWrite + Send + Unpin>, ()), TransportError> {
+        let (send, recv) = self
+            .conn
+            .accept_bi()
+            .await
+            .map_err(|e| TransportError::Other(e.to_string()))?;
         Ok((Box::new(QuinnBiStream { send, recv }), ()))
     }
     async fn send_datagram(&self, data: Bytes) -> Result<(), TransportError> {
-        self.conn.send_datagram(data).map_err(|e| TransportError::Other(e.to_string()))
+        self.conn
+            .send_datagram(data)
+            .map_err(|e| TransportError::Other(e.to_string()))
     }
     async fn recv_datagram(&self) -> Result<Bytes, TransportError> {
-        self.conn.read_datagram().await.map_err(|e| TransportError::Other(e.to_string()))
+        self.conn
+            .read_datagram()
+            .await
+            .map_err(|e| TransportError::Other(e.to_string()))
     }
     async fn close(&self, reason: &str) {
         self.conn.close(0u32.into(), reason.as_bytes());

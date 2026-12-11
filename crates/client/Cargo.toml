@@ -17,4 +17,12 @@ clap.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 anyhow.workspace = true
+thiserror.workspace = true
+rustls.workspace = true
+futures-util = "0.3"
+bytes.workspace = true
+tokio-tungstenite = "0.24"
 quinn.workspace = true
+
+[lints]
+workspace = true

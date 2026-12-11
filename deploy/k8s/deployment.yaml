@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tunneld-edge
+  namespace: tunneld
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tunneld-edge
+  template:
+    metadata:
+      labels:
+        app: tunneld-edge
+    spec:
+      serviceAccountName: tunneld-k8s-controller
+      containers:
+        - name: edge
+          image: tunneld-edge:latest
+          args:
+            - "--listen"
+            - "0.0.0.0:4433"
+            - "--config"
+            - "/etc/tunneld/edge.toml"
+          env:
+            - name: TUNNELD_TUNNEL_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: tunneld-secrets
+                  key: tunnel-secret
+          ports:
+            - containerPort: 4433
+              protocol: TCP
+            - containerPort: 4433
+              protocol: UDP
+          volumeMounts:
+            - name: config
+              mountPath: /etc/tunneld
+        - name: k8s-controller
+          image: tunneld-k8s:latest
+          args:
+            - "--poll-seconds"
+            - "30"
+      volumes:
+        - name: config
+          configMap:
+            name: tunneld-edge-config

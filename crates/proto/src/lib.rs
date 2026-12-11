@@ -3,6 +3,7 @@
 //! All messages are serialized with `postcard` and framed with a
 //! length-delimited codec (see [`framing`]).
 
+pub mod error;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -23,8 +24,11 @@ pub enum MessageKind {
     SendLocalConfiguration = 5,
     RegisterDatagramSession = 6,
     UnregisterDatagramSession = 7,
+    RegisterDatagramSessionResponse = 10,
+    UnregisterDatagramSessionResponse = 11,
     Heartbeat = 8,
     HeartbeatAck = 9,
+    UpdateConfigurationResponse = 12,
     // Data plane
     HttpRequestHead = 20,
     HttpResponseHead = 21,
@@ -35,6 +39,10 @@ pub enum MessageKind {
     ClientOpen = 40,
     ClientOpenAck = 41,
     Error = 99,
+    // L3 / ICMP (v2)
+    L3Packet = 50,
+    L3Register = 51,
+    L3RegisterAck = 52,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,6 +116,18 @@ pub struct UnregisterDatagramSession {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegisterDatagramSessionResponse {
+    pub ok: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnregisterDatagramSessionResponse {
+    pub ok: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HttpRequestHead {
     pub method: String,
     pub uri: String,
@@ -175,6 +195,36 @@ pub struct SendLocalConfiguration {
     pub routes: Vec<u8>,
 }
 
+// L3 / ICMP v2 wire helpers
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct L3Register {
+    pub client_ip: Vec<u8>,
+    pub prefix_len: u8,
+    pub mtu: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct L3RegisterAck {
+    pub ok: bool,
+    pub assigned_ip: Vec<u8>,
+    pub gateway_ip: Vec<u8>,
+    pub prefix_len: u8,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct L3Packet {
+    pub bytes: Vec<u8>,
+}
+
+pub mod packet;
+pub use packet::*;
+pub mod validation;
+pub use validation::*;
+
+pub type Error = ProtoError;
+pub type ProtoResult<T> = Result<T, ProtoError>;
+
 #[derive(Debug, Error)]
 pub enum ProtoError {
     #[error("io error: {0}")]
@@ -187,6 +237,12 @@ pub enum ProtoError {
     UnknownKind(u16),
     #[error("serialization error: {0}")]
     Serde(String),
+    #[error("invalid hostname: {0}")]
+    InvalidHostname(String),
+    #[error("invalid path: {0}")]
+    InvalidPath(String),
+    #[error("invalid header: {0}")]
+    InvalidHeader(String),
 }
 
 pub fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, ProtoError> {
@@ -198,7 +254,7 @@ pub fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T, ProtoErro
 }
 
 pub mod framing {
-    use super::{MAX_FRAME_SIZE, ProtoError};
+    use super::{ProtoError, MAX_FRAME_SIZE};
     use bytes::{Buf, BufMut, BytesMut};
     use tokio_util::codec::{Decoder, Encoder};
 
@@ -252,10 +308,30 @@ pub mod framing {
     }
 }
 
+/// Encode a QUIC/WS datagram frame: [u64 session_id (8B BE)][payload].
+pub fn encode_datagram(session_id: u64, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(8 + payload.len());
+    out.extend_from_slice(&session_id.to_be_bytes());
+    out.extend_from_slice(payload);
+    out
+}
+
+/// Decode a datagram frame. Returns (session_id, payload).
+pub fn decode_datagram(data: &[u8]) -> Option<(u64, &[u8])> {
+    if data.len() < 8 {
+        return None;
+    }
+    let mut sid = [0u8; 8];
+    sid.copy_from_slice(&data[..8]);
+    Some((u64::from_be_bytes(sid), &data[8..]))
+}
+pub use error as errors;
+
 #[cfg(test)]
 mod tests {
-    use bytes::BytesMut;
     use super::*;
+    use bytes::{BufMut, BytesMut};
+    use tokio_util::codec::Decoder;
 
     #[test]
     fn roundtrip_envelope() {
@@ -274,5 +350,56 @@ mod tests {
         buf.put_u32((MAX_FRAME_SIZE + 1) as u32);
         let res = codec.decode(&mut buf);
         assert!(matches!(res, Err(ProtoError::FrameTooLarge(_, _))));
+    }
+}
+
+#[cfg(test)]
+mod protocol_wiring_tests {
+    use super::*;
+
+    #[test]
+    fn send_local_configuration_roundtrip() {
+        let msg = SendLocalConfiguration {
+            config_hash: 42,
+            routes: vec![1, 2, 3],
+        };
+        let bytes = encode(&msg).unwrap();
+        let dec: SendLocalConfiguration = decode(&bytes).unwrap();
+        assert_eq!(dec.config_hash, 42);
+        assert_eq!(dec.routes, vec![1, 2, 3]);
+        let env = Envelope::new(MessageKind::SendLocalConfiguration, bytes);
+        let env_bytes = encode(&env).unwrap();
+        let env_dec: Envelope = decode(&env_bytes).unwrap();
+        assert_eq!(env_dec.kind, MessageKind::SendLocalConfiguration);
+    }
+
+    #[test]
+    fn heartbeat_envelope_roundtrip() {
+        let env = Envelope::new(MessageKind::Heartbeat, vec![]);
+        let bytes = encode(&env).unwrap();
+        let dec: Envelope = decode(&bytes).unwrap();
+        assert_eq!(dec.kind, MessageKind::Heartbeat);
+        let ack = Envelope::new(MessageKind::HeartbeatAck, vec![]);
+        let ack_bytes = encode(&ack).unwrap();
+        let ack_dec: Envelope = decode(&ack_bytes).unwrap();
+        assert_eq!(ack_dec.kind, MessageKind::HeartbeatAck);
+    }
+
+    #[test]
+    fn datagram_session_roundtrip() {
+        let reg = RegisterDatagramSession {
+            session_id: 7,
+            dst_ip: vec![127, 0, 0, 1],
+            dst_port: 8080,
+            close_after_idle_ms: 1000,
+        };
+        let bytes = encode(&reg).unwrap();
+        let dec: RegisterDatagramSession = decode(&bytes).unwrap();
+        assert_eq!(dec.session_id, 7);
+        assert_eq!(dec.dst_port, 8080);
+        let env = Envelope::new(MessageKind::RegisterDatagramSession, bytes);
+        let env_bytes = encode(&env).unwrap();
+        let env_dec: Envelope = decode(&env_bytes).unwrap();
+        assert_eq!(env_dec.kind, MessageKind::RegisterDatagramSession);
     }
 }

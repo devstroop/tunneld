@@ -4,17 +4,18 @@ members = [
     "crates/proto",
     "crates/core",
     "crates/origin",
-    "crates/relay",
+    "crates/edge",
     "crates/client",
+    "crates/k8s",
 ]
-default-members = ["crates/origin", "crates/relay", "crates/client"]
+default-members = ["crates/origin", "crates/edge", "crates/client"]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.95"
 license = "Apache-2.0"
-authors = ["tunneld"]
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }
@@ -25,24 +26,30 @@ postcard = { version = "1", features = ["alloc"] }
 thiserror = "2"
 anyhow = "1"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 clap = { version = "4", features = ["derive"] }
 toml = "0.8"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "aws_lc_rs"] }
 rustls-pemfile = "2"
 rcgen = "0.13"
 quinn = { version = "0.11", default-features = false, features = ["rustls", "runtime-tokio"] }
 yamux = "0.13"
 hyper = { version = "1", features = ["full"] }
 hyper-util = { version = "0.1", features = ["full"] }
-h2 = "0.4"
 http = "1"
 http-body-util = "0.1"
-tower = "0.5"
 tokio-tungstenite = "0.24"
 dashmap = "6"
 arc-swap = "1"
 notify = "7"
-directories = "5"
 metrics = "0.24"
 metrics-exporter-prometheus = "0.16"
+jsonwebtoken = { version = "12", features = ["rust_crypto", "use_pem"] }
+
+[workspace.lints.clippy]
+while_let_loop = "allow"
+manual_unwrap_or_default = "allow"
+
+[workspace.lints.rust]
+unexpected_cfgs = "allow"
+deprecated = "allow"

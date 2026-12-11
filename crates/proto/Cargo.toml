@@ -14,3 +14,6 @@ tokio-util = { workspace = true, features = ["codec"] }
 
 [dev-dependencies]
 proptest = "1"
+
+[lints]
+workspace = true
