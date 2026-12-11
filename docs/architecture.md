@@ -1,86 +1,39 @@
-# tunneld architecture
+# tunneld System Architecture
 
-tunneld is a self-hosted Rust workspace that provides a QUIC (and TCP/TLS
-fallback) tunnel between an **origin** daemon, an **edge** server, and an access
-**client**. It also exposes HTTP/SOCKS5 proxy modes, UDP datagram forwarding,
-WebSocket access, ICMP/L3 routing, management/observability endpoints, and
-multi-HA origin connections.
+`tunneld` is an outbound-only, zero-trust reverse tunnel, L4/L7 proxy, and L3 private routing platform written in Rust. This directory mirrors the multi-page architecture design (`board.jam`) into **text-first Markdown + Mermaid diagrams + exported SVGs** so both human contributors and text-only developer agents can understand, navigate, and extend the codebase.
 
-## Workspace layout
+## Architecture Book (Pages 01–07)
 
-| Crate | Role |
-|---|---|
-| `proto` (`tunneld-proto`) | Wire envelope + framing (postcard, length-delimited), protocol messages, packet parsing, datagram helpers. |
-| `core` (`tunneld-core`) | TLS, `TunnelTransport` trait (QUIC + yamux/TCP + HTTP/2), shutdown, config/auth, metrics, routing/L3/TUN, DNS proxy. |
-| `origin` (`tunneld-origin`) | Connector daemon. Registers with the edge, serves control streams, UDP datagram sessions, optional L3/TUN forwarding, management HTTP/WS server, multi-HA supervisor, ingress engine. |
-| `edge` (`tunneld-edge`) | Edge server. QUIC + TCP/TLS listeners, origin registry, client open handling, TCP/HTTP/SOCKS5 proxy modes, UDP datagram relay, L3 forwarding, admin HTTP API, metrics, Zero Trust access, multi-tenant. |
-| `client` (`tunneld-client`) | Access client. QUIC or WebSocket to the edge, local UDP listener, optional L3/TUN forwarding. |
-| `k8s` (`tunneld-k8s`) | Kubernetes ingress controller that syncs Ingress hostnames to edge tunnel allowlists. |
+| Page | Document | SVG Diagram | Scope |
+| :--- | :--- | :--- | :--- |
+| **01** | [Overview & Transports](./architecture/01-overview-and-transports.md) | [01-overview-topology.svg](./architecture/diagrams/01-overview-topology.svg) | Outbound-only topology, `TunnelTransport` fallback ladder, `transport/racing.rs` |
+| **02** | [Control Plane & HA](./architecture/02-control-plane-and-ha.md) | [02-control-plane-ha.svg](./architecture/diagrams/02-control-plane-ha.svg) | `OriginSupervisor`, `ConnTracker`, `Envelope` RPC, Tokio task tree, Wire v2 proposal |
+| **03** | [Data Plane & L7 Ingress](./architecture/03-data-plane-and-ingress.md) | [03-data-plane-protocols.svg](./architecture/diagrams/03-data-plane-protocols.svg) | 6 traffic modes, `router.rs`, `IngressTable`, L7 middleware, upstream targets |
+| **04** | [L3 Mesh, Split-DNS & Quick Tunnels](./architecture/04-l3-mesh-and-split-dns.md) | [04-l3-private-routing.svg](./architecture/diagrams/04-l3-private-routing.svg) | TUN (`sid=0`), CIDR routing, ICMP, `dns.rs` split-DNS, `quick_tunnel.rs` |
+| **05** | [Multi-PoP Mesh & Kubernetes](./architecture/05-multipop-and-k8s.md) | [05-multipop-k8s.svg](./architecture/diagrams/05-multipop-k8s.svg) | `core/mesh.rs`, `edge/mesh.rs`, `tunneld-k8s`, deployment topologies |
+| **06** | [Security, Resilience & Observability](./architecture/06-security-resilience-observability.md) | [06-security-resilience-ops.svg](./architecture/diagrams/06-security-resilience-ops.svg) | ML-KEM PQ TLS, mTLS, Argon2id, JWT/policy, `StreamLimiter`, Admin API, `AuditLog` |
+| **07** | [Ecosystem Comparison](./architecture/07-ecosystem-comparison.md) | [07-ecosystem-comparison.svg](./architecture/diagrams/07-ecosystem-comparison.svg) | `tunneld` vs `cloudflared` vs `Pangolin (fosrl)` & adoption candidates |
 
-## Transport
+## Workspace Crate Map
 
-- Primary transport is QUIC (`quinn`) with TLS.
-- Fallback paths: TCP/TLS + yamux, and HTTP/2 (via `http2://`/`h2://`).
-- `TunnelTransport` abstracts bidirectional streams so the control plane can run
-  over either transport.
+```mermaid
+flowchart LR
+  proto["tunneld-proto<br/>Envelope, MessageKind, FrameCodec, IP/ICMP"]
+  core["tunneld-core<br/>Transport, TLS, Auth, JWT, Audit, Mesh, L3, Metrics"]
+  edge["tunneld-edge<br/>Eyeball, Router, TCP/SOCKS/Bastion, Policy, Admin API"]
+  origin["tunneld-origin<br/>OriginSupervisor, Connection, IngressTable, Proxy, Mgmt"]
+  client["tunneld-client<br/>TCP/WS/L3 TUN Client"]
+  k8s["tunneld-k8s<br/>K8s Ingress Sync Controller"]
 
-## Control plane
+  proto --> core
+  core --> edge
+  core --> origin
+  core --> client
+  edge --> k8s
+```
 
-- Origins dial the edge and send `RegisterConnection` (with `TunnelAuth`).
-- The edge stores origin connections keyed by account tag and tunnel id, with
-  hostname ownership and tenant scoping.
-- Clients (or eyeball proxies) trigger `ClientOpen`; the edge selects a healthy
-  origin connection, opens a bi-stream to it, and bridges bytes.
-- `TcpOpen`/`TcpAck` ask an origin to connect to a target host/port.
-
-## Data plane modes
-
-1. **Direct TCP proxy** (`tcp_proxy`): edge listens on a TCP port and bridges to
-   an origin-selected target (bastion mode).
-2. **HTTP proxy** (`http_proxy`): supports `CONNECT` tunneling and plain HTTP
-   request forwarding to the origin, with ingress routing.
-3. **SOCKS5 proxy** (`socks_proxy`): standard SOCKS5 CONNECT bridged to the origin.
-4. **UDP datagrams**: QUIC datagrams carry `[session_id:u64][payload]` frames.
-5. **WebSocket access**: edge accepts WebSocket clients and treats them like
-   QUIC clients for datagram forwarding.
-6. **ICMP/L3 routing**: when `TUNNELD_L3_ENABLED=1` and privileges permit,
-   origins/clients open a TUN device; raw IP packets are forwarded as datagrams
-   with session id `0`. Includes split tunneling and a DNS proxy.
-7. **Ingress engine**: hostname/path/method matching with weighted load
-   balancing and active health checks.
-
-## Multi-HA origins
-
-`OriginSupervisor` maintains `ha_connections` concurrent registrations to the
-edge and hot-reloads config from disk via `notify`.
-
-## Management & observability
-
-- Origin: axum HTTP/WS server (`/ping`, `/host_details`, `/metrics`, `/logs`).
-- Edge: admin HTTP API (`/health`, `/ready`, `/version`, `/metrics`,
-  connection/tenant listing).
-- Prometheus metrics, tracing spans, structured JSON logs, request IDs.
-
-## Security
-
-- Production TLS: SNI-based cert store, CA/pinned verification, TLS min version,
-  optional post-quantum provider via `TUNNELD_POST_QUANTUM=1`.
-- Argon2id secret hashing, constant-time verification, rotation, rate limiting.
-- Input validation, hostname ownership enforcement, fuzzing.
-- Zero Trust access tokens for eyeball HTTP access.
-- Multi-tenant isolation and per-tenant quotas.
-
-## Configuration & runtime gates
-
-- Configuration is TOML, hot-reloadable for origins.
-- L3/TUN activation is runtime-gated by `TUNNELD_L3_ENABLED=1`.
-- Dev mode flags are loopback-only.
-
-## Testing
-
-- Unit tests in crates (`cargo test --workspace`).
-- Integration tests: proxy modes, UDP echo, HTTP proxy e2e, fallback transport,
-  L3 packet parsing, tenant isolation.
-- Fuzz smoke targets for protocol and packet parsing.
-EOF
-echo done
+## Non-Negotiable Architectural Invariants
+1. **Outbound-only origins**: `tunneld-origin` dials `tunneld-edge`; origins never expose inbound firewall ports.
+2. **Fail-closed auth & tenant isolation**: Empty allowlists admit nothing; hostname ownership is scoped per tenant (`EdgeState`); poisoned locks fail closed (`401`).
+3. **Bounded memory & backpressure**: `MAX_FRAME_SIZE` (16 MiB) on `FrameCodec`; `StreamLimiter` + `BackpressureGuard` on hot stream paths; `MAX_DATAGRAM` (1200 B) on UDP/L3 datagrams.
+4. **Lock-free read hot paths**: `ArcSwap<IngressTable>` and `SharedConfig<T>` (`arc-swap`) allow zero-downtime config reloads without blocking active requests.
