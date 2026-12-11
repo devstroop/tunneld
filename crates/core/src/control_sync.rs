@@ -80,7 +80,8 @@ pub fn sign_edge_snapshot(snapshot: &EdgeSnapshot, key: &[u8]) -> ControlSyncRes
         return Err(ControlSyncError::MissingKey);
     }
     let bytes = canonical_bytes(snapshot)?;
-    let mut mac = HmacSha256::new_from_slice(key).map_err(|_| ControlSyncError::InvalidSignature)?;
+    let mut mac =
+        HmacSha256::new_from_slice(key).map_err(|_| ControlSyncError::InvalidSignature)?;
     mac.update(&bytes);
     Ok(mac.finalize().into_bytes().to_vec())
 }
@@ -238,8 +239,10 @@ impl SnapshotVersionGuard {
         if incoming & SNAPSHOT_SEEN_BIT != 0 {
             return Err(ControlSyncError::InvalidVersion(incoming));
         }
-        self.last
-            .store((incoming & SNAPSHOT_VERSION_MASK) | SNAPSHOT_SEEN_BIT, Ordering::SeqCst);
+        self.last.store(
+            (incoming & SNAPSHOT_VERSION_MASK) | SNAPSHOT_SEEN_BIT,
+            Ordering::SeqCst,
+        );
         Ok(())
     }
     pub fn accept(&self, incoming: u64) -> ControlSyncResult<()> {

@@ -1495,12 +1495,7 @@ impl EdgeState {
         // Delegate signature verification + monotonic gating + store to core.
         // The guard's atomic accept() is the synchronization point; no global
         // lock is needed.
-        tunneld_core::apply_edge_snapshot(
-            &self.snapshot,
-            incoming,
-            key,
-            &self.snapshot_guard,
-        )?;
+        tunneld_core::apply_edge_snapshot(&self.snapshot, incoming, key, &self.snapshot_guard)?;
         Ok(())
     }
 
