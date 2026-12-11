@@ -121,7 +121,7 @@ pub enum OriginMiddleware {
     JwtVerification(OriginJwtConfig),
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Default)]
 pub struct OriginIngressRule {
     #[serde(default)]
     pub hostname: String,
@@ -206,7 +206,7 @@ fn default_ingress_weight() -> u32 {
     1
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct OriginConfig {
     #[serde(default)]
     pub edge_url: String,
