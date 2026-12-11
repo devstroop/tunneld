@@ -133,11 +133,10 @@ pub fn redact_secrets(value: &mut Value) {
                 redact_secrets(v);
             }
         }
-        Value::String(s) => {
-            if looks_like_secret_value(s) {
-                *value = Value::String("[REDACTED]".to_string());
-            }
+        Value::String(s) if looks_like_secret_value(s) => {
+            *value = Value::String("[REDACTED]".to_string());
         }
+        Value::String(_) => {}
         _ => {}
     }
 }
@@ -203,6 +202,7 @@ impl Watchdog {
             }
             // Isolate panics from the factory and its future so a panicking
             // task restarts instead of unwinding through the supervisor.
+            #[allow(clippy::redundant_closure)]
             let fut = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| factory())) {
                 Ok(fut) => fut,
                 Err(_) => {
