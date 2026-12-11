@@ -47,7 +47,7 @@ pub async fn run_eyeball_listener(listen: SocketAddr, state: Arc<EdgeState>) -> 
                 async move { handle_request(state, req).await }
             });
             let _ = AutoBuilder::new(hyper_util::rt::TokioExecutor::new())
-                .serve_connection(io, svc)
+                .serve_connection_with_upgrades(io, svc)
                 .await;
         });
     }
@@ -75,7 +75,7 @@ async fn handle_request(
 
 async fn handle_request_inner(
     state: Arc<EdgeState>,
-    req: Request<hyper::body::Incoming>,
+    mut req: Request<hyper::body::Incoming>,
 ) -> Result<Response<http_body_util::combinators::BoxBody<Bytes, hyper::Error>>, hyper::Error> {
     let _bp_guard =
         tunneld_core::backpressure::BackpressureGuard::new(state.stream_limiter.clone());
@@ -230,6 +230,7 @@ async fn handle_request_inner(
         }
     }
 
+    let on_upgrade = hyper::upgrade::on(&mut req);
     let (parts, body) = req.into_parts();
     let collected =
         match tokio::time::timeout(std::time::Duration::from_secs(30), body.collect()).await {
@@ -311,6 +312,7 @@ async fn handle_request_inner(
     let mut status = 502u16;
     let mut resp_headers = HeaderMap::new();
     let mut resp_body: Vec<u8> = Vec::new();
+    let mut is_upgrade = false;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(120);
     loop {
         if tokio::time::Instant::now() > deadline {
@@ -347,6 +349,9 @@ async fn handle_request_inner(
                     }
                 };
                 status = h.status;
+                if status == 101 {
+                    is_upgrade = true;
+                }
                 for (k, v) in h.headers {
                     if let Ok(name) = hyper::header::HeaderName::from_bytes(k.as_bytes()) {
                         if let Ok(val) = hyper::header::HeaderValue::from_bytes(&v) {
@@ -368,6 +373,30 @@ async fn handle_request_inner(
             MessageKind::BodyEnd => break,
             _ => {}
         }
+        if is_upgrade {
+            break;
+        }
+    }
+
+    if is_upgrade {
+        // Build 101 response.
+        let mut resp = Response::new(
+            Full::new(Bytes::new())
+                .map_err(|never| match never {})
+                .boxed(),
+        );
+        *resp.status_mut() = StatusCode::from_u16(101).unwrap_or(StatusCode::SWITCHING_PROTOCOLS);
+        *resp.headers_mut() = resp_headers;
+        // Spawn bridge between upgraded eyeball socket and tunnel framed stream.
+        let framed = framed;
+        tokio::spawn(async move {
+            let upgraded = match on_upgrade.await {
+                Ok(u) => u,
+                Err(_) => return,
+            };
+            bridge_ws_edge(upgraded, framed).await;
+        });
+        return Ok(resp);
     }
 
     let body = Full::new(Bytes::from(resp_body))
@@ -424,3 +453,120 @@ fn error_response(
 // Re-exports for convenience.
 pub use crate::policy::*;
 pub use tunneld_core::jwt::*;
+
+async fn read_upgraded(
+    upgraded: &mut hyper::upgrade::Upgraded,
+    buf: &mut [u8],
+) -> std::io::Result<usize> {
+    let mut read_buf = hyper::rt::ReadBuf::new(buf);
+    std::future::poll_fn(|cx| {
+        match hyper::rt::Read::poll_read(
+            std::pin::Pin::new(&mut *upgraded),
+            cx,
+            read_buf.unfilled(),
+        ) {
+            std::task::Poll::Ready(Ok(())) => std::task::Poll::Ready(Ok(read_buf.filled().len())),
+            std::task::Poll::Ready(Err(e)) => std::task::Poll::Ready(Err(e)),
+            std::task::Poll::Pending => std::task::Poll::Pending,
+        }
+    })
+    .await
+}
+
+async fn write_all_upgraded(
+    upgraded: &mut hyper::upgrade::Upgraded,
+    data: &[u8],
+) -> std::io::Result<()> {
+    let mut pos = 0;
+    while pos < data.len() {
+        let n = std::future::poll_fn(|cx| {
+            hyper::rt::Write::poll_write(std::pin::Pin::new(&mut *upgraded), cx, &data[pos..])
+        })
+        .await?;
+        if n == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WriteZero,
+                "write zero",
+            ));
+        }
+        pos += n;
+    }
+    Ok(())
+}
+
+async fn flush_upgraded(upgraded: &mut hyper::upgrade::Upgraded) -> std::io::Result<()> {
+    std::future::poll_fn(|cx| hyper::rt::Write::poll_flush(std::pin::Pin::new(&mut *upgraded), cx))
+        .await
+}
+
+async fn shutdown_upgraded(upgraded: &mut hyper::upgrade::Upgraded) -> std::io::Result<()> {
+    std::future::poll_fn(|cx| {
+        hyper::rt::Write::poll_shutdown(std::pin::Pin::new(&mut *upgraded), cx)
+    })
+    .await
+}
+
+async fn bridge_ws_edge(
+    mut upgraded: hyper::upgrade::Upgraded,
+    framed: Framed<Box<dyn tunneld_core::transport::AsyncReadWrite + Send + Unpin>, FrameCodec>,
+) {
+    use futures::StreamExt;
+    use tunneld_proto::{BodyChunk, BodyEnd, Envelope, MessageKind};
+    let (mut sink, mut stream) = framed.split();
+    let mut buf = [0u8; 8192];
+    loop {
+        tokio::select! {
+            r = read_upgraded(&mut upgraded, &mut buf) => {
+                match r {
+                    Ok(0) => {
+                        let payload = match tunneld_proto::encode(&BodyEnd { trailers: vec![] }) {
+                            Ok(p) => p,
+                            Err(_) => break,
+                        };
+                        let env = Envelope::new(MessageKind::BodyEnd, payload);
+                        if let Ok(frame) = tunneld_proto::encode(&env) {
+                            let _ = sink.send(Bytes::from(frame)).await;
+                        }
+                        break;
+                    }
+                    Ok(n) => {
+                        let chunk = BodyChunk { bytes: buf[..n].to_vec() };
+                        let payload = match tunneld_proto::encode(&chunk) {
+                            Ok(p) => p,
+                            Err(_) => break,
+                        };
+                        let env = Envelope::new(MessageKind::BodyChunk, payload);
+                        if let Ok(frame) = tunneld_proto::encode(&env) {
+                            if sink.send(Bytes::from(frame)).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            msg = stream.next() => {
+                match msg {
+                    Some(Ok(b)) => {
+                        if let Ok(env) = tunneld_proto::decode::<Envelope>(&b) {
+                            if env.kind == MessageKind::BodyChunk {
+                                if let Ok(c) = tunneld_proto::decode::<BodyChunk>(&env.payload) {
+                                    if write_all_upgraded(&mut upgraded, &c.bytes).await.is_err() {
+                                        break;
+                                    }
+                                    let _ = flush_upgraded(&mut upgraded).await;
+                                }
+                            } else if env.kind == MessageKind::BodyEnd {
+                                let _ = shutdown_upgraded(&mut upgraded).await;
+                                break;
+                            }
+                        }
+                    }
+                    Some(Err(_)) | None => break,
+                }
+            }
+        }
+    }
+    let _ = shutdown_upgraded(&mut upgraded).await;
+    let _ = sink.flush().await;
+}
