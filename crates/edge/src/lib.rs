@@ -1,17 +1,17 @@
+pub mod anycast;
+pub mod cross_pop;
 pub mod error;
 pub mod eyeball;
+pub mod gossip;
 pub mod k8s;
 pub mod mesh;
-pub mod peer_selection;
-pub mod cross_pop;
-pub mod multi_pop_mesh;
 pub mod multi_pop;
-pub mod anycast;
-pub mod peers;
+pub mod multi_pop_mesh;
 pub mod peer;
-pub mod gossip;
-pub mod pop;
+pub mod peer_selection;
+pub mod peers;
 pub mod policy;
+pub mod pop;
 pub mod registry;
 pub mod router;
 pub mod server;
@@ -22,13 +22,13 @@ pub use admin::AuditEntry;
 pub use admin::AuditLog;
 pub use admin::Registry as AdminRegistry;
 pub use error::*;
+pub use mesh::*;
 pub use policy::*;
 pub use registry::*;
 pub use server::*;
 pub use tcp_edge::spawn_edge;
 pub use tcp_edge::spawn_edge_with_config;
 pub use tcp_edge::EdgeHandle;
-pub use mesh::*;
 
 pub fn crate_name() -> &'static str {
     "edge"
