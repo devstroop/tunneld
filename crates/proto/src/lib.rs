@@ -52,11 +52,86 @@ pub enum MessageKind {
     L3RegisterAck = 52,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Envelope {
     pub version: u16,
     pub kind: MessageKind,
     pub payload: Vec<u8>,
+    /// Optional W3C trace context (`traceparent`) carried across the tunnel
+    /// streams. `None` when tracing is disabled or no span is active.
+    pub traceparent: Option<String>,
+}
+
+impl<'de> serde::Deserialize<'de> for Envelope {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Envelope;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                write!(f, "Envelope")
+            }
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                let version: u16 = seq
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::custom("missing version"))?;
+                let kind: MessageKind = seq
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::custom("missing kind"))?;
+                let payload: Vec<u8> = seq
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::custom("missing payload"))?;
+                // Backward-compatible: older (v1) envelopes omit traceparent.
+                // A missing trailing field (or any read failure) resolves to
+                // `None`, mirroring the other backward-compatible decoders.
+                let traceparent: Option<String> =
+                    seq.next_element::<Option<String>>().ok().flatten().flatten();
+                Ok(Envelope {
+                    version,
+                    kind,
+                    payload,
+                    traceparent,
+                })
+            }
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                const FIELDS: &[&str] = &["version", "kind", "payload", "traceparent"];
+                let _ = FIELDS;
+                let mut version: Option<u16> = None;
+                let mut kind: Option<MessageKind> = None;
+                let mut payload: Option<Vec<u8>> = None;
+                let mut traceparent: Option<String> = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "version" => version = Some(map.next_value()?),
+                        "kind" => kind = Some(map.next_value()?),
+                        "payload" => payload = Some(map.next_value()?),
+                        "traceparent" => traceparent = map.next_value::<Option<String>>()?,
+                        _ => {
+                            let _ = map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(Envelope {
+                    version: version
+                        .ok_or_else(|| serde::de::Error::custom("missing version"))?,
+                    kind: kind.ok_or_else(|| serde::de::Error::custom("missing kind"))?,
+                    payload: payload
+                        .ok_or_else(|| serde::de::Error::custom("missing payload"))?,
+                    traceparent,
+                })
+            }
+        }
+        const FIELDS: &[&str] = &["version", "kind", "payload", "traceparent"];
+        deserializer.deserialize_struct("Envelope", FIELDS, V)
+    }
 }
 
 impl Envelope {
@@ -65,8 +140,35 @@ impl Envelope {
             version: PROTOCOL_VERSION,
             kind,
             payload,
+            traceparent: None,
         }
     }
+
+    /// Attach a `traceparent` value to this envelope.
+    pub fn with_traceparent(mut self, traceparent: Option<String>) -> Self {
+        self.traceparent = traceparent;
+        self
+    }
+
+    /// Set the `traceparent` value in place.
+    pub fn set_traceparent(&mut self, traceparent: Option<String>) {
+        self.traceparent = traceparent;
+    }
+
+    /// Returns the carried `traceparent`, if any.
+    pub fn traceparent(&self) -> Option<&str> {
+        self.traceparent.as_deref()
+    }
+
+    /// Alias for [`Self::traceparent`].
+    pub fn trace_context(&self) -> Option<&str> {
+        self.traceparent()
+    }
+}
+
+/// Extract the `traceparent` carried by an envelope.
+pub fn extract_traceparent(env: &Envelope) -> Option<String> {
+    env.traceparent.clone()
 }
 
 /// Authentication presented at registration time.
