@@ -89,8 +89,11 @@ impl<'de> serde::Deserialize<'de> for Envelope {
                 // Backward-compatible: older (v1) envelopes omit traceparent.
                 // A missing trailing field (or any read failure) resolves to
                 // `None`, mirroring the other backward-compatible decoders.
-                let traceparent: Option<String> =
-                    seq.next_element::<Option<String>>().ok().flatten().flatten();
+                let traceparent: Option<String> = seq
+                    .next_element::<Option<String>>()
+                    .ok()
+                    .flatten()
+                    .flatten();
                 Ok(Envelope {
                     version,
                     kind,
@@ -120,11 +123,9 @@ impl<'de> serde::Deserialize<'de> for Envelope {
                     }
                 }
                 Ok(Envelope {
-                    version: version
-                        .ok_or_else(|| serde::de::Error::custom("missing version"))?,
+                    version: version.ok_or_else(|| serde::de::Error::custom("missing version"))?,
                     kind: kind.ok_or_else(|| serde::de::Error::custom("missing kind"))?,
-                    payload: payload
-                        .ok_or_else(|| serde::de::Error::custom("missing payload"))?,
+                    payload: payload.ok_or_else(|| serde::de::Error::custom("missing payload"))?,
                     traceparent,
                 })
             }

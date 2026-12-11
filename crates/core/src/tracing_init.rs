@@ -233,10 +233,12 @@ pub fn init_with_options_and_otlp(
     };
 
     #[cfg(feature = "otlp")]
-    let mut otlp_layer: Option<tracing_opentelemetry::OpenTelemetryLayer<
-        tracing_subscriber::Registry,
-        opentelemetry_sdk::trace::Tracer,
-    >> = None;
+    let mut otlp_layer: Option<
+        tracing_opentelemetry::OpenTelemetryLayer<
+            tracing_subscriber::Registry,
+            opentelemetry_sdk::trace::Tracer,
+        >,
+    > = None;
 
     // Optional OTLP tracing layer (feature-gated + endpoint-gated).
     #[cfg(feature = "otlp")]
@@ -255,7 +257,9 @@ pub fn init_with_options_and_otlp(
                 let provider = if OTLP_PROVIDER.set(provider.clone()).is_ok() {
                     provider
                 } else {
-                    eprintln!("OTLP tracer provider already initialized; reusing previous provider");
+                    eprintln!(
+                        "OTLP tracer provider already initialized; reusing previous provider"
+                    );
                     OTLP_PROVIDER.get().cloned().unwrap_or(provider)
                 };
                 opentelemetry::global::set_tracer_provider(provider.clone());
