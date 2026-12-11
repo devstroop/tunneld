@@ -586,6 +586,19 @@ async fn handle_stream(
                     return Ok(());
                 }
             };
+            // Enforce protocol version compatibility (no silent downgrades).
+            if env.version < tunneld_proto::PROTOCOL_VERSION {
+                tracing::warn!(version = env.version, "origin protocol version below edge minimum");
+                return Ok(());
+            }
+            if tunneld_proto::PROTOCOL_VERSION < reg.min_protocol_version {
+                tracing::warn!(min = reg.min_protocol_version, "origin requires newer protocol than edge supports");
+                return Ok(());
+            }
+            if tunneld_proto::validation::Validate::validate(&reg).is_err() {
+                tracing::warn!("origin registration rejected: invalid registration");
+                return Ok(());
+            }
             // Authenticate the origin before registration.
             let origin_ok = match &expected {
                 Some(exp) => tunneld_core::auth::verify_secret_auto(&reg.auth.tunnel_secret, exp),
@@ -649,6 +662,8 @@ async fn handle_stream(
                 location: "local".into(),
                 remotely_managed: false,
                 sync_config: true,
+                capabilities: tunneld_proto::negotiate_capabilities(reg.capabilities, tunneld_proto::EDGE_CAPABILITIES),
+                min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
             };
             let resp_payload = tunneld_proto::encode(&resp)?;
             let resp_env = Envelope::new(MessageKind::RegisterConnectionResponse, resp_payload);
@@ -908,6 +923,19 @@ async fn handle_transport(
                         continue;
                     }
                 };
+                // Enforce protocol version compatibility (no silent downgrades).
+                if env.version < tunneld_proto::PROTOCOL_VERSION {
+                    tracing::warn!(version = env.version, "origin protocol version below edge minimum");
+                    continue;
+                }
+                if tunneld_proto::PROTOCOL_VERSION < reg.min_protocol_version {
+                    tracing::warn!(min = reg.min_protocol_version, "origin requires newer protocol than edge supports");
+                    continue;
+                }
+                if tunneld_proto::validation::Validate::validate(&reg).is_err() {
+                    tracing::warn!("origin registration rejected: invalid registration");
+                    continue;
+                }
                 // Authenticate origin (consistent with QUIC path).
                 let origin_ok = match &expected {
                     Some(exp) => {
@@ -919,8 +947,19 @@ async fn handle_transport(
                     tracing::warn!(account = %reg.auth.account_tag, "invalid origin credentials");
                     tunneld_core::metrics::errors_inc("auth");
                     // Send an explicit failure response so the origin doesn't block on read_exact.
-                    let err_env =
-                        Envelope::new(MessageKind::Error, b"invalid origin credentials".to_vec());
+                    let err_payload = match tunneld_proto::encode(&tunneld_proto::ProtoErrorPayload {
+                        code: 401,
+                        message: "invalid origin credentials".into(),
+                        retryable: false,
+                    }) {
+                        Ok(b) => b,
+                        Err(e) => {
+                            tracing::error!(%e, "encode auth error payload");
+                            let _ = send.shutdown().await;
+                            continue;
+                        }
+                    };
+                    let err_env = Envelope::new(MessageKind::Error, err_payload);
                     if let Ok(bytes) = tunneld_proto::encode(&err_env) {
                         if send
                             .write_all(&(bytes.len() as u32).to_be_bytes())
@@ -960,6 +999,8 @@ async fn handle_transport(
                     location: "local".into(),
                     remotely_managed: false,
                     sync_config: true,
+                    capabilities: tunneld_proto::negotiate_capabilities(reg.capabilities, tunneld_proto::EDGE_CAPABILITIES),
+                    min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
                 };
                 let resp_payload = match tunneld_proto::encode(&resp) {
                     Ok(b) => b,

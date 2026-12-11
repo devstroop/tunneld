@@ -107,6 +107,18 @@ async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<EdgeRegistry>
         tracing::warn!("origin registration rejected: tunnel draining");
         return;
     }
+    if env.version < tunneld_proto::PROTOCOL_VERSION {
+        tracing::warn!(version = env.version, "origin protocol version below edge minimum");
+        return;
+    }
+    if tunneld_proto::PROTOCOL_VERSION < reg.min_protocol_version {
+        tracing::warn!(min = reg.min_protocol_version, "origin requires newer protocol than edge supports");
+        return;
+    }
+    if tunneld_proto::validation::Validate::validate(&reg).is_err() {
+        tracing::warn!("origin registration rejected: invalid registration");
+        return;
+    }
     // preserve the full derived tunnel id; do not overwrite bytes with conn_index
     let active = ActiveConn::new(uuid, reg.conn_index).with_connection(conn.clone());
     registry.register(active);
@@ -118,6 +130,8 @@ async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<EdgeRegistry>
         location: "local".into(),
         remotely_managed: true,
         sync_config: true,
+        capabilities: tunneld_proto::negotiate_capabilities(reg.capabilities, tunneld_proto::EDGE_CAPABILITIES),
+        min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
     };
     if let Ok(bytes) = tunneld_proto::encode(&resp) {
         let resp_env = Envelope::new(MessageKind::RegisterConnectionResponse, bytes);
@@ -441,6 +455,14 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
         tracing::warn!("origin registration rejected: tunnel draining");
         return;
     }
+    if env.version < tunneld_proto::PROTOCOL_VERSION {
+        tracing::warn!(version = env.version, "origin protocol version below edge minimum");
+        return;
+    }
+    if tunneld_proto::PROTOCOL_VERSION < reg.min_protocol_version {
+        tracing::warn!(min = reg.min_protocol_version, "origin requires newer protocol than edge supports");
+        return;
+    }
     if tunneld_proto::validation::Validate::validate(&reg).is_err() {
         tracing::warn!("origin registration rejected: invalid registration");
         return;
@@ -525,6 +547,8 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
         location: "local".into(),
         remotely_managed: false,
         sync_config: true,
+        capabilities: tunneld_proto::negotiate_capabilities(reg.capabilities, tunneld_proto::EDGE_CAPABILITIES),
+        min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
     };
     let resp_payload = match tunneld_proto::encode(&resp) {
         Ok(p) => p,

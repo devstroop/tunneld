@@ -217,15 +217,29 @@ async fn handle_quic_conn(
                 match env.kind {
                     MessageKind::RegisterConnection => {
                         // origin registration
-                        let _reg: RegisterConnection = match tunneld_proto::decode(&env.payload) {
+                        let reg: RegisterConnection = match tunneld_proto::decode(&env.payload) {
                             Ok(r) => r,
                             Err(_) => continue,
                         };
+                        if env.version < tunneld_proto::PROTOCOL_VERSION {
+                            warn!(version = env.version, "origin protocol version below edge minimum");
+                            continue;
+                        }
+                        if tunneld_proto::PROTOCOL_VERSION < reg.min_protocol_version {
+                            warn!(min = reg.min_protocol_version, "origin requires newer protocol than edge supports");
+                            continue;
+                        }
+                        if tunneld_proto::validation::Validate::validate(&reg).is_err() {
+                            warn!("origin registration rejected: invalid registration");
+                            continue;
+                        }
                         let resp = RegisterConnectionResponse {
                             conn_uuid: [0u8; 16],
                             location: "local".into(),
                             remotely_managed: false,
                             sync_config: true,
+                            capabilities: tunneld_proto::negotiate_capabilities(reg.capabilities, tunneld_proto::EDGE_CAPABILITIES),
+                            min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
                         };
                         let Ok(payload) = encode(&resp) else {
                             continue;
