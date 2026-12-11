@@ -196,7 +196,7 @@ impl OriginConnection {
                 compression_quality: 0,
                 num_previous_attempts: 0,
             },
-            capabilities: 0,
+            capabilities: tunneld_proto::ORIGIN_CAPABILITIES,
             min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
         };
         let conn_uuid = reg.tunnel_id;

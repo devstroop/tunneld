@@ -357,7 +357,7 @@ async fn main() -> anyhow::Result<()> {
             compression_quality: 0,
             num_previous_attempts: 0,
         },
-        capabilities: 0,
+        capabilities: tunneld_proto::ORIGIN_CAPABILITIES,
         min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
     };
     let reg_bytes = tunneld_proto::encode(&reg)?;
@@ -556,7 +556,7 @@ async fn register_transport(transport: &dyn TunnelTransport) -> anyhow::Result<(
             compression_quality: 0,
             num_previous_attempts: 0,
         },
-        capabilities: 0,
+        capabilities: tunneld_proto::ORIGIN_CAPABILITIES,
         min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
     };
     let env = Envelope::new(

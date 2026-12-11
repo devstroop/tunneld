@@ -855,7 +855,7 @@ pub async fn run_origin(
                 compression_quality: 0,
                 num_previous_attempts: 0,
             },
-            capabilities: 0,
+            capabilities: tunneld_proto::ORIGIN_CAPABILITIES,
             min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
         };
         let reg_payload = match tunneld_proto::encode(&reg) {
