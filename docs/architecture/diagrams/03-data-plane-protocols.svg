@@ -445,8 +445,8 @@
       <g transform="translate(410, 58)">
         <path d="M66.65 4.98C68.5 2.23 71.5 2.23 73.35 4.98L136.65 99.02C138.5 101.77 138.5 106.23 136.65 108.98L73.35 203.02C71.5 205.77 68.5 205.77 66.65 203.02L3.35 108.98C1.5 106.23 1.5 101.77 3.35 99.02Z" fill="#99F6E4"/>
         <path d="M66.65 4.98C68.5 2.23 71.5 2.23 73.35 4.98L136.65 99.02C138.5 101.77 138.5 106.23 136.65 108.98L73.35 203.02C71.5 205.77 68.5 205.77 66.65 203.02L3.35 108.98C1.5 106.23 1.5 101.77 3.35 99.02Z" fill="none" stroke="#0F766E" stroke-width="4" clip-path="url(#clip20)"/>
-        <g transform="translate(39, 56)">
-          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="3.88" y="17.82">router.r</tspan><tspan x="26.73" y="41.82">s</tspan><tspan x="7.78" y="65.82">Select </tspan><tspan x="8.55" y="89.82">Origin</tspan></text>
+        <g transform="translate(32, 64)">
+          <text font-family="Inter" font-size="14" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="10" y="17.82">router.rs</tspan><tspan x="0" y="41.82">Select Origin</tspan></text>
         </g>
       </g>
       <g transform="translate(600, 80)">
@@ -459,8 +459,8 @@
       <g transform="translate(605, 250)">
         <path d="M65.44 3.9C67.96 1.75 72.04 1.75 74.56 3.9L135.44 56.1C137.96 58.25 137.96 61.75 135.44 63.9L74.56 116.1C72.04 118.25 67.96 118.25 65.44 116.1L4.56 63.9C2.04 61.75 2.04 58.25 4.56 56.1Z" fill="#D1FAE5"/>
         <path d="M65.44 3.9C67.96 1.75 72.04 1.75 74.56 3.9L135.44 56.1C137.96 58.25 137.96 61.75 135.44 63.9L74.56 116.1C72.04 118.25 67.96 118.25 65.44 116.1L4.56 63.9C2.04 61.75 2.04 58.25 4.56 56.1Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip22)"/>
-        <g transform="translate(39, 34)">
-          <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="0.77" y="17.82">Ingres</tspan></text>
+        <g transform="translate(38, 46)">
+          <text font-family="Inter" font-size="14" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="8" y="17.82">Ingress</tspan></text>
         </g>
       </g>
       <g transform="translate(810, 270)">
@@ -613,8 +613,8 @@
     <g transform="translate(245, 245)">
       <path d="M124.63 2.68C127.6 1.2 132.4 1.2 135.37 2.68L254.63 62.32C257.6 63.8 257.6 66.2 254.63 67.68L135.37 127.32C132.4 128.8 127.6 128.8 124.63 127.32L5.37 67.68C2.4 66.2 2.4 63.8 5.37 62.32Z" fill="#D1FAE5"/>
       <path d="M124.63 2.68C127.6 1.2 132.4 1.2 135.37 2.68L254.63 62.32C257.6 63.8 257.6 66.2 254.63 67.68L135.37 127.32C132.4 128.8 127.6 128.8 124.63 127.32L5.37 67.68C2.4 66.2 2.4 63.8 5.37 62.32Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip32)"/>
-      <g transform="translate(69, 36.5)">
-        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="13.98" y="17.82">IngressTable</tspan><tspan x="2.38" y="41.82">Host+Path+M</tspan></text>
+      <g transform="translate(56, 36.5)">
+        <text font-family="Inter" font-size="14" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="28" y="17.82">IngressTable</tspan><tspan x="4" y="41.82">Host+Path+Methods</tspan></text>
       </g>
     </g>
     <g transform="translate(40, 270)">
