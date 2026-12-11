@@ -718,6 +718,16 @@ pub struct EdgeState {
     pub policy_engine: Arc<crate::policy::PolicyEngine>,
     /// Optional JWT policy (IdP).
     pub jwt_policy: Arc<std::sync::Mutex<Option<tunneld_core::jwt::JwtPolicy>>>,
+    /// OIDC configuration (interactive login).
+    pub oidc_config: Arc<std::sync::Mutex<Option<crate::policy::OidcConfig>>>,
+    pub oidc: Arc<std::sync::Mutex<Option<crate::policy::OidcConfig>>>,
+    pub session_secret: Arc<std::sync::Mutex<Option<String>>>,
+    pub session_signing_secret: Arc<std::sync::Mutex<Option<String>>>,
+    pub cookie_secret: Arc<std::sync::Mutex<Option<String>>>,
+    pub rbac_rules: Arc<std::sync::Mutex<Vec<crate::policy::RbacRule>>>,
+    pub resource_policies: Arc<std::sync::Mutex<Vec<crate::policy::RbacRule>>>,
+    pub oidc_auth_states:
+        Arc<std::sync::Mutex<std::collections::HashMap<String, crate::policy::OidcAuthRequest>>>,
     /// Audit log for policy decisions.
     pub audit_log: Arc<crate::admin::AuditLog>,
     /// Concurrent stream/request limiter for eyeball backpressure.
@@ -809,6 +819,14 @@ impl EdgeState {
             access_token_hash_str: Arc::new(std::sync::Mutex::new(None)),
             policy_engine: Arc::new(crate::policy::PolicyEngine::new()),
             jwt_policy: Arc::new(std::sync::Mutex::new(None)),
+            oidc_config: Arc::new(std::sync::Mutex::new(None)),
+            oidc: Arc::new(std::sync::Mutex::new(None)),
+            session_secret: Arc::new(std::sync::Mutex::new(None)),
+            session_signing_secret: Arc::new(std::sync::Mutex::new(None)),
+            cookie_secret: Arc::new(std::sync::Mutex::new(None)),
+            rbac_rules: Arc::new(std::sync::Mutex::new(Vec::new())),
+            resource_policies: Arc::new(std::sync::Mutex::new(Vec::new())),
+            oidc_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             audit_log: Arc::new(crate::admin::AuditLog::default()),
             stream_limiter: Arc::new(tunneld_core::backpressure::StreamLimiter::new(4096)),
             tls_routing_mode: tunneld_core::config::TlsRoutingMode::Terminate,
