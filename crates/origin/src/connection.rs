@@ -229,6 +229,8 @@ impl OriginConnection {
         if tunneld_proto::validation::Validate::validate(&resp).is_err() {
             anyhow::bail!("invalid registration response");
         }
+        let zero_copy = resp.capabilities & tunneld_proto::ZERO_COPY != 0;
+
         // Honor the edge's remote-management intent from registration.
         if resp.remotely_managed {
             self.config.rcu(|cur| {
@@ -307,6 +309,7 @@ impl OriginConnection {
                 sessions_for_ctl,
                 tasks_for_ctl,
                 conn_for_ctl,
+                zero_copy,
             )
             .await;
         });
@@ -363,6 +366,7 @@ async fn control_loop(
     sessions: Arc<Mutex<HashMap<u64, Arc<UdpSocket>>>>,
     tasks: Arc<Mutex<HashMap<u64, tokio::task::JoinHandle<()>>>>,
     conn_for_sessions: QuinnConnection,
+    zero_copy: bool,
 ) {
     // Keep the QUIC endpoint alive for the lifetime of this connection/control loop.
     let _endpoint = endpoint;
@@ -445,7 +449,7 @@ async fn control_loop(
                                     Ok(h) => h,
                                     Err(_) => { let _ = send.finish(); continue; }
                                 };
-                                handle_http_proxy(send, recv, head, http_upstream, &config).await;
+                                handle_http_proxy(send, recv, head, http_upstream, &config, zero_copy).await;
                             }
                             MessageKind::Heartbeat => {
                                 let ack = Envelope::new(MessageKind::HeartbeatAck, vec![]);
@@ -672,6 +676,7 @@ async fn handle_http_proxy(
     head: HttpRequestHead,
     http_upstream: Option<std::net::SocketAddr>,
     config: &SharedConfig<OriginConfig>,
+    zero_copy: bool,
 ) {
     let upstream = http_upstream.or_else(|| {
         config
@@ -694,12 +699,14 @@ async fn handle_http_proxy(
             ),
         )
         .await;
-        let end = BodyEnd { trailers: vec![] };
-        let _ = write_frame(
-            &mut send,
-            &Envelope::new(MessageKind::BodyEnd, tunneld_proto::encode(&end).unwrap()),
-        )
-        .await;
+        if !zero_copy {
+            let end = BodyEnd { trailers: vec![] };
+            let _ = write_frame(
+                &mut send,
+                &Envelope::new(MessageKind::BodyEnd, tunneld_proto::encode(&end).unwrap()),
+            )
+            .await;
+        }
         let _ = send.finish();
         return;
     }
@@ -725,12 +732,14 @@ async fn handle_http_proxy(
                 ),
             )
             .await;
-            let end = BodyEnd { trailers: vec![] };
-            let _ = write_frame(
-                &mut send,
-                &Envelope::new(MessageKind::BodyEnd, tunneld_proto::encode(&end).unwrap()),
-            )
-            .await;
+            if !zero_copy {
+                let end = BodyEnd { trailers: vec![] };
+                let _ = write_frame(
+                    &mut send,
+                    &Envelope::new(MessageKind::BodyEnd, tunneld_proto::encode(&end).unwrap()),
+                )
+                .await;
+            }
             let _ = send.finish();
             return;
         }
@@ -761,7 +770,28 @@ async fn handle_http_proxy(
 
     // request body forwarding
     if head.has_body {
-        if is_upgrade_request {
+        if zero_copy {
+            if is_upgrade_request {
+                // Upgrade requests keep the recv stream open for bidirectional
+                // bridging, so we must NOT drain until EOF here (it would hang).
+                // The body is empty for upgrades; skip draining and proceed.
+                let _ = tw.flush().await;
+            } else if let Some(r) = recv.take() {
+                let mut r = r;
+                let mut buf = [0u8; 8192];
+                loop {
+                    match r.read(&mut buf).await {
+                        Ok(Some(0)) => break,
+                        Ok(Some(n)) => {
+                            let _ = tw.write_all(&buf[..n]).await;
+                        }
+                        Ok(None) => break,
+                        Err(_) => break,
+                    }
+                }
+                let _ = tw.flush().await;
+            }
+        } else if is_upgrade_request {
             if let Some(r) = recv.as_mut() {
                 loop {
                     match read_frame(r).await {
@@ -805,7 +835,7 @@ async fn handle_http_proxy(
                 let _ = tw.flush().await;
             }
         }
-    } else if !is_upgrade_request {
+    } else if !is_upgrade_request && !zero_copy {
         let _ = tw.shutdown().await;
     }
 
@@ -938,20 +968,26 @@ async fn handle_http_proxy(
                 if n == 0 {
                     break;
                 }
-                let chunk = BodyChunk {
-                    bytes: buf[..n].to_vec(),
-                };
-                if write_frame(
-                    &mut send,
-                    &Envelope::new(
-                        MessageKind::BodyChunk,
-                        tunneld_proto::encode(&chunk).unwrap(),
-                    ),
-                )
-                .await
-                .is_err()
-                {
-                    return;
+                if zero_copy {
+                    if send.write_all(&buf[..n]).await.is_err() {
+                        return;
+                    }
+                } else {
+                    let chunk = BodyChunk {
+                        bytes: buf[..n].to_vec(),
+                    };
+                    if write_frame(
+                        &mut send,
+                        &Envelope::new(
+                            MessageKind::BodyChunk,
+                            tunneld_proto::encode(&chunk).unwrap(),
+                        ),
+                    )
+                    .await
+                    .is_err()
+                    {
+                        return;
+                    }
                 }
                 remaining -= n;
             }
@@ -967,20 +1003,26 @@ async fn handle_http_proxy(
             if n == 0 {
                 break;
             }
-            let chunk = BodyChunk {
-                bytes: buf[..n].to_vec(),
-            };
-            if write_frame(
-                &mut send,
-                &Envelope::new(
-                    MessageKind::BodyChunk,
-                    tunneld_proto::encode(&chunk).unwrap(),
-                ),
-            )
-            .await
-            .is_err()
-            {
-                break;
+            if zero_copy {
+                if send.write_all(&buf[..n]).await.is_err() {
+                    break;
+                }
+            } else {
+                let chunk = BodyChunk {
+                    bytes: buf[..n].to_vec(),
+                };
+                if write_frame(
+                    &mut send,
+                    &Envelope::new(
+                        MessageKind::BodyChunk,
+                        tunneld_proto::encode(&chunk).unwrap(),
+                    ),
+                )
+                .await
+                .is_err()
+                {
+                    break;
+                }
             }
             remaining -= n;
         }
@@ -991,29 +1033,37 @@ async fn handle_http_proxy(
             if n == 0 {
                 break;
             }
-            let chunk = BodyChunk {
-                bytes: buf[..n].to_vec(),
-            };
-            if write_frame(
-                &mut send,
-                &Envelope::new(
-                    MessageKind::BodyChunk,
-                    tunneld_proto::encode(&chunk).unwrap(),
-                ),
-            )
-            .await
-            .is_err()
-            {
-                break;
+            if zero_copy {
+                if send.write_all(&buf[..n]).await.is_err() {
+                    break;
+                }
+            } else {
+                let chunk = BodyChunk {
+                    bytes: buf[..n].to_vec(),
+                };
+                if write_frame(
+                    &mut send,
+                    &Envelope::new(
+                        MessageKind::BodyChunk,
+                        tunneld_proto::encode(&chunk).unwrap(),
+                    ),
+                )
+                .await
+                .is_err()
+                {
+                    break;
+                }
             }
         }
     }
-    let end = BodyEnd { trailers: vec![] };
-    let _ = write_frame(
-        &mut send,
-        &Envelope::new(MessageKind::BodyEnd, tunneld_proto::encode(&end).unwrap()),
-    )
-    .await;
+    if !zero_copy {
+        let end = BodyEnd { trailers: vec![] };
+        let _ = write_frame(
+            &mut send,
+            &Envelope::new(MessageKind::BodyEnd, tunneld_proto::encode(&end).unwrap()),
+        )
+        .await;
+    }
     let _ = send.finish();
 }
 
