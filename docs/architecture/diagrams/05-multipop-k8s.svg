@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1530" height="1218" viewBox="0 0 1530 1218">
+  <defs>
+    <clipPath id="clip0">
+      <path d="M20 0L730 0A20 20 0 0 1 750 20L750 980A20 20 0 0 1 730 1000L20 1000A20 20 0 0 1 0 980L0 20A20 20 0 0 1 20 0Z"/>
+    </clipPath>
+    <clipPath id="clip1">
+      <path d="M32 0L238 0C255.67 0 270 14.33 270 32L270 48C270 65.67 255.67 80 238 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z"/>
+    </clipPath>
+    <clipPath id="clip2">
+      <path d="M38.4 0L221.6 0C242.81 0 260 17.19 260 38.4L260 57.6C260 78.81 242.81 96 221.6 96L38.4 96C17.19 96 0 78.81 0 57.6L0 38.4C0 17.19 17.19 0 38.4 0Z"/>
+    </clipPath>
+    <clipPath id="clip3">
+      <path d="M38.4 0L221.6 0C242.81 0 260 17.19 260 38.4L260 57.6C260 78.81 242.81 96 221.6 96L38.4 96C17.19 96 0 78.81 0 57.6L0 38.4C0 17.19 17.19 0 38.4 0Z"/>
+    </clipPath>
+    <clipPath id="clip4">
+      <path d="M38.4 0L291.6 0C312.81 0 330 17.19 330 38.4L330 57.6C330 78.81 312.81 96 291.6 96L38.4 96C17.19 96 0 78.81 0 57.6L0 38.4C0 17.19 17.19 0 38.4 0Z"/>
+    </clipPath>
+    <clipPath id="clip5">
+      <path d="M36 0L254 0C273.88 0 290 16.12 290 36L290 54C290 73.88 273.88 90 254 90L36 90C16.12 90 0 73.88 0 54L0 36C0 16.12 16.12 0 36 0Z"/>
+    </clipPath>
+    <clipPath id="clip6">
+      <path d="M36 0L254 0C273.88 0 290 16.12 290 36L290 54C290 73.88 273.88 90 254 90L36 90C16.12 90 0 73.88 0 54L0 36C0 16.12 16.12 0 36 0Z"/>
+    </clipPath>
+    <filter id="fx7" x="-10" y="-2" width="436" height="260" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+      <feOffset in="hardAlpha" dx="0" dy="2.5" result="fx7_offset1"/>
+      <feGaussianBlur in="fx7_offset1" stdDeviation="1" result="fx7_blur2"/>
+      <feFlood flood-color="#000000" flood-opacity="0.02" result="fx7_color4"/>
+      <feComposite in="fx7_color4" in2="fx7_blur2" operator="in" result="fx7_dropShadow3"/>
+      <feBlend mode="normal" in="fx7_dropShadow3" in2="BackgroundImageFix" result="fx7_dropShadowBlend5"/>
+      <feOffset in="hardAlpha" dx="0" dy="3" result="fx7_offset6"/>
+      <feGaussianBlur in="fx7_offset6" stdDeviation="2.5" result="fx7_blur7"/>
+      <feFlood flood-color="#000000" flood-opacity="0.04" result="fx7_color9"/>
+      <feComposite in="fx7_color9" in2="fx7_blur7" operator="in" result="fx7_dropShadow8"/>
+      <feBlend mode="normal" in="fx7_dropShadow8" in2="fx7_dropShadowBlend5" result="fx7_dropShadowBlend10"/>
+      <feOffset in="hardAlpha" dx="0" dy="8" result="fx7_offset11"/>
+      <feGaussianBlur in="fx7_offset11" stdDeviation="5" result="fx7_blur12"/>
+      <feFlood flood-color="#000000" flood-opacity="0.08" result="fx7_color14"/>
+      <feComposite in="fx7_color14" in2="fx7_blur12" operator="in" result="fx7_dropShadow13"/>
+      <feBlend mode="normal" in="fx7_dropShadow13" in2="fx7_dropShadowBlend10" result="fx7_dropShadowBlend15"/>
+      <feBlend mode="normal" in="SourceGraphic" in2="fx7_dropShadowBlend15" result="fx7_shape16"/>
+    </filter>
+    <clipPath id="clip8">
+      <rect width="1530" height="112" rx="16" ry="16"/>
+    </clipPath>
+    <clipPath id="clip9">
+      <path d="M20 0L720 0A20 20 0 0 1 740 20L740 980A20 20 0 0 1 720 1000L20 1000A20 20 0 0 1 0 980L0 20A20 20 0 0 1 20 0Z"/>
+    </clipPath>
+  </defs>
+  <g transform="translate(0, 140)">
+    <rect width="750" height="1000" rx="20" ry="20" fill="#FFFFFF"/>
+    <path d="M20 0L730 0A20 20 0 0 1 750 20L750 980A20 20 0 0 1 730 1000L20 1000A20 20 0 0 1 0 980L0 20A20 20 0 0 1 20 0Z" fill="none" stroke="#CBD5E1" stroke-width="4" clip-path="url(#clip0)"/>
+    <g transform="translate(28, 24)">
+      <text font-family="Inter" font-size="20" font-weight="700" fill="#0F172A" xml:space="preserve"><tspan x="0" y="19.28">9. Multi-PoP Mesh &amp; Deployment</tspan></text>
+    </g>
+    <g transform="translate(28, 52)">
+      <text font-family="Inter" font-size="13" fill="#64748B" xml:space="preserve"><tspan x="0" y="12.73">Cross-Edge routing, DNS SRV discovery &amp; deploy/ (Docker, systemd)</tspan></text>
+    </g>
+    <g transform="translate(230, 105)">
+      <path d="M32 0L238 0C255.67 0 270 14.33 270 32L270 48C270 65.67 255.67 80 238 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="#E0E7FF"/>
+      <path d="M32 0L238 0C255.67 0 270 14.33 270 32L270 48C270 65.67 255.67 80 238 80L32 80C14.33 80 0 65.67 0 48L0 32C0 14.33 14.33 0 32 0Z" fill="none" stroke="#6366F1" stroke-width="4" stroke-dasharray="6 4" clip-path="url(#clip1)"/>
+      <g transform="translate(8, 16)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="55.59" y="17.82">Anycast / DNS SRV</tspan><tspan x="71.74" y="41.82">edgediscovery</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(44, 270)">
+      <path d="M38.4 0L221.6 0C242.81 0 260 17.19 260 38.4L260 57.6C260 78.81 242.81 96 221.6 96L38.4 96C17.19 96 0 78.81 0 57.6L0 38.4C0 17.19 17.19 0 38.4 0Z" fill="#CCFBF1"/>
+      <path d="M38.4 0L221.6 0C242.81 0 260 17.19 260 38.4L260 57.6C260 78.81 242.81 96 221.6 96L38.4 96C17.19 96 0 78.81 0 57.6L0 38.4C0 17.19 17.19 0 38.4 0Z" fill="none" stroke="#0D9488" stroke-width="4" clip-path="url(#clip2)"/>
+      <g transform="translate(8, 24)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="42.72" y="17.82">Edge PoP A (us-east)</tspan><tspan x="71.55" y="41.82">tunneld-edge</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(430, 270)">
+      <path d="M38.4 0L221.6 0C242.81 0 260 17.19 260 38.4L260 57.6C260 78.81 242.81 96 221.6 96L38.4 96C17.19 96 0 78.81 0 57.6L0 38.4C0 17.19 17.19 0 38.4 0Z" fill="#CCFBF1"/>
+      <path d="M38.4 0L221.6 0C242.81 0 260 17.19 260 38.4L260 57.6C260 78.81 242.81 96 221.6 96L38.4 96C17.19 96 0 78.81 0 57.6L0 38.4C0 17.19 17.19 0 38.4 0Z" fill="none" stroke="#0D9488" stroke-width="4" clip-path="url(#clip3)"/>
+      <g transform="translate(8, 24)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="41.24" y="17.82">Edge PoP B (eu-west)</tspan><tspan x="71.55" y="41.82">tunneld-edge</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(200, 480)">
+      <path d="M38.4 0L291.6 0C312.81 0 330 17.19 330 38.4L330 57.6C330 78.81 312.81 96 291.6 96L38.4 96C17.19 96 0 78.81 0 57.6L0 38.4C0 17.19 17.19 0 38.4 0Z" fill="#FEF3C7"/>
+      <path d="M38.4 0L291.6 0C312.81 0 330 17.19 330 38.4L330 57.6C330 78.81 312.81 96 291.6 96L38.4 96C17.19 96 0 78.81 0 57.6L0 38.4C0 17.19 17.19 0 38.4 0Z" fill="none" stroke="#D97706" stroke-width="4" clip-path="url(#clip4)"/>
+      <g transform="translate(16, 24)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="88.21" y="17.82">Origin HA Group</tspan><tspan x="45.86" y="41.82">conn 0,1 → A | conn 2,3 → B</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(44, 680)">
+      <path d="M36 0L254 0C273.88 0 290 16.12 290 36L290 54C290 73.88 273.88 90 254 90L36 90C16.12 90 0 73.88 0 54L0 36C0 16.12 16.12 0 36 0Z" fill="#F1F5F9"/>
+      <path d="M36 0L254 0C273.88 0 290 16.12 290 36L290 54C290 73.88 273.88 90 254 90L36 90C16.12 90 0 73.88 0 54L0 36C0 16.12 16.12 0 36 0Z" fill="none" stroke="#475569" stroke-width="4" clip-path="url(#clip5)"/>
+      <g transform="translate(8, 21)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="72.59" y="17.82">Docker Compose</tspan><tspan x="25.38" y="41.82">Dockerfile.{edge,origin,client}</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(400, 680)">
+      <path d="M36 0L254 0C273.88 0 290 16.12 290 36L290 54C290 73.88 273.88 90 254 90L36 90C16.12 90 0 73.88 0 54L0 36C0 16.12 16.12 0 36 0Z" fill="#F1F5F9"/>
+      <path d="M36 0L254 0C273.88 0 290 16.12 290 36L290 54C290 73.88 273.88 90 254 90L36 90C16.12 90 0 73.88 0 54L0 36C0 16.12 16.12 0 36 0Z" fill="none" stroke="#475569" stroke-width="4" clip-path="url(#clip6)"/>
+      <g transform="translate(8, 21)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="63.12" y="17.82">systemd + install.sh</tspan><tspan x="72.86" y="41.82">tunneld-*.service</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(44, 820)" filter="url(#fx7)">
+      <rect width="416" height="240" fill="#A8DAFF"/>
+      <g transform="translate(20, 20)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="0" y="17.82">Cross-Edge forwarding lets a client on PoP A </tspan><tspan x="0" y="41.82">reach an Origin registered only on PoP B.</tspan></text>
+      </g>
+      <g transform="translate(20, 204)">
+        <text font-family="Inter" font-size="12" font-weight="500" fill="#000000" fill-opacity="0.5" letter-spacing="-0.13" xml:space="preserve"><tspan x="0" y="12.37">Multi-Region Rule</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(174, 189.5)">
+      <g>
+        <path d="M191 0L191 19C191 29.49 182.49 38 172 38L14.78 38C6.62 38 0 44.62 0 52.78L0 67.55" fill="none" stroke="#6366F1" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 4"/>
+        <path d="M0 76.55L5.77 66.55L-5.77 66.55Z" fill="#6366F1"/>
+      </g>
+      <g transform="translate(45.5, 26)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(365, 189.5)">
+      <g>
+        <path d="M0 0L0 19C0 29.49 8.51 38 19 38L180.22 38C188.38 38 195 44.62 195 52.78L195 67.55" fill="none" stroke="#6366F1" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 4"/>
+        <path d="M195 76.55L200.77 66.55L189.23 66.55Z" fill="#6366F1"/>
+      </g>
+      <g transform="translate(47.5, 26)">
+        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      </g>
+    </g>
+    <g transform="translate(290.1, 297.5)">
+      <rect width="154" height="41" fill="none" stroke="#6366F1" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="5 4"/>
+      <rect width="154" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      <g transform="translate(8.5, 8.5)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.36" y="17.82">Cross-Edge Mesh</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(174, 370.05)">
+      <g>
+        <path d="M191 104.83L191 76.95C191 63.7 180.25 52.95 167 52.95L135 52.95M56 52.95L20.85 52.95C9.34 52.95 0 43.62 0 32.1L0 11.25" fill="none" stroke="#D97706" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M0 0L-7.22 12.5L7.22 12.5Z" fill="#D97706"/>
+      </g>
+      <g transform="translate(56, 32.45)">
+        <rect width="79" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(64.5, 40.95)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.12" y="17.82">conn 0,1</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(365, 370.05)">
+      <g>
+        <path d="M0 104.83L0 76.95C0 63.7 10.75 52.95 24 52.95L55.5 52.95M139.5 52.95L174.15 52.95C185.66 52.95 195 43.62 195 32.1L195 11.25" fill="none" stroke="#D97706" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M195 0L187.78 12.5L202.22 12.5Z" fill="#D97706"/>
+      </g>
+      <g transform="translate(55.5, 32.45)">
+        <rect width="84" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(64, 40.95)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.42" y="17.82">conn 2,3</tspan></text>
+      </g>
+    </g>
+  </g>
+  <g>
+    <rect width="1530" height="112" rx="16" ry="16" fill="#0F172A"/>
+    <g clip-path="url(#clip8)">
+      <g transform="translate(32, 24)">
+        <text font-family="Inter" font-size="26" font-weight="700" fill="#F8FAFC" xml:space="preserve"><tspan x="0" y="24.96">05 Multi-PoP Mesh, Kubernetes &amp; Deployment</tspan></text>
+      </g>
+      <g transform="translate(32, 64)">
+        <text font-family="Inter" font-size="14" fill="#CBD5E1" xml:space="preserve"><tspan x="0" y="13.59">Cross-PoP Edge Mesh (core/mesh.rs, edge/mesh.rs) · Kubernetes Ingress Sync (tunneld-k8s) · Docker &amp; systemd Deployment</tspan></text>
+      </g>
+    </g>
+  </g>
+  <g transform="translate(790, 140)">
+    <rect width="740" height="1000" rx="20" ry="20" fill="#FFFFFF"/>
+    <path d="M20 0L720 0A20 20 0 0 1 740 20L740 980A20 20 0 0 1 720 1000L20 1000A20 20 0 0 1 0 980L0 20A20 20 0 0 1 20 0Z" fill="none" stroke="#CBD5E1" stroke-width="2" clip-path="url(#clip9)"/>
+    <g transform="translate(28, 24)">
+      <text font-family="Inter" font-size="20" font-weight="700" fill="#0F172A" xml:space="preserve"><tspan x="0" y="19.28">tunneld Multi-PoP Mesh &amp; Kubernetes Sync Architecture</tspan></text>
+    </g>
+    <g transform="translate(28, 68)">
+      <text font-family="Inter" font-size="15" fill="#334155" xml:space="preserve"><tspan x="0" y="14.46">1. Multi-PoP Peer Directory &amp; Gossip (crates/core/src/mesh.rs, crates/edge/src/mesh.rs):</tspan><tspan x="0" y="32.46">   • Each tunneld-edge PoP maintains local tunnel registrations plus a peer PoP directory.</tspan><tspan x="0" y="50.46">   • When an eyeball lands on PoP A for a tunnel registered on PoP B, PoP A forwards the stream </tspan><tspan x="0" y="68.46">over edge-to-edge mesh transport with hop/loop protection.</tspan><tspan x="0" y="86.46">   • EdgeConfig supports multi-PoP peer lists, Anycast/region tags, and peer health selection.</tspan><tspan x="0" y="122.46">2. Kubernetes Ingress Controller (crates/k8s, crates/edge/src/k8s.rs):</tspan><tspan x="0" y="140.46">   • Watches Kubernetes Ingress resources filtered by ingress_class and tunneld.io/tunnel-id </tspan><tspan x="0" y="158.46">annotation.</tspan><tspan x="0" y="176.46">   • Reconciles hostname-to-tunnel mappings and removes stale hosts when Ingresses are </tspan><tspan x="0" y="194.46">deleted.</tspan><tspan x="0" y="212.46">   • Pushes synchronized host tables to tunneld-edge nodes.</tspan><tspan x="0" y="248.46">3. Production Deployment Topologies:</tspan><tspan x="0" y="266.46">   • Edge PoPs: stateless Anycast/DNS-SRV-fronted tunneld-edge nodes behind TLS/QUIC load </tspan><tspan x="0" y="284.46">balancers.</tspan><tspan x="0" y="302.46">   • Origin Connectors: HA pairs/fleets of tunneld-origin running as systemd units, containers, or </tspan><tspan x="0" y="320.46">Kubernetes sidecars/Deployments with zero inbound ports.</tspan><tspan x="0" y="338.46">   • Clients: tunneld-client CLI / L3 TUN daemon for private CIDR &amp; bastion access.</tspan></text>
+    </g>
+  </g>
+</svg>
