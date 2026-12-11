@@ -960,12 +960,16 @@ fn load_ca_certs_into_store(ca: &str, roots: &mut rustls::RootCertStore) -> anyh
     }
     if added == 0 {
         tracing::error!(ca, "no ca_pool certificates could be added to root store");
-        return Err(anyhow::anyhow!("no ca_pool certificates could be added to root store"));
+        return Err(anyhow::anyhow!(
+            "no ca_pool certificates could be added to root store"
+        ));
     }
     Ok(())
 }
 
-fn build_tls_config_for_rule(rule: &crate::ingress::IngressRule) -> anyhow::Result<rustls::ClientConfig> {
+fn build_tls_config_for_rule(
+    rule: &crate::ingress::IngressRule,
+) -> anyhow::Result<rustls::ClientConfig> {
     tunneld_core::tls::install_crypto();
     if rule.no_tls_verify {
         // Insecure mode disables all certificate and hostname verification.
@@ -1029,8 +1033,8 @@ fn upstream_client_for_rule(rule: &crate::ingress::IngressRule) -> anyhow::Resul
     if let Some(name) = &rule.origin_server_name {
         match rustls::pki_types::ServerName::try_from(name.clone()) {
             Ok(sn) => {
-                builder =
-                    builder.with_server_name_resolver(hyper_rustls::FixedServerNameResolver::new(sn));
+                builder = builder
+                    .with_server_name_resolver(hyper_rustls::FixedServerNameResolver::new(sn));
             }
             Err(e) => {
                 tracing::error!(%e, sni = %name, "invalid origin_server_name (SNI)");
