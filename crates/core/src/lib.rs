@@ -3,6 +3,9 @@
 pub mod audit;
 pub mod auth;
 pub mod config;
+pub mod control_sync;
+pub use arc_swap::ArcSwap;
+pub use control_sync::*;
 pub mod dns;
 pub mod jwt;
 pub use dns::*;

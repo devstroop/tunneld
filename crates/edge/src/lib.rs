@@ -51,6 +51,7 @@ pub use tunneld_core::acme;
 pub use tunneld_core::config::AcmeConfig;
 pub use tunneld_core::config::TlsRoutingMode;
 pub use tunneld_core::tls::parse_sni_from_client_hello;
+pub use tunneld_proto::EdgeSnapshot;
 
 pub fn crate_name() -> &'static str {
     "edge"

@@ -1043,3 +1043,131 @@ mod cert_reload_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+// ---------------------------------------------------------------------------
+// mTLS helpers for control-sync
+// ---------------------------------------------------------------------------
+
+use anyhow::Result;
+use std::io::Cursor;
+
+pub fn mtls_client_config_pem(
+    ca_cert_pem: &str,
+    client_cert_pem: &str,
+    client_key_pem: &str,
+) -> Result<Arc<ClientConfig>> {
+    install_crypto();
+    let mut ca_reader = Cursor::new(ca_cert_pem.as_bytes());
+    let ca_certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut ca_reader)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| anyhow::anyhow!("ca cert parse: {e}"))?;
+    let mut roots = rustls::RootCertStore::empty();
+    for c in ca_certs {
+        roots.add(c).map_err(|e| anyhow::anyhow!("add root: {e}"))?;
+    }
+    let mut cert_reader = Cursor::new(client_cert_pem.as_bytes());
+    let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut cert_reader)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| anyhow::anyhow!("client cert parse: {e}"))?;
+    let mut key_reader = Cursor::new(client_key_pem.as_bytes());
+    let key = rustls_pemfile::private_key(&mut key_reader)
+        .map_err(|e| anyhow::anyhow!("client key parse: {e}"))?
+        .ok_or_else(|| anyhow::anyhow!("no private key found"))?;
+    let cfg = ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_client_auth_cert(certs, key)
+        .map_err(|e| anyhow::anyhow!("client auth: {e}"))?;
+    Ok(Arc::new(cfg))
+}
+
+pub fn mtls_server_config_pem(
+    ca_cert_pem: &str,
+    server_cert_pem: &str,
+    server_key_pem: &str,
+) -> Result<Arc<ServerConfig>> {
+    install_crypto();
+    let mut ca_reader = Cursor::new(ca_cert_pem.as_bytes());
+    let ca_certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut ca_reader)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| anyhow::anyhow!("ca cert parse: {e}"))?;
+    let mut roots = rustls::RootCertStore::empty();
+    for c in ca_certs {
+        roots.add(c).map_err(|e| anyhow::anyhow!("add root: {e}"))?;
+    }
+    let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots))
+        .build()
+        .map_err(|e| anyhow::anyhow!("client verifier: {e}"))?;
+    let mut cert_reader = Cursor::new(server_cert_pem.as_bytes());
+    let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut cert_reader)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| anyhow::anyhow!("server cert parse: {e}"))?;
+    let mut key_reader = Cursor::new(server_key_pem.as_bytes());
+    let key = rustls_pemfile::private_key(&mut key_reader)
+        .map_err(|e| anyhow::anyhow!("server key parse: {e}"))?
+        .ok_or_else(|| anyhow::anyhow!("no private key found"))?;
+    let cfg = ServerConfig::builder()
+        .with_client_cert_verifier(verifier)
+        .with_single_cert(certs, key)
+        .map_err(|e| anyhow::anyhow!("server cert: {e}"))?;
+    Ok(Arc::new(cfg))
+}
+
+// Aliases
+pub fn mtls_client_config_from_pem(
+    ca_cert_pem: &str,
+    client_cert_pem: &str,
+    client_key_pem: &str,
+) -> Result<Arc<ClientConfig>> {
+    mtls_client_config_pem(ca_cert_pem, client_cert_pem, client_key_pem)
+}
+pub fn mtls_server_config_from_pem(
+    ca_cert_pem: &str,
+    server_cert_pem: &str,
+    server_key_pem: &str,
+) -> Result<Arc<ServerConfig>> {
+    mtls_server_config_pem(ca_cert_pem, server_cert_pem, server_key_pem)
+}
+pub fn control_sync_client_config(
+    ca_cert_pem: &str,
+    client_cert_pem: &str,
+    client_key_pem: &str,
+) -> Result<Arc<ClientConfig>> {
+    mtls_client_config_pem(ca_cert_pem, client_cert_pem, client_key_pem)
+}
+pub fn control_sync_server_config(
+    ca_cert_pem: &str,
+    server_cert_pem: &str,
+    server_key_pem: &str,
+) -> Result<Arc<ServerConfig>> {
+    mtls_server_config_pem(ca_cert_pem, server_cert_pem, server_key_pem)
+}
+
+// Additional control-sync mTLS aliases
+pub fn mtls_client_config_from_pem_str(
+    ca: &str,
+    cert: &str,
+    key: &str,
+) -> Result<Arc<ClientConfig>> {
+    mtls_client_config_pem(ca, cert, key)
+}
+pub fn mtls_server_config_from_pem_str(
+    ca: &str,
+    cert: &str,
+    key: &str,
+) -> Result<Arc<ServerConfig>> {
+    mtls_server_config_pem(ca, cert, key)
+}
+pub fn control_sync_mtls_client_config(
+    ca: &str,
+    cert: &str,
+    key: &str,
+) -> Result<Arc<ClientConfig>> {
+    mtls_client_config_pem(ca, cert, key)
+}
+pub fn control_sync_mtls_server_config(
+    ca: &str,
+    cert: &str,
+    key: &str,
+) -> Result<Arc<ServerConfig>> {
+    mtls_server_config_pem(ca, cert, key)
+}

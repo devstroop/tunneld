@@ -761,10 +761,21 @@ pub struct EdgeState {
     pub anycast_addr: Arc<std::sync::Mutex<Option<String>>>,
     /// Peer list alias.
     pub peer_list: Arc<std::sync::Mutex<Vec<crate::mesh::Peer>>>,
+    /// Shared control-sync snapshot (ArcSwap for lock-free reads). Canonical
+    /// storage; `edge_snapshot` and `control_snapshot` are clones of the SAME
+    /// underlying ArcSwap, so a store through any alias is visible through all
+    /// of them. Do not replace one alias independently.
+    pub snapshot: Arc<arc_swap::ArcSwap<tunneld_proto::EdgeSnapshot>>,
+    /// Alias for `snapshot` (same underlying ArcSwap).
+    pub edge_snapshot: Arc<arc_swap::ArcSwap<tunneld_proto::EdgeSnapshot>>,
+    /// Alias for `snapshot` (same underlying ArcSwap).
+    pub control_snapshot: Arc<arc_swap::ArcSwap<tunneld_proto::EdgeSnapshot>>,
+    /// Shared guard consolidating monotonic version gating with core.
+    /// Authoritative source of truth for the last applied snapshot version.
+    pub snapshot_guard: std::sync::Arc<tunneld_core::SnapshotVersionGuard>,
 }
 
 static TENANT_REGISTRATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 impl EdgeState {
     pub fn new() -> Self {
         let cordoned = Arc::new(AtomicBool::new(false));
@@ -782,6 +793,9 @@ impl EdgeState {
         let mesh = Arc::new(crate::mesh::Mesh::new());
         let peers = mesh.peers_handle();
         let peer_list = peers.clone();
+        let shared_snapshot = Arc::new(arc_swap::ArcSwap::from_pointee(
+            tunneld_proto::EdgeSnapshot::default(),
+        ));
         let anycast_address = mesh.anycast_handle();
         let anycast_addr = anycast_address.clone();
         let admin_registry = crate::admin::Registry {
@@ -847,6 +861,10 @@ impl EdgeState {
             anycast_address,
             anycast_addr,
             peer_list,
+            snapshot: shared_snapshot.clone(),
+            edge_snapshot: shared_snapshot.clone(),
+            control_snapshot: shared_snapshot,
+            snapshot_guard: std::sync::Arc::new(tunneld_core::SnapshotVersionGuard::default()),
         }
     }
 
@@ -1461,5 +1479,31 @@ impl EdgeState {
     }
     pub fn target_allowed(&self, target: &str) -> bool {
         tunneld_core::target_allowed(target, &self.effective_allowed_targets())
+    }
+}
+
+impl EdgeState {
+    pub fn control_snapshot_load(&self) -> Arc<tunneld_proto::EdgeSnapshot> {
+        self.snapshot.load_full()
+    }
+
+    pub fn apply_control_snapshot(
+        &self,
+        incoming: tunneld_proto::EdgeSnapshot,
+        key: &[u8],
+    ) -> Result<(), tunneld_core::ControlSyncError> {
+        // Delegate signature verification + monotonic gating + store to core.
+        // The guard's atomic accept() is the synchronization point; no global
+        // lock is needed.
+        tunneld_core::apply_edge_snapshot(&self.snapshot, incoming, key, &self.snapshot_guard)?;
+        Ok(())
+    }
+
+    pub fn apply_snapshot(
+        &self,
+        incoming: tunneld_proto::EdgeSnapshot,
+        key: &[u8],
+    ) -> Result<(), tunneld_core::ControlSyncError> {
+        self.apply_control_snapshot(incoming, key)
     }
 }

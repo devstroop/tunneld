@@ -48,7 +48,8 @@ http = "1"
 futures = "0.3"
 metrics-exporter-prometheus.workspace = true
 quinn.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
+hmac = "0.13"
 argon2 = { version = "0.6", features = ["default"] }
 jsonwebtoken.workspace = true
 webpki-roots = { version = "1", optional = true }
