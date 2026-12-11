@@ -707,6 +707,8 @@ pub struct EdgeState {
     pub jwt_policy: Arc<std::sync::Mutex<Option<tunneld_core::jwt::JwtPolicy>>>,
     /// Audit log for policy decisions.
     pub audit_log: Arc<crate::admin::AuditLog>,
+    /// Per-app host:port target ACL allowlist (empty = allow all).
+    pub allowed_targets: Vec<String>,
     /// Concurrent stream/request limiter for eyeball backpressure.
     pub stream_limiter: Arc<tunneld_core::backpressure::StreamLimiter>,
     // TCP/SOCKS/Bastion (tcp_edge) specific.
@@ -781,7 +783,8 @@ impl EdgeState {
             access_token_hash_str: Arc::new(std::sync::Mutex::new(None)),
             policy_engine: Arc::new(crate::policy::PolicyEngine::new()),
             jwt_policy: Arc::new(std::sync::Mutex::new(None)),
-            audit_log: Arc::new(crate::admin::AuditLog::default()),
+            audit_log: crate::edge_audit_log(),
+            allowed_targets: Vec::new(),
             stream_limiter: Arc::new(tunneld_core::backpressure::StreamLimiter::new(4096)),
             tcp_target: None,
             expected_account_tag: None,
@@ -844,6 +847,14 @@ impl EdgeState {
         let stream_limit = config.stream_limit();
         state.stream_limiter =
             Arc::new(tunneld_core::backpressure::StreamLimiter::new(stream_limit));
+        // Target ACLs from config (plus env overrides).
+        let mut allowed = config.effective_allowed_targets();
+        for t in tunneld_core::allowed_targets_from_env() {
+            if !allowed.contains(&t) {
+                allowed.push(t);
+            }
+        }
+        state.allowed_targets = allowed;
         // Multi-PoP mesh config.
         for p in &config.peers {
             let canonical = canonicalize_peer(p);
@@ -1314,5 +1325,14 @@ fn canonicalize_peer(p: &str) -> String {
         p.trim().to_string()
     } else {
         s
+    }
+}
+
+impl EdgeState {
+    pub fn effective_allowed_targets(&self) -> Vec<String> {
+        self.allowed_targets.clone()
+    }
+    pub fn target_allowed(&self, target: &str) -> bool {
+        tunneld_core::target_allowed(target, &self.effective_allowed_targets())
     }
 }
