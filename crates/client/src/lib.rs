@@ -13,8 +13,8 @@ use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 use tunneld_core::tls::dev_client_config;
 use tunneld_proto::{
-    self, decode_datagram, encode, encode_datagram, ClientOpen, ClientOpenAck, Envelope,
-    MessageKind,
+    self, decode, decode_datagram, encode, encode_datagram, ClientOpen, ClientOpenAck, Envelope,
+    L3Packet, MessageKind,
 };
 
 #[derive(Default)]
@@ -78,58 +78,70 @@ async fn run_quic(edge: SocketAddr, listen: SocketAddr, target: String) -> Resul
     let next_sid = Arc::new(AtomicU64::new(1));
 
     // Optional L3/TUN forwarding (env-gated).
-    let l3_tun: Option<std::sync::Arc<tunneld_core::tun::TunDevice>> =
-        if std::env::var("TUNNELD_L3_ENABLED").ok().as_deref() == Some("1")
-            && tunneld_core::tun::is_supported()
-        {
-            if let Err(e) = tunneld_core::tun::check_privileges() {
-                tracing::warn!(%e, "L3 disabled: insufficient privileges");
-                None
-            } else {
-                let cfg = tunneld_core::tun::TunConfig {
-                    name: std::env::var("TUNNELD_L3_IFACE")
-                        .unwrap_or_else(|_| "tun-tunneld".into()),
-                    address: std::env::var("TUNNELD_L3_IP")
-                        .ok()
-                        .and_then(|s| s.parse().ok())
-                        .unwrap_or_else(|| "10.0.0.2".parse().unwrap()),
-                    prefix_len: 24,
-                    mtu: 1500,
-                    enabled: true,
-                };
-                match tunneld_core::tun::TunDevice::open(&cfg).await {
-                    Ok(dev) => {
-                        let tun = std::sync::Arc::new(dev);
-                        let tun2 = tun.clone();
-                        let conn_t = conn.clone();
-                        tokio::spawn(async move {
-                            loop {
-                                let pkt = tun2.read_packet().await;
-                                match pkt {
-                                    Ok(p) => {
-                                        let frame = encode_datagram(0, &p);
-                                        if let Err(e) = conn_t.send_datagram(Bytes::from(frame)) {
-                                            warn!(%e, "failed to send L3 datagram to edge");
+    let l3_tun: Option<std::sync::Arc<tunneld_core::tun::TunDevice>> = if std::env::var(
+        "TUNNELD_L3_ENABLED",
+    )
+    .ok()
+    .as_deref()
+        == Some("1")
+        && tunneld_core::tun::is_supported()
+    {
+        if let Err(e) = tunneld_core::tun::check_privileges() {
+            tracing::warn!(%e, "L3 disabled: insufficient privileges");
+            None
+        } else {
+            let cfg = tunneld_core::tun::TunConfig {
+                name: std::env::var("TUNNELD_L3_IFACE").unwrap_or_else(|_| "tun-tunneld".into()),
+                address: std::env::var("TUNNELD_L3_IP")
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or_else(|| "10.0.0.2".parse().unwrap()),
+                prefix_len: 24,
+                mtu: 1500,
+                enabled: true,
+            };
+            match tunneld_core::tun::TunDevice::open(&cfg).await {
+                Ok(dev) => {
+                    let tun = std::sync::Arc::new(dev);
+                    let tun2 = tun.clone();
+                    let conn_t = conn.clone();
+                    tokio::spawn(async move {
+                        loop {
+                            let pkt = tun2.read_packet().await;
+                            match pkt {
+                                Ok(p) => {
+                                    let lp = L3Packet { bytes: p };
+                                    match encode(&lp) {
+                                        Ok(payload) => {
+                                            let frame = encode_datagram(0, &payload);
+                                            if let Err(e) = conn_t.send_datagram(Bytes::from(frame))
+                                            {
+                                                warn!(%e, "failed to send L3 datagram to edge");
+                                            }
+                                        }
+                                        Err(e) => {
+                                            warn!(%e, "failed to encode L3 packet; dropping TUN packet");
                                         }
                                     }
-                                    Err(e) => {
-                                        warn!(%e, "L3 TUN read failed; stopping forwarding");
-                                        break;
-                                    }
+                                }
+                                Err(e) => {
+                                    warn!(%e, "L3 TUN read failed; stopping forwarding");
+                                    break;
                                 }
                             }
-                        });
-                        Some(tun)
-                    }
-                    Err(e) => {
-                        tracing::warn!(%e, "L3 disabled: failed to open TUN");
-                        None
-                    }
+                        }
+                    });
+                    Some(tun)
+                }
+                Err(e) => {
+                    tracing::warn!(%e, "L3 disabled: failed to open TUN");
+                    None
                 }
             }
-        } else {
-            None
-        };
+        }
+    } else {
+        None
+    };
 
     // recv datagrams -> local
     let conn_r = conn.clone();
@@ -142,8 +154,21 @@ async fn run_quic(edge: SocketAddr, listen: SocketAddr, target: String) -> Resul
                 Ok(data) => {
                     if let Some((sid, payload)) = decode_datagram(&data) {
                         if sid == 0 {
-                            if let Some(tun) = &l3_r {
-                                let _ = tun.write_packet(payload).await;
+                            if let Ok(lp) = decode::<L3Packet>(payload) {
+                                if let Some(tun) = &l3_r {
+                                    let _ = tun.write_packet(&lp.bytes).await;
+                                }
+                            } else if let Some(tun) = &l3_r {
+                                // Only treat truly raw IP packets as TUN writes;
+                                // drop anything that is not a recognizable IP
+                                // packet to avoid writing framed envelopes.
+                                if !payload.is_empty()
+                                    && (payload[0] >> 4 == 4 || payload[0] >> 4 == 6)
+                                {
+                                    let _ = tun.write_packet(payload).await;
+                                } else {
+                                    warn!("dropping non-IP L3 datagram on client");
+                                }
                             }
                             continue;
                         }

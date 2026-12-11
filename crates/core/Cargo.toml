@@ -45,3 +45,6 @@ subtle = "2"
 rand = "0.8"
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wintun = "0.5"

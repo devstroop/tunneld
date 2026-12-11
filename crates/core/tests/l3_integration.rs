@@ -112,3 +112,31 @@ async fn privileged_tun_e2e() {
     let _ = tokio::time::timeout(std::time::Duration::from_millis(200), dev.read_packet()).await;
     println!("TUN device {} opened successfully", dev.name());
 }
+
+#[test]
+fn multi_origin_l3_packet_routing() {
+    use tunneld_core::route::RouteTable;
+    use tunneld_proto::{decode, encode, packet::IpPacket, L3Packet};
+
+    let mut table = RouteTable::new();
+    table.add_mesh_route("10.1.0.0/16", "10.0.0.2".parse().unwrap(), 5);
+    table.add_mesh_route("10.2.0.0/16", "10.0.0.3".parse().unwrap(), 5);
+
+    for (dst_ip, expected_gw) in [([10u8, 1, 2, 3], "10.0.0.2"), ([10u8, 2, 9, 9], "10.0.0.3")] {
+        let mut bytes = vec![0u8; 20];
+        bytes[0] = 0x45;
+        bytes[2] = 0;
+        bytes[3] = 20;
+        bytes[12..16].copy_from_slice(&[10, 0, 0, 9]);
+        bytes[16..20].copy_from_slice(&dst_ip);
+        let ip = IpPacket::parse(&bytes).unwrap();
+        let lp = L3Packet {
+            bytes: ip.to_bytes(),
+        };
+        let encoded = encode(&lp).unwrap();
+        let decoded: L3Packet = decode(&encoded).unwrap();
+        let inner = IpPacket::parse(&decoded.bytes).unwrap();
+        let route = table.lookup(inner.dst()).unwrap();
+        assert_eq!(route.gateway.unwrap().to_string(), expected_gw);
+    }
+}

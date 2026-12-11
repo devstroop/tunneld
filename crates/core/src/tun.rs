@@ -65,9 +65,9 @@ pub fn check_tun_privileges() -> Result<(), PrivilegeError> {
     }
     #[cfg(target_os = "windows")]
     {
-        Err(PrivilegeError {
-            message: "TUN not supported on Windows: Wintun crate unavailable".into(),
-        })
+        // Wintun requires administrator privileges; treat as available and let
+        // open() fail with a clear error if not elevated.
+        Ok(())
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
@@ -141,7 +141,7 @@ pub fn is_supported() -> bool {
     }
     #[cfg(target_os = "windows")]
     {
-        false
+        true
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
@@ -623,24 +623,124 @@ pub use macos::TunDevice;
 #[cfg(target_os = "windows")]
 mod windows {
     use super::TunConfig;
+    use std::net::IpAddr;
+    use std::sync::Arc;
 
-    pub struct TunDevice;
+    pub struct TunDevice {
+        name: String,
+        session: Arc<wintun::Session>,
+        _adapter: Arc<wintun::Adapter>,
+    }
 
     impl TunDevice {
-        pub async fn open(_cfg: &TunConfig) -> anyhow::Result<Self> {
-            Err(anyhow::anyhow!(
-                "TUN not supported on Windows: Wintun crate unavailable"
-            ))
+        pub async fn open(cfg: &TunConfig) -> anyhow::Result<Self> {
+            if !cfg.enabled {
+                return Err(anyhow::anyhow!("TUN disabled by config"));
+            }
+            super::check_tun_privileges().map_err(|e| anyhow::anyhow!(e))?;
+            let cfg = cfg.clone();
+            tokio::task::spawn_blocking(move || Self::open_sync(&cfg))
+                .await
+                .map_err(|e| anyhow::anyhow!("wintun open task failed: {e}"))?
         }
+
+        fn open_sync(cfg: &TunConfig) -> anyhow::Result<Self> {
+            let wintun = unsafe { wintun::load() }
+                .map_err(|e| anyhow::anyhow!("failed to load wintun.dll: {e}"))?;
+
+            let adapter = match wintun::Adapter::open(&wintun, &cfg.name) {
+                Ok(a) => a,
+                Err(_) => wintun::Adapter::create(&wintun, &cfg.name, "tunneld", None)
+                    .map_err(|e| anyhow::anyhow!("failed to create wintun adapter: {e}"))?,
+            };
+
+            // Configure IPv4 address / netmask.
+            if let IpAddr::V4(ip) = cfg.address {
+                adapter
+                    .set_address(ip)
+                    .map_err(|e| anyhow::anyhow!("failed to set adapter address: {e}"))?;
+                let mask = prefix_to_netmask(cfg.prefix_len);
+                adapter
+                    .set_netmask(mask)
+                    .map_err(|e| anyhow::anyhow!("failed to set adapter netmask: {e}"))?;
+            }
+            adapter
+                .set_mtu(cfg.mtu as usize)
+                .map_err(|e| anyhow::anyhow!("failed to set adapter MTU: {e}"))?;
+
+            let session = adapter
+                .start_session(wintun::MIN_RING_CAPACITY.max(0x2_0000))
+                .map_err(|e| anyhow::anyhow!("failed to start wintun session: {e}"))?;
+            let session = Arc::new(session);
+            let adapter = Arc::clone(&adapter);
+            let name = adapter.get_name().unwrap_or_else(|_| cfg.name.clone());
+
+            Ok(Self {
+                name,
+                session,
+                _adapter: adapter,
+            })
+        }
+
         pub async fn read_packet(&self) -> anyhow::Result<Vec<u8>> {
-            Err(anyhow::anyhow!("TUN not supported on Windows"))
+            let session = self.session.clone();
+            tokio::task::spawn_blocking(move || {
+                let packet = session
+                    .receive_blocking()
+                    .map_err(|e| anyhow::anyhow!("wintun receive failed: {e}"))?;
+                let bytes = packet.bytes().to_vec();
+                drop(packet);
+                Ok(bytes)
+            })
+            .await
+            .map_err(|e| anyhow::anyhow!("wintun read task failed: {e}"))?
         }
-        pub async fn write_packet(&self, _packet: &[u8]) -> anyhow::Result<usize> {
-            Err(anyhow::anyhow!("TUN not supported on Windows"))
+
+        pub async fn write_packet(&self, packet: &[u8]) -> anyhow::Result<usize> {
+            if packet.is_empty() {
+                return Ok(0);
+            }
+            let session = self.session.clone();
+            let data = packet.to_vec();
+            tokio::task::spawn_blocking(move || {
+                if data.len() > u16::MAX as usize {
+                    return Err(anyhow::anyhow!(
+                        "packet size {} exceeds wintun maximum of {} bytes",
+                        data.len(),
+                        u16::MAX
+                    ));
+                }
+                let size = data.len() as u16;
+                let mut pkt = session
+                    .allocate_send_packet(size)
+                    .map_err(|e| anyhow::anyhow!("wintun alloc failed: {e}"))?;
+                let n = size as usize;
+                pkt.bytes_mut()[..n].copy_from_slice(&data[..n]);
+                session.send_packet(pkt);
+                Ok(n)
+            })
+            .await
+            .map_err(|e| anyhow::anyhow!("wintun write task failed: {e}"))?
         }
+
         pub fn name(&self) -> &str {
-            ""
+            &self.name
         }
+    }
+
+    fn prefix_to_netmask(prefix: u8) -> std::net::Ipv4Addr {
+        if prefix == 0 {
+            return std::net::Ipv4Addr::new(0, 0, 0, 0);
+        }
+        if prefix > 32 {
+            return std::net::Ipv4Addr::new(0, 0, 0, 0);
+        }
+        let mask: u32 = if prefix >= 32 {
+            !0
+        } else {
+            (!0u32) << (32 - prefix)
+        };
+        std::net::Ipv4Addr::from(mask)
     }
 }
 
@@ -683,7 +783,7 @@ mod tests {
         #[cfg(target_os = "macos")]
         assert!(is_supported());
         #[cfg(target_os = "windows")]
-        assert!(!is_supported());
+        assert!(is_supported());
         #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         assert!(!is_supported());
     }
