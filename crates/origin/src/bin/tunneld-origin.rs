@@ -286,6 +286,7 @@ async fn main() -> anyhow::Result<()> {
             tracker: mgmt_tracker.clone(),
             ingress: Some(mgmt_ingress.clone()),
             reload_status: Some(mgmt_reload.clone()),
+            pop_candidates: Vec::new(),
         };
         let mut sup_handle = tokio::spawn(async move { supervisor.run().await });
 
