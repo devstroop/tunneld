@@ -550,7 +550,7 @@ static HEALTH_HTTP_CLIENT: std::sync::OnceLock<
     >,
 > = std::sync::OnceLock::new();
 
-fn health_http_client() -> std::sync::Arc<
+pub fn health_http_client() -> std::sync::Arc<
     hyper_util::client::legacy::Client<
         hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
         http_body_util::Full<bytes::Bytes>,

@@ -18,6 +18,7 @@ tunneld-proto = { path = "../proto" }
 tunneld-core = { path = "../core" }
 tokio.workspace = true
 tokio-util.workspace = true
+tokio-rustls = "0.26"
 bytes.workspace = true
 serde.workspace = true
 serde_json = "1"
