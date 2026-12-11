@@ -281,6 +281,62 @@ impl SniCertResolver {
         Ok(())
     }
 
+    pub fn load_cert_pem(
+        &self,
+        cert_pem: &str,
+        key_pem: &str,
+        names: &[String],
+    ) -> anyhow::Result<()> {
+        install_crypto();
+        let mut cert_reader = std::io::BufReader::new(cert_pem.as_bytes());
+        let certs: Vec<CertificateDer<'static>> =
+            rustls_pemfile::certs(&mut cert_reader).collect::<Result<Vec<_>, _>>()?;
+        let mut key_reader = std::io::BufReader::new(key_pem.as_bytes());
+        let key = rustls_pemfile::private_key(&mut key_reader)?
+            .ok_or_else(|| anyhow::anyhow!("no private key found"))?;
+        let provider = match rustls::crypto::CryptoProvider::get_default().cloned() {
+            Some(p) => p,
+            None => {
+                install_crypto();
+                rustls::crypto::CryptoProvider::get_default()
+                    .cloned()
+                    .ok_or_else(|| anyhow::anyhow!("no crypto provider"))?
+            }
+        };
+        let certified = rustls::sign::CertifiedKey::from_der(certs, key, &provider)?;
+        self.insert(names, Arc::new(certified));
+        Ok(())
+    }
+
+    // Aliases for hot-reload / provisioning.
+    pub fn load_pem(&self, cert_pem: &str, key_pem: &str, names: &[String]) -> anyhow::Result<()> {
+        self.load_cert_pem(cert_pem, key_pem, names)
+    }
+    pub fn insert_pem(
+        &self,
+        cert_pem: &str,
+        key_pem: &str,
+        names: &[String],
+    ) -> anyhow::Result<()> {
+        self.load_cert_pem(cert_pem, key_pem, names)
+    }
+    pub fn install_cert(
+        &self,
+        cert_pem: &str,
+        key_pem: &str,
+        names: &[String],
+    ) -> anyhow::Result<()> {
+        self.load_cert_pem(cert_pem, key_pem, names)
+    }
+    pub fn provision_cert(
+        &self,
+        cert_pem: &str,
+        key_pem: &str,
+        names: &[String],
+    ) -> anyhow::Result<()> {
+        self.load_cert_pem(cert_pem, key_pem, names)
+    }
+
     pub fn load_dir(&self, dir: &std::path::Path) -> anyhow::Result<usize> {
         self.set_dir(dir.to_path_buf());
         // load all cert/key pairs: *.crt/*.key or *.pem
@@ -357,6 +413,24 @@ impl SniCertResolver {
         } else {
             Ok(0)
         }
+    }
+
+    // Hot-reload aliases (ACME / file watcher friendly).
+    pub fn reload_certificates(&self) -> anyhow::Result<usize> {
+        self.reload()
+    }
+    pub fn reload_from_dir(&self, dir: &std::path::Path) -> anyhow::Result<usize> {
+        self.set_dir(dir.to_path_buf());
+        self.reload()
+    }
+    pub fn hot_reload(&self) -> anyhow::Result<usize> {
+        self.reload()
+    }
+    pub fn refresh(&self) -> anyhow::Result<usize> {
+        self.reload()
+    }
+    pub fn reload_certs(&self) -> anyhow::Result<usize> {
+        self.reload()
     }
 
     pub fn default_key(&self, key: Arc<rustls::sign::CertifiedKey>) {
