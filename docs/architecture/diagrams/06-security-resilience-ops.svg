@@ -65,10 +65,10 @@
       <path d="M38.4 0L251.6 0C272.81 0 290 17.19 290 38.4L290 57.6C290 78.81 272.81 96 251.6 96L38.4 96C17.19 96 0 78.81 0 57.6L0 38.4C0 17.19 17.19 0 38.4 0Z"/>
     </clipPath>
     <clipPath id="clip21">
-      <path d="M0 24C0 10.75 58.2 0 130 0C201.8 0 260 10.75 260 24L260 86C260 99.25 201.8 110 130 110C58.2 110 0 99.25 0 86Z"/>
+      <path d="M0 24C0 10.75 60.44 0 135 0C209.56 0 270 10.75 270 24L270 112C270 125.25 209.56 136 135 136C60.44 136 0 125.25 0 112Z"/>
     </clipPath>
     <clipPath id="clip22">
-      <path d="M0 24C0 10.75 58.2 0 130 0C201.8 0 260 10.75 260 24L260 86C260 99.25 201.8 110 130 110C58.2 110 0 99.25 0 86Z"/>
+      <path d="M0 24C0 10.75 60.44 0 135 0C209.56 0 270 10.75 270 24L270 112C270 125.25 209.56 136 135 136C60.44 136 0 125.25 0 112Z"/>
     </clipPath>
     <clipPath id="clip23">
       <path d="M36 0L254 0C273.88 0 290 16.12 290 36L290 54C290 73.88 273.88 90 254 90L36 90C16.12 90 0 73.88 0 54L0 36C0 16.12 16.12 0 36 0Z"/>
@@ -76,7 +76,7 @@
     <clipPath id="clip24">
       <path d="M36 0L254 0C273.88 0 290 16.12 290 36L290 54C290 73.88 273.88 90 254 90L36 90C16.12 90 0 73.88 0 54L0 36C0 16.12 16.12 0 36 0Z"/>
     </clipPath>
-    <filter id="fx25" x="-10" y="-2" width="260" height="260" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+    <filter id="fx25" x="-10" y="-2" width="436" height="260" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
       <feFlood flood-opacity="0" result="BackgroundImageFix"/>
       <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
       <feOffset in="hardAlpha" dx="0" dy="2.5" result="fx25_offset1"/>
@@ -352,16 +352,16 @@
     <rect width="750" height="1000" rx="20" ry="20" fill="#FFFFFF"/>
     <path d="M20 0L730 0A20 20 0 0 1 750 20L750 980A20 20 0 0 1 730 1000L20 1000A20 20 0 0 1 0 980L0 20A20 20 0 0 1 20 0Z" fill="none" stroke="#CBD5E1" stroke-width="4" clip-path="url(#clip16)"/>
     <g transform="translate(28, 24)">
-      <text font-family="Inter" font-size="20" font-weight="700" fill="#0F172A" xml:space="preserve"><tspan x="0" y="19.28">8. Observability, Admin &amp; Mutating Control API</tspan></text>
+      <text font-family="Inter" font-size="20" font-weight="700" fill="#0F172A" xml:space="preserve"><tspan x="0" y="19.28">8. Control Admin API, Edge Probes &amp; Ops</tspan></text>
     </g>
     <g transform="translate(28, 52)">
-      <text font-family="Inter" font-size="13" fill="#64748B" xml:space="preserve"><tspan x="0" y="12.73">admin.rs (Control API + AuditLog) · management.rs (/config, /connections, /reload) · metrics.rs</tspan></text>
+      <text font-family="Inter" font-size="13" fill="#64748B" xml:space="preserve"><tspan x="0" y="12.73">tunneld-control (Admin + AuditLog) · Thin Edge (/healthz /readyz /metrics) · Origin management.rs</tspan></text>
     </g>
     <g transform="translate(44, 115)">
-      <path d="M41.6 0L248.4 0C271.38 0 290 18.62 290 41.6L290 62.4C290 85.38 271.38 104 248.4 104L41.6 104C18.62 104 0 85.38 0 62.4L0 41.6C0 18.62 18.62 0 41.6 0Z" fill="#CCFBF1"/>
-      <path d="M41.6 0L248.4 0C271.38 0 290 18.62 290 41.6L290 62.4C290 85.38 271.38 104 248.4 104L41.6 104C18.62 104 0 85.38 0 62.4L0 41.6C0 18.62 18.62 0 41.6 0Z" fill="none" stroke="#0D9488" stroke-width="4" clip-path="url(#clip17)"/>
+      <path d="M41.6 0L248.4 0C271.38 0 290 18.62 290 41.6L290 62.4C290 85.38 271.38 104 248.4 104L41.6 104C18.62 104 0 85.38 0 62.4L0 41.6C0 18.62 18.62 0 41.6 0Z" fill="#E0E7FF"/>
+      <path d="M41.6 0L248.4 0C271.38 0 290 18.62 290 41.6L290 62.4C290 85.38 271.38 104 248.4 104L41.6 104C18.62 104 0 85.38 0 62.4L0 41.6C0 18.62 18.62 0 41.6 0Z" fill="none" stroke="#6366F1" stroke-width="4" stroke-dasharray="6 4" clip-path="url(#clip17)"/>
       <g transform="translate(16, 28)">
-        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="45.32" y="17.82">Edge Admin (GET/WS)</tspan><tspan x="30.12" y="41.82">/tunnels · /tenants · /usage</tspan></text>
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="11.93" y="17.82">tunneld-control (crates/control)</tspan><tspan x="31.98" y="41.82">/admin/* · /tenants · /audit</tspan></text>
       </g>
     </g>
     <g transform="translate(410, 115)">
@@ -372,10 +372,10 @@
       </g>
     </g>
     <g transform="translate(44, 290)">
-      <path d="M38.4 0L251.6 0C272.81 0 290 17.19 290 38.4L290 57.6C290 78.81 272.81 96 251.6 96L38.4 96C17.19 96 0 78.81 0 57.6L0 38.4C0 17.19 17.19 0 38.4 0Z" fill="#E0E7FF"/>
-      <path d="M38.4 0L251.6 0C272.81 0 290 17.19 290 38.4L290 57.6C290 78.81 272.81 96 251.6 96L38.4 96C17.19 96 0 78.81 0 57.6L0 38.4C0 17.19 17.19 0 38.4 0Z" fill="none" stroke="#6366F1" stroke-width="4" stroke-dasharray="6 4" clip-path="url(#clip19)"/>
+      <path d="M38.4 0L251.6 0C272.81 0 290 17.19 290 38.4L290 57.6C290 78.81 272.81 96 251.6 96L38.4 96C17.19 96 0 78.81 0 57.6L0 38.4C0 17.19 17.19 0 38.4 0Z" fill="#CCFBF1"/>
+      <path d="M38.4 0L251.6 0C272.81 0 290 17.19 290 38.4L290 57.6C290 78.81 272.81 96 251.6 96L38.4 96C17.19 96 0 78.81 0 57.6L0 38.4C0 17.19 17.19 0 38.4 0Z" fill="none" stroke="#0D9488" stroke-width="4" clip-path="url(#clip19)"/>
       <g transform="translate(8, 24)">
-        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="60.04" y="17.82">Mutating Control API</tspan><tspan x="32.67" y="41.82">POST /config /drain /cordon</tspan></text>
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="46.44" y="17.82">Thin Edge Local Surface</tspan><tspan x="35.05" y="41.82">/healthz · /readyz · /metrics</tspan></text>
       </g>
     </g>
     <g transform="translate(410, 290)">
@@ -386,11 +386,11 @@
       </g>
     </g>
     <g transform="translate(44, 480)">
-      <path d="M0 24C0 10.75 58.2 0 130 0C201.8 0 260 10.75 260 24L260 86C260 99.25 201.8 110 130 110C58.2 110 0 99.25 0 86Z" fill="#FFFFFF"/>
-      <path d="M0 24C0 10.75 58.2 0 130 0C201.8 0 260 10.75 260 24L260 86C260 99.25 201.8 110 130 110C58.2 110 0 99.25 0 86Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip21)"/>
-      <path d="M0 24C0 37.25 58.2 48 130 48C201.8 48 260 37.25 260 24" fill="none" stroke="#10B981" stroke-width="2" clip-path="url(#clip22)"/>
+      <path d="M0 24C0 10.75 60.44 0 135 0C209.56 0 270 10.75 270 24L270 112C270 125.25 209.56 136 135 136C60.44 136 0 125.25 0 112Z" fill="#FFFFFF"/>
+      <path d="M0 24C0 10.75 60.44 0 135 0C209.56 0 270 10.75 270 24L270 112C270 125.25 209.56 136 135 136C60.44 136 0 125.25 0 112Z" fill="none" stroke="#10B981" stroke-width="4" clip-path="url(#clip21)"/>
+      <path d="M0 24C0 37.25 60.44 48 135 48C209.56 48 270 37.25 270 24" fill="none" stroke="#10B981" stroke-width="2" clip-path="url(#clip22)"/>
       <g transform="translate(16, 64)">
-        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="40.2" y="17.82">Prometheus + Audit</tspan></text>
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="33.31" y="17.82">Central Audit &amp; Metrics</tspan><tspan x="23.64" y="41.82">ControlLog + Prometheus</tspan></text>
       </g>
     </g>
     <g transform="translate(410, 490)">
@@ -407,39 +407,43 @@
         <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="62.97" y="17.82">Remote Diagnostics</tspan><tspan x="65.01" y="41.82">diagnostic/network</tspan></text>
       </g>
     </g>
-    <g transform="translate(44, 730)" filter="url(#fx25)">
-      <rect width="240" height="240" fill="#FFE299"/>
+    <g transform="translate(44, 725)" filter="url(#fx25)">
+      <rect width="416" height="240" fill="#FFE299"/>
       <g transform="translate(20, 20)">
-        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="0" y="17.82">admin.rs already serves </tspan><tspan x="0" y="41.82">GET /tunnels, /tenants, /</tspan><tspan x="0" y="65.82">usage, /admin/ws. Adding </tspan><tspan x="0" y="89.82">POST /config, /drain, /</tspan><tspan x="0" y="113.82">cordon + Audit completes </tspan><tspan x="0" y="137.82">the Control API.</tspan></text>
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" fill-opacity="0.8" letter-spacing="-0.18" xml:space="preserve"><tspan x="0" y="17.82">Moving edge/src/admin.rs (POST /config, /drain, /</tspan><tspan x="0" y="41.82">cordon, /tenants, AuditLog) into crates/control </tspan><tspan x="0" y="65.82">isolates admin from public VPS edges and ends </tspan><tspan x="0" y="89.82">multi-edge state drift.</tspan></text>
       </g>
       <g transform="translate(20, 204)">
-        <text font-family="Inter" font-size="12" font-weight="500" fill="#000000" fill-opacity="0.5" letter-spacing="-0.13" xml:space="preserve"><tspan x="0" y="12.37">Control Plane Gap</tspan></text>
+        <text font-family="Inter" font-size="12" font-weight="500" fill="#000000" fill-opacity="0.5" letter-spacing="-0.13" xml:space="preserve"><tspan x="0" y="12.37">Admin Trimmed From Edge</tspan></text>
       </g>
     </g>
-    <g transform="translate(189, 223.5)">
-      <g>
-        <path d="M0 0L0 53.55" fill="none" stroke="#6366F1" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 4"/>
-        <path d="M0 62.55L5.77 52.55L-5.77 52.55Z" fill="#6366F1"/>
+    <g transform="translate(133.5, 223.25)">
+      <g transform="translate(55.5, 0)">
+        <path d="M0 9L0 10.9M0 51.9L0 53.8" fill="none" stroke="#6366F1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+        <path d="M0 0L-5.77 10L5.77 10Z" fill="#6366F1"/>
+        <path d="M0 62.8L5.77 52.8L-5.77 52.8Z" fill="#6366F1"/>
       </g>
-      <g transform="translate(-50, 19.28)">
-        <text x="50" y="16" font-family="Inter" font-size="16" font-weight="500" fill="#000000" text-anchor="middle"></text>
+      <g transform="translate(0, 10.9)">
+        <rect width="111" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+      </g>
+      <g transform="translate(8.5, 19.4)">
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.12" y="17.82">ControlSync</tspan></text>
       </g>
     </g>
-    <g transform="translate(109, 390.5)">
-      <g transform="translate(65, 0)">
-        <path d="M15 0L15 35C15 39.14 11.64 42.5 7.5 42.5L0.51 42.5C0.23 42.5 0 42.73 0 43.01L0 43.53M0 84.53L0 85.55" fill="none" stroke="#10B981" stroke-width="2" stroke-linecap="round"/>
+    <g transform="translate(108.5, 390.5)">
+      <g transform="translate(70.5, 0)">
+        <path d="M10 0L10 37.5C10 40.26 7.76 42.5 5 42.5L0.51 42.5C0.23 42.5 0 42.73 0 43.01L0 43.53M0 84.53L0 85.55" fill="none" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
         <path d="M0 85.55L5.77 75.55L-5.77 75.55Z" fill="#10B981"/>
       </g>
       <g transform="translate(0, 43.53)">
-        <rect width="130" height="41" rx="3" ry="3" fill="#FFFFFF"/>
+        <rect width="141" height="41" rx="3" ry="3" fill="#FFFFFF"/>
       </g>
       <g transform="translate(8.5, 52.03)">
-        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.13" y="17.82">Audit + Scrape</tspan></text>
+        <text font-family="Inter" font-size="16" font-weight="500" fill="#000000" xml:space="preserve"><tspan x="0.11" y="17.82">Scrape + Events</tspan></text>
       </g>
     </g>
     <g transform="translate(555, 223.5)">
       <g>
-        <path d="M0 0L0 53.55" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+        <path d="M0 0L0 53.55" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
         <path d="M0 62.55L5.77 52.55L-5.77 52.55Z" fill="#475569"/>
       </g>
       <g transform="translate(-50, 19.28)">
@@ -448,7 +452,7 @@
     </g>
     <g transform="translate(521.5, 390.5)">
       <g transform="translate(33.5, 0)">
-        <path d="M0 0L0 27.28M0 68.28L0 86.55" fill="none" stroke="#6366F1" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 4"/>
+        <path d="M0 0L0 27.28M0 68.28L0 86.55" fill="none" stroke="#6366F1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
         <path d="M0 95.55L5.77 85.55L-5.77 85.55Z" fill="#6366F1"/>
       </g>
       <g transform="translate(0, 27.28)">
@@ -460,7 +464,7 @@
     </g>
     <g transform="translate(703.95, 167)">
       <g>
-        <path d="M0.55 0L22.3 0C34.32 0 44.05 9.74 44.05 21.75L44.05 500.47C44.05 510.15 36.21 518 26.53 518L9 518" fill="none" stroke="#6366F1" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 4"/>
+        <path d="M0.55 0L22.3 0C34.32 0 44.05 9.74 44.05 21.75L44.05 500.47C44.05 510.15 36.21 518 26.53 518L9 518" fill="none" stroke="#6366F1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
         <path d="M0 518L10 523.77L10 512.23Z" fill="#6366F1"/>
       </g>
       <g transform="translate(-5.95, 247)">
@@ -475,7 +479,7 @@
         <text font-family="Inter" font-size="26" font-weight="700" fill="#F8FAFC" xml:space="preserve"><tspan x="0" y="24.96">06 Security, Resilience &amp; Observability</tspan></text>
       </g>
       <g transform="translate(32, 64)">
-        <text font-family="Inter" font-size="14" fill="#CBD5E1" xml:space="preserve"><tspan x="0" y="13.59">TLS (ML-KEM PQ, rotatable mTLS), Argon2id + JWT Policy · CircuitBreaker, StreamLimiter &amp; Drain · Mutating Control API, Persistent AuditLog &amp; Prometheus</tspan></text>
+        <text font-family="Inter" font-size="14" fill="#CBD5E1" xml:space="preserve"><tspan x="0" y="13.59">TLS (ML-KEM PQ, rotatable mTLS), Argon2id + Local Edge JWT Enforcer · CircuitBreaker &amp; Backpressure · Control Plane Admin API, Central AuditLog &amp; Thin Edge Metrics</tspan></text>
       </g>
     </g>
   </g>

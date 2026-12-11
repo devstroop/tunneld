@@ -1,9 +1,12 @@
 # Kubernetes ingress controller (first slice)
 
-tunneld ships a minimal Kubernetes ingress controller in the `tunneld-k8s` crate
-(and as `tunneld_edge::k8s`). It watches `Ingress` resources and syncs their
-hostnames into the edge's `hostname_to_tunnel` allowlist, so eyeball HTTP
-traffic for those hostnames is routed to the configured tunnel.
+tunneld ships a minimal Kubernetes ingress controller in the `tunneld-k8s` crate.
+Today it watches `Ingress` resources and reconciles hostname-to-tunnel mappings
+into the edge's `EdgeState`; under the target split this moves to
+`tunneld-control` (removing `kube`/`k8s-openapi` from thin `tunneld-edge`),
+which then fans the resulting `EdgeSnapshot` deltas out to all thin edge PoPs.
+Eyeball HTTP traffic for those hostnames is then routed to the configured
+tunnel.
 
 ## How mappings are derived
 
