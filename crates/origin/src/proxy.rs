@@ -1588,9 +1588,7 @@ async fn forward_ws(
         let mut upstream = reader.into_inner();
         let (mut sink, mut stream) = framed.split();
         if !buffered.is_empty() {
-            let chunk = BodyChunk {
-                bytes: buffered,
-            };
+            let chunk = BodyChunk { bytes: buffered };
             let payload = match tunneld_proto::encode(&chunk) {
                 Ok(p) => p,
                 Err(_) => {

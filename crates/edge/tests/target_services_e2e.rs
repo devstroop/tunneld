@@ -116,6 +116,7 @@ async fn http_status_404_target() {
 
 #[tokio::test]
 async fn unix_socket_target() {
+    let _ = std::fs::create_dir_all("/tmp/opencode");
     let sock_path = format!("/tmp/opencode/test-{}.sock", std::process::id());
     let _ = std::fs::remove_file(&sock_path);
     let listener = tokio::net::UnixListener::bind(&sock_path).unwrap();
