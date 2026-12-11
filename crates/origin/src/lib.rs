@@ -1,7 +1,6 @@
 pub mod connection;
 pub mod error;
 pub mod ingress;
-pub mod origin_agent;
 pub mod proxy;
 pub mod supervisor;
 
@@ -12,7 +11,6 @@ pub use ingress::{
     IngressRule, IngressTable, IntoWeakIngress, JwtConfig, Middleware, RateLimitConfig,
     SharedIngress, WeakIngress,
 };
-pub use origin_agent::OriginAgent;
 pub use proxy::{handle_data_stream, run_origin};
 pub use supervisor::*;
 

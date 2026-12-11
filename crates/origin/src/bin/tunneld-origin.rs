@@ -285,6 +285,8 @@ async fn main() -> anyhow::Result<()> {
             token: shutdown.clone(),
             tracker: mgmt_tracker.clone(),
             ingress: Some(mgmt_ingress.clone()),
+            http_upstream: None,
+            config_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
             reload_status: Some(mgmt_reload.clone()),
         };
         let mut sup_handle = tokio::spawn(async move { supervisor.run().await });

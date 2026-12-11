@@ -29,6 +29,7 @@ pub struct OriginConnection {
     pub http_upstream: Option<std::net::SocketAddr>,
     pub ingress: Option<SharedIngress>,
     pub reload_status: Option<Arc<std::sync::Mutex<ReloadStatus>>>,
+    pub config_notify: Option<Arc<tokio::sync::Notify>>,
 }
 
 impl OriginConnection {
@@ -215,6 +216,10 @@ impl OriginConnection {
                 cfg.remotely_managed = true;
                 Arc::new(cfg)
             });
+            // Notify event-driven consumers (e.g. supervisor) that config changed.
+            if let Some(n) = &self.config_notify {
+                n.notify_waiters();
+            }
         }
         tracing::info!(conn_index = self.conn_index, "registered with edge");
         if let Some(t) = tracker {
@@ -265,6 +270,7 @@ impl OriginConnection {
         let http_upstream = self.http_upstream;
         let ingress = self.ingress.clone();
         let reload_status = self.reload_status.clone();
+        let config_notify = self.config_notify.clone();
         let sessions_for_ctl = sessions.clone();
         let tasks_for_ctl = tasks.clone();
         let conn_for_ctl = conn.clone();
@@ -277,6 +283,7 @@ impl OriginConnection {
                 http_upstream,
                 ingress,
                 reload_status,
+                config_notify,
                 sessions_for_ctl,
                 tasks_for_ctl,
                 conn_for_ctl,
@@ -332,6 +339,7 @@ async fn control_loop(
     http_upstream: Option<std::net::SocketAddr>,
     ingress: Option<SharedIngress>,
     reload_status: Option<Arc<std::sync::Mutex<ReloadStatus>>>,
+    config_notify: Option<Arc<tokio::sync::Notify>>,
     sessions: Arc<Mutex<HashMap<u64, Arc<UdpSocket>>>>,
     tasks: Arc<Mutex<HashMap<u64, tokio::task::JoinHandle<()>>>>,
     conn_for_sessions: QuinnConnection,
@@ -352,7 +360,7 @@ async fn control_loop(
                             MessageKind::UpdateConfiguration => {
                                 match tunneld_proto::decode::<UpdateConfiguration>(&env.payload) {
                                     Ok(uc) => {
-                                        let res = apply_remote_config(&config, &uc, ingress.as_ref(), reload_status.as_ref());
+                                        let res = apply_remote_config(&config, &uc, ingress.as_ref(), reload_status.as_ref(), config_notify.as_ref());
                                         let resp = UpdateConfigurationResponse {
                                             latest_applied_version: config.load().applied_version,
                                             err: res.err().map(|e| e.to_string()),
@@ -498,6 +506,7 @@ fn apply_remote_config(
     uc: &UpdateConfiguration,
     ingress: Option<&SharedIngress>,
     reload_status: Option<&Arc<std::sync::Mutex<ReloadStatus>>>,
+    config_notify: Option<&Arc<tokio::sync::Notify>>,
 ) -> anyhow::Result<()> {
     // Attempt to parse config bytes as TOML OriginConfig; if fails keep current.
     let parsed: OriginConfig = if let Ok(s) = std::str::from_utf8(&uc.config) {
@@ -585,11 +594,17 @@ fn apply_remote_config(
                     crate::ingress::IngressTable::from_config(cfg.as_ref()),
                 );
             }
-            return Ok(());
+            break;
         }
         // concurrent update; retry with latest snapshot
         cur = prev;
     }
+    // Notify event-driven consumers on every successful reload, regardless of
+    // which branch applied the config.
+    if let Some(n) = config_notify {
+        n.notify_waiters();
+    }
+    Ok(())
 }
 
 pub async fn resolve_edge_addr(s: &str) -> anyhow::Result<std::net::SocketAddr> {
@@ -713,28 +728,64 @@ async fn handle_http_proxy(
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     let (tr, mut tw) = tcp.into_split();
     let mut tr = BufReader::new(tr);
+    let is_upgrade_request = head.headers.iter().any(|(k, v)| {
+        (k.eq_ignore_ascii_case("connection")
+            && String::from_utf8_lossy(v)
+                .to_ascii_lowercase()
+                .contains("upgrade"))
+            || k.eq_ignore_ascii_case("upgrade")
+    });
+
+    // Keep the receive stream available for bidirectional forwarding on upgrade.
+    let mut recv = Some(recv);
+
     // request body forwarding
     if head.has_body {
-        // best-effort synchronous read
-        let mut recv = recv;
-        loop {
-            match read_frame(&mut recv).await {
-                Ok(env) => match env.kind {
-                    MessageKind::BodyChunk => {
-                        if let Ok(chunk) = tunneld_proto::decode::<BodyChunk>(&env.payload) {
-                            let _ = tw.write_all(&chunk.bytes).await;
-                        } else {
-                            break;
-                        }
+        if is_upgrade_request {
+            if let Some(r) = recv.as_mut() {
+                loop {
+                    match read_frame(r).await {
+                        Ok(env) => match env.kind {
+                            MessageKind::BodyChunk => {
+                                if let Ok(chunk) = tunneld_proto::decode::<BodyChunk>(&env.payload)
+                                {
+                                    let _ = tw.write_all(&chunk.bytes).await;
+                                } else {
+                                    break;
+                                }
+                            }
+                            MessageKind::BodyEnd => break,
+                            _ => break,
+                        },
+                        Err(_) => break,
                     }
-                    MessageKind::BodyEnd => break,
-                    _ => break,
-                },
-                Err(_) => break,
+                }
+                let _ = tw.flush().await;
+            }
+        } else {
+            if let Some(r) = recv.take() {
+                let mut r = r;
+                loop {
+                    match read_frame(&mut r).await {
+                        Ok(env) => match env.kind {
+                            MessageKind::BodyChunk => {
+                                if let Ok(chunk) = tunneld_proto::decode::<BodyChunk>(&env.payload)
+                                {
+                                    let _ = tw.write_all(&chunk.bytes).await;
+                                } else {
+                                    break;
+                                }
+                            }
+                            MessageKind::BodyEnd => break,
+                            _ => break,
+                        },
+                        Err(_) => break,
+                    }
+                }
+                let _ = tw.flush().await;
             }
         }
-        let _ = tw.flush().await;
-    } else {
+    } else if !is_upgrade_request {
         let _ = tw.shutdown().await;
     }
 
@@ -804,6 +855,14 @@ async fn handle_http_proxy(
     )
     .await;
     if is_101 {
+        // Bidirectional forwarding for protocol upgrades (e.g. WebSocket).
+        let c1 = tokio::io::copy(&mut tr, &mut send);
+        if let Some(r) = recv.as_mut() {
+            let c2 = tokio::io::copy(r, &mut tw);
+            let _ = tokio::join!(c1, c2);
+        } else {
+            let _ = c1.await;
+        }
         let _ = send.finish();
         return;
     }
