@@ -111,6 +111,9 @@ pub struct OriginSupervisor {
     pub http_upstream: Option<std::net::SocketAddr>,
     pub config_notify: Arc<Notify>,
     pub reload_status: Option<Arc<Mutex<ReloadStatus>>>,
+    /// PoP candidates discovered via DNS SRV (issue #22). When non-empty these
+    /// take precedence over the static `edge_addr` for connection establishment.
+    pub pop_candidates: Vec<tunneld_core::edgediscovery::PopCandidate>,
 }
 
 impl OriginSupervisor {
@@ -130,6 +133,7 @@ impl OriginSupervisor {
             http_upstream: None,
             config_notify: Arc::new(Notify::new()),
             reload_status: None,
+            pop_candidates: Vec::new(),
         }
     }
 
@@ -170,7 +174,26 @@ impl OriginSupervisor {
         done_tx: mpsc::UnboundedSender<u8>,
     ) -> (CancellationToken, JoinHandle<()>) {
         let cfg = Arc::clone(&self.config);
-        let addr = self.edge_addr.clone();
+        let addr = if self.pop_candidates.is_empty() {
+            self.edge_addr.clone()
+        } else {
+            // Prefer healthy candidates that actually resolved to addresses.
+            let healthy: Vec<tunneld_core::edgediscovery::PopCandidate> = self
+                .pop_candidates
+                .iter()
+                .filter(|c| c.effective_health() && !c.addresses.is_empty())
+                .cloned()
+                .collect();
+            if healthy.is_empty() {
+                self.edge_addr.clone()
+            } else if let Some(c) = tunneld_core::edgediscovery::best_candidate(&healthy) {
+                let url = c.edge_url();
+                info!(candidate = %url, "selected discovered PoP candidate");
+                url
+            } else {
+                self.edge_addr.clone()
+            }
+        };
         let sname = self.server_name.clone();
         let child_tok = self.token.child_token();
         let tok_run = child_tok.clone();
@@ -330,6 +353,7 @@ impl Default for OriginSupervisor {
             http_upstream: None,
             config_notify: Arc::new(Notify::new()),
             reload_status: None,
+            pop_candidates: Vec::new(),
         }
     }
 }

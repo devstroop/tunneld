@@ -288,6 +288,7 @@ async fn main() -> anyhow::Result<()> {
             http_upstream: None,
             config_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
             reload_status: Some(mgmt_reload.clone()),
+            pop_candidates: Vec::new(),
         };
         let mut sup_handle = tokio::spawn(async move { supervisor.run().await });
 
