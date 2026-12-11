@@ -8,6 +8,12 @@ license.workspace = true
 [features]
 default = ["dev-tls", "webpki-roots"]
 dev-tls = []
+# OTLP distributed tracing (optional). Aliases for compatibility.
+otlp = ["dep:opentelemetry", "dep:opentelemetry-otlp", "dep:opentelemetry_sdk", "dep:tracing-opentelemetry"]
+otel = ["otlp"]
+otlp-tracing = ["otlp"]
+tracing-otlp = ["otlp"]
+opentelemetry = ["otlp"]
 
 [dependencies]
 tunneld-proto = { path = "../proto" }
@@ -40,6 +46,10 @@ sha2 = "0.10"
 argon2 = { version = "0.6", features = ["default"] }
 jsonwebtoken.workspace = true
 webpki-roots = { version = "1", optional = true }
+opentelemetry = { version = "0.33", optional = true }
+opentelemetry-otlp = { version = "0.33", optional = true, features = ["grpc-tonic", "http-proto", "reqwest-client"] }
+opentelemetry_sdk = { version = "0.33", optional = true, features = ["rt-tokio"] }
+tracing-opentelemetry = { version = "0.34", optional = true }
 libc = "0.2"
 subtle = "2"
 rand = "0.8"

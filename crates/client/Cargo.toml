@@ -24,5 +24,12 @@ bytes.workspace = true
 tokio-tungstenite = "0.24"
 quinn.workspace = true
 
+[features]
+otlp = ["tunneld-core/otlp"]
+otel = ["otlp"]
+otlp-tracing = ["otlp"]
+tracing-otlp = ["otlp"]
+opentelemetry = ["otlp"]
+
 [lints]
 workspace = true
