@@ -728,28 +728,64 @@ async fn handle_http_proxy(
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     let (tr, mut tw) = tcp.into_split();
     let mut tr = BufReader::new(tr);
+    let is_upgrade_request = head.headers.iter().any(|(k, v)| {
+        (k.eq_ignore_ascii_case("connection")
+            && String::from_utf8_lossy(v)
+                .to_ascii_lowercase()
+                .contains("upgrade"))
+            || k.eq_ignore_ascii_case("upgrade")
+    });
+
+    // Keep the receive stream available for bidirectional forwarding on upgrade.
+    let mut recv = Some(recv);
+
     // request body forwarding
     if head.has_body {
-        // best-effort synchronous read
-        let mut recv = recv;
-        loop {
-            match read_frame(&mut recv).await {
-                Ok(env) => match env.kind {
-                    MessageKind::BodyChunk => {
-                        if let Ok(chunk) = tunneld_proto::decode::<BodyChunk>(&env.payload) {
-                            let _ = tw.write_all(&chunk.bytes).await;
-                        } else {
-                            break;
-                        }
+        if is_upgrade_request {
+            if let Some(r) = recv.as_mut() {
+                loop {
+                    match read_frame(r).await {
+                        Ok(env) => match env.kind {
+                            MessageKind::BodyChunk => {
+                                if let Ok(chunk) = tunneld_proto::decode::<BodyChunk>(&env.payload)
+                                {
+                                    let _ = tw.write_all(&chunk.bytes).await;
+                                } else {
+                                    break;
+                                }
+                            }
+                            MessageKind::BodyEnd => break,
+                            _ => break,
+                        },
+                        Err(_) => break,
                     }
-                    MessageKind::BodyEnd => break,
-                    _ => break,
-                },
-                Err(_) => break,
+                }
+                let _ = tw.flush().await;
+            }
+        } else {
+            if let Some(r) = recv.take() {
+                let mut r = r;
+                loop {
+                    match read_frame(&mut r).await {
+                        Ok(env) => match env.kind {
+                            MessageKind::BodyChunk => {
+                                if let Ok(chunk) = tunneld_proto::decode::<BodyChunk>(&env.payload)
+                                {
+                                    let _ = tw.write_all(&chunk.bytes).await;
+                                } else {
+                                    break;
+                                }
+                            }
+                            MessageKind::BodyEnd => break,
+                            _ => break,
+                        },
+                        Err(_) => break,
+                    }
+                }
+                let _ = tw.flush().await;
             }
         }
-        let _ = tw.flush().await;
-    } else {
+    } else if !is_upgrade_request {
         let _ = tw.shutdown().await;
     }
 
@@ -819,6 +855,14 @@ async fn handle_http_proxy(
     )
     .await;
     if is_101 {
+        // Bidirectional forwarding for protocol upgrades (e.g. WebSocket).
+        let c1 = tokio::io::copy(&mut tr, &mut send);
+        if let Some(r) = recv.as_mut() {
+            let c2 = tokio::io::copy(r, &mut tw);
+            let _ = tokio::join!(c1, c2);
+        } else {
+            let _ = c1.await;
+        }
         let _ = send.finish();
         return;
     }
