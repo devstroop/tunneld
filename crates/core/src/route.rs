@@ -120,9 +120,7 @@ pub fn mask_address(ip: IpAddr, plen: u8) -> IpAddr {
             let full = (plen / 16) as usize;
             let rem = plen % 16;
             let mut out = [0u16; 8];
-            for k in 0..full {
-                out[k] = segs[k];
-            }
+            out[..full].copy_from_slice(&segs[..full]);
             if full < 8 && rem > 0 {
                 let m = !((1u16 << (16 - rem)) - 1);
                 out[full] = segs[full] & m;

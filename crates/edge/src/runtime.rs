@@ -63,6 +63,8 @@ pub struct Args {
     log_json: bool,
     #[arg(long)]
     log_sample_rate: Option<f64>,
+    #[arg(long)]
+    otlp_endpoint: Option<String>,
 }
 
 struct Registry {
@@ -130,7 +132,12 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     let sample_rate = args
         .log_sample_rate
         .or_else(tunneld_core::tracing_init::sample_rate_from_env);
-    tunneld_core::tracing_init::init_with_options(json_logs, sample_rate, None);
+    tunneld_core::tracing_init::init_with_otlp(
+        json_logs,
+        sample_rate,
+        None,
+        args.otlp_endpoint.as_deref(),
+    );
     // Ensure a single, consistent rustls crypto provider is installed before any
     // TLS key parsing or handshake occurs.
     tunneld_core::tls::install_crypto();

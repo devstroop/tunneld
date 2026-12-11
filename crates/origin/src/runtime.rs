@@ -73,6 +73,8 @@ pub struct Args {
     log_json: bool,
     #[arg(long)]
     log_sample_rate: Option<f64>,
+    #[arg(long)]
+    otlp_endpoint: Option<String>,
 }
 
 pub async fn run(args: Args) -> anyhow::Result<()> {
@@ -82,7 +84,12 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     let sample_rate = args
         .log_sample_rate
         .or_else(tunneld_core::tracing_init::sample_rate_from_env);
-    tunneld_core::tracing_init::init_with_options(json_logs, sample_rate, None);
+    tunneld_core::tracing_init::init_with_otlp(
+        json_logs,
+        sample_rate,
+        None,
+        args.otlp_endpoint.as_deref(),
+    );
     tunneld_core::tls::install_crypto();
     // metrics
     if tunneld_core::metrics::install_prometheus().await.is_some() {
@@ -674,6 +681,10 @@ fn origin_target_from_url(url: &str) -> anyhow::Result<String> {
     }
 }
 
+pub async fn run_binary(args: Args) -> anyhow::Result<()> {
+    run(args).await
+}
+
 fn is_fallback_scheme(s: &str) -> bool {
     tunneld_core::is_fallback_scheme(s)
 }
@@ -702,8 +713,4 @@ mod tests {
         assert!(is_fallback_scheme("h2://127.0.0.1:4433"));
         assert!(!is_fallback_scheme("quic://127.0.0.1:4433"));
     }
-}
-
-pub async fn run_binary(args: Args) -> anyhow::Result<()> {
-    run(args).await
 }

@@ -12,6 +12,11 @@ path = "src/bin/tunneld-edge.rs"
 [features]
 default = ["dev-tls"]
 dev-tls = ["tunneld-core/dev-tls"]
+otlp = ["tunneld-core/otlp"]
+otel = ["otlp"]
+otlp-tracing = ["otlp"]
+tracing-otlp = ["otlp"]
+opentelemetry = ["otlp"]
 
 [dependencies]
 tunneld-proto = { path = "../proto" }
