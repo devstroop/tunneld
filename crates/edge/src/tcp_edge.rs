@@ -238,9 +238,9 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<EdgeState>) -> a
                 state.connections.insert(reg.tunnel_id, transport.clone());
                 if !state.register_connection_tenant(reg.tunnel_id, reg.auth.account_tag.clone()) {
                     state.registry.remove(reg.tunnel_id);
-                    state.connections.remove_if(&reg.tunnel_id, |_, t| {
-                        std::sync::Arc::ptr_eq(t, &transport)
-                    });
+                    state
+                        .connections
+                        .remove_if(&reg.tunnel_id, |_, t| std::sync::Arc::ptr_eq(t, &transport));
                     let sid = conn.stable_id();
                     state
                         .conns
@@ -270,9 +270,9 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<EdgeState>) -> a
                 state
                     .conns
                     .remove_if(&tunnel_id, |_, c| c.stable_id() == sid);
-                state.connections.remove_if(&tunnel_id, |_, t| {
-                    std::sync::Arc::ptr_eq(t, &transport)
-                });
+                state
+                    .connections
+                    .remove_if(&tunnel_id, |_, t| std::sync::Arc::ptr_eq(t, &transport));
                 state.registry.remove(tunnel_id);
                 state.unregister_connection_tenant(tunnel_id);
                 return Ok(());
