@@ -81,7 +81,7 @@ pub async fn run(edge: SocketAddr) -> Result<()> {
         // Optional L3/TUN forwarding (env-gated).
         let l3_enabled = std::env::var("TUNNELD_L3_ENABLED").ok().as_deref() == Some("1");
         let mut l3_cfg: Option<tunneld_core::tun::TunConfig> = None;
-    let l3_tun: Option<std::sync::Arc<tunneld_core::tun::TunDevice>> = if l3_enabled
+        let l3_tun: Option<std::sync::Arc<tunneld_core::tun::TunDevice>> = if l3_enabled
             && tunneld_core::tun::is_supported()
         {
             if let Err(e) = tunneld_core::tun::check_privileges() {
@@ -114,7 +114,8 @@ pub async fn run(edge: SocketAddr) -> Result<()> {
                                         match encode(&lp) {
                                             Ok(payload) => {
                                                 let frame = encode_datagram(0, &payload);
-                                                if let Err(e) = conn_t.send_datagram(Bytes::from(frame))
+                                                if let Err(e) =
+                                                    conn_t.send_datagram(Bytes::from(frame))
                                                 {
                                                     warn!(%e, "failed to send L3 datagram to edge");
                                                 }
