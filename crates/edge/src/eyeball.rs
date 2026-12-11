@@ -6,6 +6,7 @@ use hyper::service::service_fn;
 use hyper::{HeaderMap, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use hyper_util::server::conn::auto::Builder as AutoBuilder;
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::TcpListener;
@@ -95,6 +96,19 @@ async fn handle_request_inner(
     // Reject new work when the edge is cordoned.
     if state.is_cordoned() {
         return Ok(error_response(StatusCode::SERVICE_UNAVAILABLE));
+    }
+
+    // OIDC interactive login routes (Badger-style).
+    let path = req.uri().path().to_string();
+    let query = req.uri().query().unwrap_or("").to_string();
+    if path == "/auth/login" || path == "/oauth2/login" || path == "/oidc/login" {
+        return Ok(handle_oidc_login(&state, &host, &query).await);
+    }
+    if path == "/auth/callback" || path == "/oauth2/callback" || path == "/oidc/callback" {
+        return Ok(handle_oidc_callback(&state, &host, &query).await);
+    }
+    if path == "/auth/logout" || path == "/oauth2/logout" || path == "/oidc/logout" {
+        return Ok(handle_oidc_logout(&state));
     }
 
     // Zero Trust access token enforcement.
@@ -205,6 +219,68 @@ async fn handle_request_inner(
         }
     }
 
+    // Session cookie extraction (signed).
+    if jwt_claims.is_none() {
+        let secret = read_secret(&state);
+        if let Some(sec) = secret {
+            let cookie_name = read_cookie_name(&state);
+            let hdrs = headers_from_req(&req);
+            if let Some(tok) = crate::policy::parse_session_cookie(&hdrs, &cookie_name)
+                .or_else(|| crate::policy::extract_session_cookie(&hdrs))
+            {
+                if let Ok(c) = crate::policy::verify_session_cookie(&tok, &sec) {
+                    jwt_claims = Some(c);
+                }
+            }
+        }
+    }
+
+    // RBAC rules from EdgeState (per-hostname/resource).
+    {
+        let mut rules = Vec::new();
+        if let Ok(g) = state.rbac_rules.lock() {
+            rules.extend(g.clone());
+        }
+        if let Ok(g) = state.resource_policies.lock() {
+            rules.extend(g.clone());
+        }
+        for r in rules {
+            if r.matches(&host, req.uri().path()) {
+                let d = r.evaluate(jwt_claims.as_ref());
+                if !d.allow {
+                    state
+                        .audit_log
+                        .record("rbac", "deny", &host, d.reason.clone());
+                    return Ok(error_response(StatusCode::FORBIDDEN));
+                }
+            }
+        }
+    }
+
+    // Redirect unauthenticated browser requests to OIDC login when configured.
+    if jwt_claims.is_none()
+        && req.method() == hyper::Method::GET
+        && (state
+            .oidc_config
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .is_some()
+            || state.oidc.lock().ok().and_then(|g| g.clone()).is_some())
+    {
+        let redir = format!("/auth/login?redirect={}", percent_encode(req.uri().path()));
+        let mut resp = Response::new(
+            http_body_util::Full::new(bytes::Bytes::from(""))
+                .map_err(|never| match never {})
+                .boxed(),
+        );
+        *resp.status_mut() = StatusCode::FOUND;
+        if let Ok(v) = hyper::header::HeaderValue::from_str(&redir) {
+            resp.headers_mut().insert(hyper::header::LOCATION, v);
+        }
+        return Ok(resp);
+    }
+
     // Policy hooks.
     {
         let headers: Vec<(String, String)> = req
@@ -217,7 +293,7 @@ async fn handle_request_inner(
             host: host.clone(),
             path: req.uri().path().to_string(),
             headers,
-            claims: jwt_claims,
+            claims: jwt_claims.clone(),
             client_cert_subject: None,
             token: bearer_token.clone(),
         };
@@ -277,11 +353,39 @@ async fn handle_request_inner(
     };
     let mut framed = Framed::new(stream, FrameCodec::new());
 
-    let headers: Vec<(String, Vec<u8>)> = parts
+    // Sanitize and inject downstream identity headers.
+    let mut headers: Vec<(String, Vec<u8>)> = parts
         .headers
         .iter()
+        .filter(|(k, _)| {
+            let name = k.as_str().to_ascii_lowercase();
+            !name.starts_with("x-tunneld-")
+        })
         .map(|(k, v)| (k.to_string(), v.as_bytes().to_vec()))
         .collect();
+    if let Some(c) = &jwt_claims {
+        if let Some(sub) = &c.sub {
+            headers.push(("X-Tunneld-User".into(), sub.as_bytes().to_vec()));
+        }
+        let email = crate::policy::RbacRule::claim_strings(c, "email");
+        if let Some(e) = email.first() {
+            headers.push(("X-Tunneld-Email".into(), e.as_bytes().to_vec()));
+        }
+        let roles = crate::policy::RbacRule::claim_strings(c, "roles");
+        if !roles.is_empty() {
+            headers.push((
+                "X-Tunneld-Roles".into(),
+                roles.join(",").as_bytes().to_vec(),
+            ));
+        }
+        let groups = crate::policy::RbacRule::claim_strings(c, "groups");
+        if !groups.is_empty() {
+            headers.push((
+                "X-Tunneld-Groups".into(),
+                groups.join(",").as_bytes().to_vec(),
+            ));
+        }
+    }
     let is_upgrade_request = headers.iter().any(|(k, v)| {
         (k.eq_ignore_ascii_case("connection")
             && String::from_utf8_lossy(v)
@@ -510,6 +614,495 @@ async fn handle_request_inner(
     });
     *resp.headers_mut() = resp_headers;
     Ok(resp)
+}
+
+fn headers_from_req(req: &Request<hyper::body::Incoming>) -> Vec<(String, String)> {
+    req.headers()
+        .iter()
+        .filter_map(|(k, v)| Some((k.to_string(), v.to_str().ok()?.to_string())))
+        .collect()
+}
+
+fn read_secret(state: &Arc<EdgeState>) -> Option<String> {
+    for field in [
+        &state.session_secret,
+        &state.session_signing_secret,
+        &state.cookie_secret,
+    ] {
+        if let Ok(g) = field.lock() {
+            if let Some(s) = g.clone() {
+                if !s.is_empty() {
+                    return Some(s);
+                }
+            }
+        }
+    }
+    state.policy_engine.effective_session_secret()
+}
+
+fn read_cookie_name(state: &Arc<EdgeState>) -> String {
+    if let Ok(g) = state.oidc_config.lock() {
+        if let Some(c) = g.as_ref() {
+            if let Some(n) = &c.cookie_name {
+                return n.clone();
+            }
+        }
+    }
+    if let Ok(g) = state.oidc.lock() {
+        if let Some(c) = g.as_ref() {
+            if let Some(n) = &c.cookie_name {
+                return n.clone();
+            }
+        }
+    }
+    "tunneld_session".to_string()
+}
+
+fn percent_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+async fn handle_oidc_login(
+    state: &Arc<EdgeState>,
+    _host: &str,
+    query: &str,
+) -> Response<http_body_util::combinators::BoxBody<bytes::Bytes, hyper::Error>> {
+    // Parse redirect
+    let mut redirect = "/".to_string();
+    for part in query.split('&') {
+        if let Some(v) = part.strip_prefix("redirect=") {
+            redirect = safe_redirect(&url_decode(v));
+        }
+    }
+
+    let cfg = state
+        .oidc_config
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .or_else(|| state.oidc.lock().ok().and_then(|g| g.clone()));
+    let Some(cfg) = cfg else {
+        return error_response(StatusCode::NOT_IMPLEMENTED);
+    };
+
+    // Discovery
+    let disc = if let Some(d) = state.policy_engine.discovery.clone() {
+        d
+    } else if let Some(url) = cfg.discovery_endpoint() {
+        match crate::policy::OidcDiscovery::discover_url(&url).await {
+            Ok(d) => d,
+            Err(_) => {
+                // try issuer
+                if let Some(iss) = &cfg.issuer {
+                    match crate::policy::OidcDiscovery::discover(iss).await {
+                        Ok(d) => d,
+                        Err(_) => return error_response(StatusCode::BAD_GATEWAY),
+                    }
+                } else {
+                    return error_response(StatusCode::BAD_GATEWAY);
+                }
+            }
+        }
+    } else {
+        return error_response(StatusCode::BAD_GATEWAY);
+    };
+
+    // PKCE
+    let state_val = uuid::Uuid::new_v4().to_string();
+    let nonce = uuid::Uuid::new_v4().to_string();
+    let code_verifier = uuid::Uuid::new_v4().to_string() + &uuid::Uuid::new_v4().to_string();
+    let code_challenge = base64_url_sha256(&code_verifier);
+
+    // store (evict expired entries to avoid unbounded growth / stale replay)
+    const OIDC_STATE_TTL_SECS: u64 = 600;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    if let Ok(mut g) = state.oidc_auth_states.lock() {
+        g.retain(|_, v| {
+            v.created_at
+                .map(|t| now.saturating_sub(t) < OIDC_STATE_TTL_SECS)
+                .unwrap_or(true)
+        });
+        g.insert(
+            state_val.clone(),
+            crate::policy::OidcAuthRequest {
+                state: state_val.clone(),
+                nonce: nonce.clone(),
+                code_verifier: code_verifier.clone(),
+                redirect: Some(redirect.clone()),
+                created_at: Some(now),
+            },
+        );
+    }
+
+    let client_id = cfg.client_id.clone().unwrap_or_default();
+    let redirect_uri = cfg.redirect_uri.clone().unwrap_or_default();
+    let scope = cfg.scopes_list().join(" ");
+    let url = format!(
+        "{}?response_type=code&client_id={}&redirect_uri={}&scope={}&state={}&nonce={}&code_challenge={}&code_challenge_method=S256",
+        disc.authorization_endpoint,
+        percent_encode(&client_id),
+        percent_encode(&redirect_uri),
+        percent_encode(&scope),
+        percent_encode(&state_val),
+        percent_encode(&nonce),
+        percent_encode(&code_challenge),
+    );
+    if let Some(r) = &cfg.redirect_uri {
+        let _ = r;
+    }
+
+    let mut resp = Response::new(
+        http_body_util::Full::new(bytes::Bytes::from(""))
+            .map_err(|never| match never {})
+            .boxed(),
+    );
+    *resp.status_mut() = StatusCode::FOUND;
+    if let Ok(v) = hyper::header::HeaderValue::from_str(&url) {
+        resp.headers_mut().insert(hyper::header::LOCATION, v);
+    }
+    resp
+}
+
+async fn handle_oidc_callback(
+    state: &Arc<EdgeState>,
+    _host: &str,
+    query: &str,
+) -> Response<http_body_util::combinators::BoxBody<bytes::Bytes, hyper::Error>> {
+    // parse code/state
+    let mut code = String::new();
+    let mut st = String::new();
+    for part in query.split('&') {
+        if let Some(v) = part.strip_prefix("code=") {
+            code = url_decode(v);
+        } else if let Some(v) = part.strip_prefix("state=") {
+            st = url_decode(v);
+        }
+    }
+
+    let auth_req = state
+        .oidc_auth_states
+        .lock()
+        .ok()
+        .and_then(|mut g| g.remove(&st));
+    let Some(auth_req) = auth_req else {
+        return error_response(StatusCode::BAD_REQUEST);
+    };
+    // Reject expired state to prevent stale replay.
+    const OIDC_STATE_TTL_SECS: u64 = 600;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    if let Some(created) = auth_req.created_at {
+        if now.saturating_sub(created) >= OIDC_STATE_TTL_SECS {
+            return error_response(StatusCode::BAD_REQUEST);
+        }
+    }
+
+    let cfg = state
+        .oidc_config
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .or_else(|| state.oidc.lock().ok().and_then(|g| g.clone()));
+    let Some(cfg) = cfg else {
+        return error_response(StatusCode::NOT_IMPLEMENTED);
+    };
+
+    // discovery
+    let disc = if let Some(url) = cfg.discovery_endpoint() {
+        match crate::policy::OidcDiscovery::discover_url(&url).await {
+            Ok(d) => d,
+            Err(_) => {
+                if let Some(iss) = &cfg.issuer {
+                    match crate::policy::OidcDiscovery::discover(iss).await {
+                        Ok(d) => d,
+                        Err(_) => return error_response(StatusCode::BAD_GATEWAY),
+                    }
+                } else {
+                    return error_response(StatusCode::BAD_GATEWAY);
+                }
+            }
+        }
+    } else {
+        return error_response(StatusCode::BAD_GATEWAY);
+    };
+
+    // token exchange
+    let client = reqwest::Client::new();
+    let mut params = HashMap::new();
+    params.insert("grant_type", "authorization_code");
+    params.insert("code", &code);
+    if let Some(ru) = &cfg.redirect_uri {
+        params.insert("redirect_uri", ru);
+    }
+    params.insert("code_verifier", &auth_req.code_verifier);
+    if let Some(cid) = &cfg.client_id {
+        params.insert("client_id", cid);
+    }
+    if let Some(sec) = &cfg.client_secret {
+        params.insert("client_secret", sec);
+    }
+
+    let token_resp = match client.post(&disc.token_endpoint).form(&params).send().await {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!(%e, "oidc token exchange request failed");
+            return error_response(StatusCode::BAD_GATEWAY);
+        }
+    };
+    let token_json: serde_json::Value = match token_resp.json().await {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!(%e, "oidc token response json parse failed");
+            return error_response(StatusCode::BAD_REQUEST);
+        }
+    };
+
+    let nonce = auth_req.nonce.clone();
+
+    // Verify ID token against provider JWKS / configured policy before issuing session.
+    let mut claims = tunneld_core::jwt::JwtClaims::default();
+    let mut verified = false;
+
+    if let Some(idt) = token_json.get("id_token").and_then(|v| v.as_str()) {
+        // Try JWKS from discovery first.
+        let jwks_uri = disc.jwks_uri.clone();
+        let issuer = cfg.issuer.clone().or_else(|| Some(disc.issuer.clone()));
+        let audience = cfg.client_id.clone().or_else(|| cfg.audience.clone());
+
+        if let Some(url) = jwks_uri {
+            match reqwest::get(&url).await {
+                Ok(resp) if resp.status().is_success() => {
+                    if let Ok(text) = resp.text().await {
+                        if let Ok(c) = tunneld_core::jwt::verify_oidc_id_token(
+                            idt,
+                            &text,
+                            issuer.as_deref(),
+                            audience.as_deref(),
+                            Some(&nonce),
+                        ) {
+                            claims = c;
+                            verified = true;
+                        }
+                    }
+                }
+                Ok(resp) => {
+                    tracing::warn!(status = %resp.status(), "jwks fetch failed");
+                }
+                Err(e) => {
+                    tracing::warn!(%e, "jwks fetch error");
+                }
+            }
+        }
+
+        // Fallback to configured JWT policy (state or policy engine) if JWKS unavailable.
+        if !verified {
+            let jp = state
+                .jwt_policy
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .or_else(|| state.policy_engine.jwt.clone());
+            if let Some(jp) = jp {
+                if let Ok(c) =
+                    tunneld_core::jwt::verify_oidc_token_with_policy(idt, &jp, Some(&nonce))
+                {
+                    claims = c;
+                    verified = true;
+                }
+            }
+        }
+        // No HMAC fallback for provider tokens: fail closed.
+    }
+
+    // If no verified ID token, try access token (must still be verified).
+    if !verified {
+        if let Some(at) = token_json.get("access_token").and_then(|v| v.as_str()) {
+            let jwks_uri = disc.jwks_uri.clone();
+            let issuer = cfg.issuer.clone().or_else(|| Some(disc.issuer.clone()));
+            let audience = cfg.client_id.clone().or_else(|| cfg.audience.clone());
+            if let Some(url) = jwks_uri {
+                match reqwest::get(&url).await {
+                    Ok(resp) if resp.status().is_success() => {
+                        if let Ok(text) = resp.text().await {
+                            if let Ok(c) = tunneld_core::jwt::verify_oidc_id_token(
+                                at,
+                                &text,
+                                issuer.as_deref(),
+                                audience.as_deref(),
+                                None,
+                            ) {
+                                claims = c;
+                                verified = true;
+                            }
+                        }
+                    }
+                    Ok(resp) => {
+                        tracing::warn!(status = %resp.status(), "jwks fetch failed");
+                    }
+                    Err(e) => {
+                        tracing::warn!(%e, "jwks fetch error");
+                    }
+                }
+            }
+            if !verified {
+                let jp = state
+                    .jwt_policy
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.clone())
+                    .or_else(|| state.policy_engine.jwt.clone());
+                if let Some(jp) = jp {
+                    if let Ok(c) = tunneld_core::jwt::verify_oidc_token_with_policy(at, &jp, None) {
+                        claims = c;
+                        verified = true;
+                    }
+                }
+            }
+            // No HMAC fallback for provider tokens: fail closed.
+        }
+    }
+
+    if !verified {
+        tracing::warn!("oidc id/access token verification failed");
+        return error_response(StatusCode::BAD_REQUEST);
+    }
+
+    let secret = read_secret(state).unwrap_or_default();
+    let cookie_val = crate::policy::sign_session_cookie(&claims, &secret);
+    if cookie_val.is_empty() {
+        tracing::error!("session token encoding failed");
+        return error_response(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    let cookie_name = read_cookie_name(state);
+    let max_age = cfg.session_max_age.unwrap_or(3600);
+    let cookie = format!(
+        "{}={}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={}",
+        cookie_name, cookie_val, max_age
+    );
+
+    let redirect = safe_redirect(&auth_req.redirect.unwrap_or_else(|| "/".into()));
+    let mut resp = Response::new(
+        http_body_util::Full::new(bytes::Bytes::from(""))
+            .map_err(|never| match never {})
+            .boxed(),
+    );
+    *resp.status_mut() = StatusCode::FOUND;
+    if let Ok(v) = hyper::header::HeaderValue::from_str(&redirect) {
+        resp.headers_mut().insert(hyper::header::LOCATION, v);
+    }
+    if let Ok(v) = hyper::header::HeaderValue::from_str(&cookie) {
+        resp.headers_mut().append(hyper::header::SET_COOKIE, v);
+    }
+    resp
+}
+
+fn handle_oidc_logout(
+    state: &Arc<EdgeState>,
+) -> Response<http_body_util::combinators::BoxBody<bytes::Bytes, hyper::Error>> {
+    let cookie_name = read_cookie_name(state);
+    let cookie = format!(
+        "{}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0",
+        cookie_name
+    );
+    let mut resp = Response::new(
+        http_body_util::Full::new(bytes::Bytes::from(""))
+            .map_err(|never| match never {})
+            .boxed(),
+    );
+    *resp.status_mut() = StatusCode::FOUND;
+    if let Ok(v) = hyper::header::HeaderValue::from_str("/") {
+        resp.headers_mut().insert(hyper::header::LOCATION, v);
+    }
+    if let Ok(v) = hyper::header::HeaderValue::from_str(&cookie) {
+        resp.headers_mut().append(hyper::header::SET_COOKIE, v);
+    }
+    resp
+}
+
+fn base64_url_sha256(input: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(input.as_bytes());
+    base64_url_encode(&hash)
+}
+
+fn base64_url_encode(bytes: &[u8]) -> String {
+    // simple base64url without padding
+    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    let mut i = 0;
+    while i + 3 <= bytes.len() {
+        let n = ((bytes[i] as u32) << 16) | ((bytes[i + 1] as u32) << 8) | (bytes[i + 2] as u32);
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        out.push(TABLE[(n & 63) as usize] as char);
+        i += 3;
+    }
+    let rem = bytes.len() - i;
+    if rem == 1 {
+        let n = (bytes[i] as u32) << 16;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+    } else if rem == 2 {
+        let n = ((bytes[i] as u32) << 16) | ((bytes[i + 1] as u32) << 8);
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(TABLE[((n >> 6) & 63) as usize] as char);
+    }
+    out
+}
+
+fn safe_redirect(input: &str) -> String {
+    let r = input.trim();
+    if r.starts_with('/')
+        && !r.starts_with("//")
+        && !r.contains('\\')
+        && !r.to_ascii_lowercase().starts_with("/\\")
+        && !r.contains("://")
+    {
+        return r.to_string();
+    }
+    "/".to_string()
+}
+
+fn url_decode(s: &str) -> String {
+    let mut out = String::new();
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        // handle % and +
+        if bytes[i] == b'+' {
+            out.push(' ');
+            i += 1;
+        } else if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(byte) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(byte as char);
+                i += 3;
+                continue;
+            } else {
+                out.push(bytes[i] as char);
+                i += 1;
+            }
+        } else {
+            out.push(bytes[i] as char);
+            i += 1;
+        }
+    }
+    out
 }
 
 async fn send_proto<T: serde::Serialize>(
