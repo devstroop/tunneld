@@ -265,6 +265,12 @@ async fn handle_request_inner(
         None => return Ok(error_response(StatusCode::BAD_GATEWAY)),
     };
 
+    let zero_copy = state
+        .conn_capabilities
+        .get(&tunnel_id)
+        .map(|c| *c.value() & tunneld_proto::ZERO_COPY != 0)
+        .unwrap_or(false);
+
     let (stream, _) = match conn.open_bi().await {
         Ok(s) => s,
         Err(_) => return Ok(error_response(StatusCode::BAD_GATEWAY)),
@@ -276,6 +282,13 @@ async fn handle_request_inner(
         .iter()
         .map(|(k, v)| (k.to_string(), v.as_bytes().to_vec()))
         .collect();
+    let is_upgrade_request = headers
+        .iter()
+        .any(|(k, v)| {
+            (k.eq_ignore_ascii_case("connection")
+                && String::from_utf8_lossy(v).to_ascii_lowercase().contains("upgrade"))
+                || k.eq_ignore_ascii_case("upgrade")
+        });
     let http_head = HttpRequestHead {
         method: parts.method.to_string(),
         uri: parts.uri.to_string(),
@@ -288,25 +301,40 @@ async fn handle_request_inner(
     {
         return Ok(error_response(StatusCode::BAD_GATEWAY));
     }
-    if has_body {
-        let chunk = BodyChunk {
-            bytes: collected.to_vec(),
-        };
-        if send_proto(&mut framed, MessageKind::BodyChunk, &chunk)
+    if zero_copy {
+        if has_body {
+            use tokio::io::AsyncWriteExt;
+            let stream = framed.get_mut();
+            if stream.write_all(&collected).await.is_err() {
+                return Ok(error_response(StatusCode::BAD_GATEWAY));
+            }
+            let _ = stream.flush().await;
+        }
+        if !is_upgrade_request {
+            use tokio::io::AsyncWriteExt;
+            let _ = framed.get_mut().shutdown().await;
+        }
+    } else {
+        if has_body {
+            let chunk = BodyChunk {
+                bytes: collected.to_vec(),
+            };
+            if send_proto(&mut framed, MessageKind::BodyChunk, &chunk)
+                .await
+                .is_err()
+            {
+                return Ok(error_response(StatusCode::BAD_GATEWAY));
+            }
+        }
+        let end = BodyEnd { trailers: vec![] };
+        if send_proto(&mut framed, MessageKind::BodyEnd, &end)
             .await
             .is_err()
         {
             return Ok(error_response(StatusCode::BAD_GATEWAY));
         }
+        let _ = framed.flush().await;
     }
-    let end = BodyEnd { trailers: vec![] };
-    if send_proto(&mut framed, MessageKind::BodyEnd, &end)
-        .await
-        .is_err()
-    {
-        return Ok(error_response(StatusCode::BAD_GATEWAY));
-    }
-    let _ = framed.flush().await;
 
     // read response
     let mut status = 502u16;
@@ -314,67 +342,140 @@ async fn handle_request_inner(
     let mut resp_body: Vec<u8> = Vec::new();
     let mut is_upgrade = false;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(120);
-    loop {
-        if tokio::time::Instant::now() > deadline {
-            tracing::warn!("edge response exchange deadline exceeded");
-            break;
-        }
-        let bytes =
-            match tokio::time::timeout(std::time::Duration::from_secs(30), framed.next()).await {
-                Ok(Some(Ok(b))) => b,
-                Ok(Some(Err(e))) => {
-                    tracing::warn!(%e, "edge frame read error");
-                    break;
-                }
-                Ok(None) => break,
-                Err(_) => {
-                    tracing::warn!("edge response read timeout");
-                    break;
-                }
-            };
-        let env: Envelope = match tunneld_proto::decode(&bytes) {
-            Ok(e) => e,
-            Err(e) => {
-                tracing::warn!(%e, "decode edge response envelope");
-                break;
-            }
-        };
-        match env.kind {
-            MessageKind::HttpResponseHead => {
-                let h: HttpResponseHead = match tunneld_proto::decode(&env.payload) {
-                    Ok(x) => x,
-                    Err(e) => {
-                        tracing::warn!(%e, "decode response head");
-                        break;
-                    }
-                };
-                status = h.status;
-                if status == 101 {
-                    is_upgrade = true;
-                }
-                for (k, v) in h.headers {
-                    if let Ok(name) = hyper::header::HeaderName::from_bytes(k.as_bytes()) {
-                        if let Ok(val) = hyper::header::HeaderValue::from_bytes(&v) {
-                            resp_headers.append(name, val);
+    if zero_copy {
+        // read single header frame
+        if let Ok(Some(Ok(b))) =
+            tokio::time::timeout(std::time::Duration::from_secs(30), framed.next()).await
+        {
+            if let Ok(env) = tunneld_proto::decode::<Envelope>(&b) {
+                if env.kind == MessageKind::HttpResponseHead {
+                    if let Ok(h) = tunneld_proto::decode::<HttpResponseHead>(&env.payload) {
+                        status = h.status;
+                        if status == 101 {
+                            is_upgrade = true;
+                        }
+                        for (k, v) in h.headers {
+                            if let Ok(name) = hyper::header::HeaderName::from_bytes(k.as_bytes()) {
+                                if let Ok(val) = hyper::header::HeaderValue::from_bytes(&v) {
+                                    resp_headers.append(name, val);
+                                }
+                            }
                         }
                     }
                 }
             }
-            MessageKind::BodyChunk => {
-                let c: BodyChunk = match tunneld_proto::decode(&env.payload) {
-                    Ok(x) => x,
-                    Err(e) => {
-                        tracing::warn!(%e, "decode body chunk");
+        }
+        if is_upgrade {
+            let mut resp = Response::new(
+                Full::new(Bytes::new())
+                    .map_err(|never| match never {})
+                    .boxed(),
+            );
+            *resp.status_mut() =
+                StatusCode::from_u16(101).unwrap_or(StatusCode::SWITCHING_PROTOCOLS);
+            *resp.headers_mut() = resp_headers;
+            let framed = framed;
+            tokio::spawn(async move {
+                let upgraded = match on_upgrade.await {
+                    Ok(u) => u,
+                    Err(_) => return,
+                };
+                bridge_ws_edge(upgraded, framed).await;
+            });
+            return Ok(resp);
+        }
+        {
+            use tokio::io::AsyncReadExt;
+            let buf = framed.read_buffer_mut();
+            let mut body = buf.split().freeze().to_vec();
+            let stream = framed.get_mut();
+            let mut tmp = vec![0u8; 8192];
+            let mut timed_out = false;
+            loop {
+                match tokio::time::timeout(
+                    std::time::Duration::from_secs(30),
+                    stream.read(&mut tmp),
+                )
+                .await
+                {
+                    Ok(Ok(0)) => break,
+                    Ok(Ok(n)) => body.extend_from_slice(&tmp[..n]),
+                    Ok(Err(_)) => break,
+                    Err(_) => {
+                        timed_out = true;
+                        break;
+                    }
+                }
+            }
+            if timed_out {
+                return Ok(error_response(StatusCode::GATEWAY_TIMEOUT));
+            }
+            resp_body = body;
+        }
+    } else {
+        loop {
+            if tokio::time::Instant::now() > deadline {
+                tracing::warn!("edge response exchange deadline exceeded");
+                break;
+            }
+            let bytes =
+                match tokio::time::timeout(std::time::Duration::from_secs(30), framed.next()).await
+                {
+                    Ok(Some(Ok(b))) => b,
+                    Ok(Some(Err(e))) => {
+                        tracing::warn!(%e, "edge frame read error");
+                        break;
+                    }
+                    Ok(None) => break,
+                    Err(_) => {
+                        tracing::warn!("edge response read timeout");
                         break;
                     }
                 };
-                resp_body.extend(c.bytes);
+            let env: Envelope = match tunneld_proto::decode(&bytes) {
+                Ok(e) => e,
+                Err(e) => {
+                    tracing::warn!(%e, "decode edge response envelope");
+                    break;
+                }
+            };
+            match env.kind {
+                MessageKind::HttpResponseHead => {
+                    let h: HttpResponseHead = match tunneld_proto::decode(&env.payload) {
+                        Ok(x) => x,
+                        Err(e) => {
+                            tracing::warn!(%e, "decode response head");
+                            break;
+                        }
+                    };
+                    status = h.status;
+                    if status == 101 {
+                        is_upgrade = true;
+                    }
+                    for (k, v) in h.headers {
+                        if let Ok(name) = hyper::header::HeaderName::from_bytes(k.as_bytes()) {
+                            if let Ok(val) = hyper::header::HeaderValue::from_bytes(&v) {
+                                resp_headers.append(name, val);
+                            }
+                        }
+                    }
+                }
+                MessageKind::BodyChunk => {
+                    let c: BodyChunk = match tunneld_proto::decode(&env.payload) {
+                        Ok(x) => x,
+                        Err(e) => {
+                            tracing::warn!(%e, "decode body chunk");
+                            break;
+                        }
+                    };
+                    resp_body.extend(c.bytes);
+                }
+                MessageKind::BodyEnd => break,
+                _ => {}
             }
-            MessageKind::BodyEnd => break,
-            _ => {}
-        }
-        if is_upgrade {
-            break;
+            if is_upgrade {
+                break;
+            }
         }
     }
 
