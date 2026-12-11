@@ -95,6 +95,8 @@ pub struct ActiveConn {
     pub counter_lock: Mutex<()>,
     /// Optional underlying QUIC connection handle.
     pub connection: Option<quinn::Connection>,
+    /// Negotiated capability bitmask for this connection.
+    pub capabilities: std::sync::atomic::AtomicU64,
     pub remote_addr: Option<String>,
     /// Tenant/account identifier for isolation.
     pub tenant_id: String,
@@ -128,6 +130,7 @@ impl ActiveConn {
             stream_count: AtomicUsize::new(0),
             counter_lock: Mutex::new(()),
             connection: None,
+            capabilities: std::sync::atomic::AtomicU64::new(0),
             remote_addr: None,
             tenant_id: t.clone(),
             tenant: t.clone(),
@@ -150,6 +153,16 @@ impl ActiveConn {
     pub fn with_connection(mut self, conn: quinn::Connection) -> Self {
         self.connection = Some(conn);
         self
+    }
+
+    pub fn with_capabilities(self, caps: u64) -> Self {
+        self.capabilities
+            .store(caps, std::sync::atomic::Ordering::Relaxed);
+        self
+    }
+
+    pub fn capabilities(&self) -> u64 {
+        self.capabilities.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub fn status_value(&self) -> ConnStatus {
@@ -669,6 +682,7 @@ pub struct EdgeState {
     /// QUIC origin connections (tcp/socks/bastion/http-v1 proxy path) sharing
     /// the same tunnel ids as `connections`.
     pub conns: Arc<DashMap<[u8; 16], quinn::Connection>>,
+    pub conn_capabilities: Arc<DashMap<[u8; 16], u64>>,
     pub hostname_to_tunnel: Arc<DashMap<String, [u8; 16]>>,
     /// Tenant (account) that owns each connection.
     pub connection_tenants: Arc<DashMap<[u8; 16], String>>,
@@ -730,6 +744,7 @@ impl EdgeState {
         let connections: Arc<DashMap<[u8; 16], Arc<dyn TunnelTransport + Send + Sync>>> =
             Arc::new(DashMap::new());
         let conns: Arc<DashMap<[u8; 16], quinn::Connection>> = Arc::new(DashMap::new());
+        let conn_capabilities: Arc<DashMap<[u8; 16], u64>> = Arc::new(DashMap::new());
         // Prefer the canonical constructor, then share the cordon/draining Arcs
         // so admin mutations propagate to the unified registry view.
         let mut shared_edge_registry = EdgeRegistry::new();
@@ -753,6 +768,7 @@ impl EdgeState {
         Self {
             connections,
             conns,
+            conn_capabilities,
             hostname_to_tunnel: Arc::new(DashMap::new()),
             connection_tenants: Arc::new(DashMap::new()),
             tenant_connections: Arc::new(DashMap::new()),
