@@ -207,7 +207,9 @@ impl OriginConnection {
         // read response
         let resp_env = read_frame(&mut recv).await?;
         if resp_env.kind == MessageKind::Error {
-            let msg = match tunneld_proto::decode::<tunneld_proto::ProtoErrorPayload>(&resp_env.payload) {
+            let msg = match tunneld_proto::decode::<tunneld_proto::ProtoErrorPayload>(
+                &resp_env.payload,
+            ) {
                 Ok(p) => p.message,
                 Err(_) => String::from_utf8_lossy(&resp_env.payload).into_owned(),
             };

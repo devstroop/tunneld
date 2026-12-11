@@ -374,7 +374,8 @@ async fn main() -> anyhow::Result<()> {
     recv.read_exact(&mut payload).await?;
     let resp_env: Envelope = tunneld_proto::decode(&payload)?;
     if resp_env.kind == MessageKind::Error {
-        let msg = match tunneld_proto::decode::<tunneld_proto::ProtoErrorPayload>(&resp_env.payload) {
+        let msg = match tunneld_proto::decode::<tunneld_proto::ProtoErrorPayload>(&resp_env.payload)
+        {
             Ok(p) => p.message,
             Err(_) => String::from_utf8_lossy(&resp_env.payload).into_owned(),
         };

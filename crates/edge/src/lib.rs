@@ -222,11 +222,17 @@ async fn handle_quic_conn(
                             Err(_) => continue,
                         };
                         if env.version < tunneld_proto::PROTOCOL_VERSION {
-                            warn!(version = env.version, "origin protocol version below edge minimum");
+                            warn!(
+                                version = env.version,
+                                "origin protocol version below edge minimum"
+                            );
                             continue;
                         }
                         if tunneld_proto::PROTOCOL_VERSION < reg.min_protocol_version {
-                            warn!(min = reg.min_protocol_version, "origin requires newer protocol than edge supports");
+                            warn!(
+                                min = reg.min_protocol_version,
+                                "origin requires newer protocol than edge supports"
+                            );
                             continue;
                         }
                         if tunneld_proto::validation::Validate::validate(&reg).is_err() {
@@ -238,7 +244,10 @@ async fn handle_quic_conn(
                             location: "local".into(),
                             remotely_managed: false,
                             sync_config: true,
-                            capabilities: tunneld_proto::negotiate_capabilities(reg.capabilities, tunneld_proto::EDGE_CAPABILITIES),
+                            capabilities: tunneld_proto::negotiate_capabilities(
+                                reg.capabilities,
+                                tunneld_proto::EDGE_CAPABILITIES,
+                            ),
                             min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
                         };
                         let Ok(payload) = encode(&resp) else {

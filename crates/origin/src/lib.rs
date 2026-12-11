@@ -251,7 +251,8 @@ async fn register_connection(conn: &Connection) -> Result<bool> {
     let frame = read_frame(&mut recv).await?;
     let resp_env: Envelope = tunneld_proto::decode(&frame)?;
     if resp_env.kind == MessageKind::Error {
-        let msg = match tunneld_proto::decode::<tunneld_proto::ProtoErrorPayload>(&resp_env.payload) {
+        let msg = match tunneld_proto::decode::<tunneld_proto::ProtoErrorPayload>(&resp_env.payload)
+        {
             Ok(p) => p.message,
             Err(_) => String::from_utf8_lossy(&resp_env.payload).into_owned(),
         };

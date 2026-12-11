@@ -108,11 +108,17 @@ async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<EdgeRegistry>
         return;
     }
     if env.version < tunneld_proto::PROTOCOL_VERSION {
-        tracing::warn!(version = env.version, "origin protocol version below edge minimum");
+        tracing::warn!(
+            version = env.version,
+            "origin protocol version below edge minimum"
+        );
         return;
     }
     if tunneld_proto::PROTOCOL_VERSION < reg.min_protocol_version {
-        tracing::warn!(min = reg.min_protocol_version, "origin requires newer protocol than edge supports");
+        tracing::warn!(
+            min = reg.min_protocol_version,
+            "origin requires newer protocol than edge supports"
+        );
         return;
     }
     if tunneld_proto::validation::Validate::validate(&reg).is_err() {
@@ -130,7 +136,10 @@ async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<EdgeRegistry>
         location: "local".into(),
         remotely_managed: true,
         sync_config: true,
-        capabilities: tunneld_proto::negotiate_capabilities(reg.capabilities, tunneld_proto::EDGE_CAPABILITIES),
+        capabilities: tunneld_proto::negotiate_capabilities(
+            reg.capabilities,
+            tunneld_proto::EDGE_CAPABILITIES,
+        ),
         min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
     };
     if let Ok(bytes) = tunneld_proto::encode(&resp) {
@@ -456,11 +465,17 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
         return;
     }
     if env.version < tunneld_proto::PROTOCOL_VERSION {
-        tracing::warn!(version = env.version, "origin protocol version below edge minimum");
+        tracing::warn!(
+            version = env.version,
+            "origin protocol version below edge minimum"
+        );
         return;
     }
     if tunneld_proto::PROTOCOL_VERSION < reg.min_protocol_version {
-        tracing::warn!(min = reg.min_protocol_version, "origin requires newer protocol than edge supports");
+        tracing::warn!(
+            min = reg.min_protocol_version,
+            "origin requires newer protocol than edge supports"
+        );
         return;
     }
     if tunneld_proto::validation::Validate::validate(&reg).is_err() {
@@ -547,7 +562,10 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
         location: "local".into(),
         remotely_managed: false,
         sync_config: true,
-        capabilities: tunneld_proto::negotiate_capabilities(reg.capabilities, tunneld_proto::EDGE_CAPABILITIES),
+        capabilities: tunneld_proto::negotiate_capabilities(
+            reg.capabilities,
+            tunneld_proto::EDGE_CAPABILITIES,
+        ),
         min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
     };
     let resp_payload = match tunneld_proto::encode(&resp) {

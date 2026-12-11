@@ -57,7 +57,9 @@ impl OriginAgent {
         // read and validate response
         let resp_env = read_frame(&mut recv).await?;
         if resp_env.kind == MessageKind::Error {
-            let msg = match tunneld_proto::decode::<tunneld_proto::ProtoErrorPayload>(&resp_env.payload) {
+            let msg = match tunneld_proto::decode::<tunneld_proto::ProtoErrorPayload>(
+                &resp_env.payload,
+            ) {
                 Ok(p) => p.message,
                 Err(_) => String::from_utf8_lossy(&resp_env.payload).into_owned(),
             };
@@ -70,12 +72,16 @@ impl OriginAgent {
             ));
         }
         if resp_env.version < tunneld_proto::PROTOCOL_VERSION {
-            return Err(anyhow::anyhow!("edge protocol version below origin minimum"));
+            return Err(anyhow::anyhow!(
+                "edge protocol version below origin minimum"
+            ));
         }
         let resp: tunneld_proto::RegisterConnectionResponse =
             tunneld_proto::decode(&resp_env.payload)?;
         if tunneld_proto::PROTOCOL_VERSION < resp.min_protocol_version {
-            return Err(anyhow::anyhow!("edge requires newer protocol than origin supports"));
+            return Err(anyhow::anyhow!(
+                "edge requires newer protocol than origin supports"
+            ));
         }
         if tunneld_proto::validation::Validate::validate(&resp).is_err() {
             return Err(anyhow::anyhow!("invalid registration response"));
