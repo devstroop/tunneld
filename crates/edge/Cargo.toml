@@ -54,6 +54,7 @@ tokio-tungstenite.workspace = true
 tunneld-origin = { path = "../origin" }
 tunneld-client = { path = "../client" }
 tokio = { workspace = true, features = ["full", "test-util", "macros"] }
+rustls-pemfile.workspace = true
 
 [lints]
 workspace = true
