@@ -30,8 +30,8 @@ use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 use tunneld_core::tls::dev_client_config;
 use tunneld_proto::{
-    self, decode_datagram, encode, encode_datagram, ConnectionOptions, Envelope, MessageKind,
-    RegisterConnection, RegisterConnectionResponse, RegisterDatagramSession,
+    self, decode, decode_datagram, encode, encode_datagram, ConnectionOptions, Envelope, L3Packet,
+    MessageKind, RegisterConnection, RegisterConnectionResponse, RegisterDatagramSession,
     RegisterDatagramSessionResponse, SendLocalConfiguration, TunnelAuth, UnregisterDatagramSession,
     UnregisterDatagramSessionResponse,
 };
@@ -80,7 +80,8 @@ pub async fn run(edge: SocketAddr) -> Result<()> {
             Arc::new(Mutex::new(Vec::new()));
         // Optional L3/TUN forwarding (env-gated).
         let l3_enabled = std::env::var("TUNNELD_L3_ENABLED").ok().as_deref() == Some("1");
-        let l3_tun: Option<std::sync::Arc<tunneld_core::tun::TunDevice>> = if l3_enabled
+        let mut l3_cfg: Option<tunneld_core::tun::TunConfig> = None;
+    let l3_tun: Option<std::sync::Arc<tunneld_core::tun::TunDevice>> = if l3_enabled
             && tunneld_core::tun::is_supported()
         {
             if let Err(e) = tunneld_core::tun::check_privileges() {
@@ -98,6 +99,7 @@ pub async fn run(edge: SocketAddr) -> Result<()> {
                     mtu: 1500,
                     enabled: true,
                 };
+                l3_cfg = Some(cfg.clone());
                 match tunneld_core::tun::TunDevice::open(&cfg).await {
                     Ok(dev) => {
                         let tun = std::sync::Arc::new(dev);
@@ -108,9 +110,18 @@ pub async fn run(edge: SocketAddr) -> Result<()> {
                                 let pkt = tun2.read_packet().await;
                                 match pkt {
                                     Ok(p) => {
-                                        let frame = encode_datagram(0, &p);
-                                        if let Err(e) = conn_t.send_datagram(Bytes::from(frame)) {
-                                            warn!(%e, "failed to send L3 datagram to edge");
+                                        let lp = L3Packet { bytes: p };
+                                        match encode(&lp) {
+                                            Ok(payload) => {
+                                                let frame = encode_datagram(0, &payload);
+                                                if let Err(e) = conn_t.send_datagram(Bytes::from(frame))
+                                                {
+                                                    warn!(%e, "failed to send L3 datagram to edge");
+                                                }
+                                            }
+                                            Err(e) => {
+                                                warn!(%e, "failed to encode L3 packet; dropping TUN packet");
+                                            }
                                         }
                                     }
                                     Err(e) => {
@@ -132,6 +143,40 @@ pub async fn run(edge: SocketAddr) -> Result<()> {
             None
         };
 
+        // Announce L3 CIDR to edge when L3 is enabled.
+        if l3_enabled {
+            if let Some(cfg) = l3_cfg.clone() {
+                let announce_conn = conn.clone();
+                let ip = cfg.address;
+                let prefix_len = cfg.prefix_len;
+                let mtu = cfg.mtu;
+                tokio::spawn(async move {
+                    if let Ok((mut send, mut recv)) = announce_conn.open_bi().await {
+                        let client_ip = match ip {
+                            std::net::IpAddr::V4(v) => v.octets().to_vec(),
+                            std::net::IpAddr::V6(v) => v.octets().to_vec(),
+                        };
+                        let reg = tunneld_proto::L3Register {
+                            client_ip,
+                            prefix_len,
+                            mtu,
+                        };
+                        if let Ok(payload) = tunneld_proto::encode(&reg) {
+                            let env = tunneld_proto::Envelope::new(
+                                tunneld_proto::MessageKind::L3Register,
+                                payload,
+                            );
+                            if let Ok(bytes) = tunneld_proto::encode(&env) {
+                                let _ = write_frame(&mut send, &bytes).await;
+                                let _ = read_frame(&mut recv).await;
+                            }
+                        }
+                        let _ = send.finish();
+                    }
+                });
+            }
+        }
+
         let conn_for_dg = conn.clone();
         let sessions_for_dg = sessions.clone();
         let l3_for_dg = l3_tun.clone();
@@ -141,8 +186,18 @@ pub async fn run(edge: SocketAddr) -> Result<()> {
                     Ok(data) => {
                         if let Some((sid, payload)) = decode_datagram(&data) {
                             if sid == 0 {
-                                if let Some(tun) = &l3_for_dg {
-                                    let _ = tun.write_packet(payload).await;
+                                if let Ok(lp) = decode::<L3Packet>(payload) {
+                                    if let Some(tun) = &l3_for_dg {
+                                        let _ = tun.write_packet(&lp.bytes).await;
+                                    }
+                                } else if let Some(tun) = &l3_for_dg {
+                                    if !payload.is_empty()
+                                        && (payload[0] >> 4 == 4 || payload[0] >> 4 == 6)
+                                    {
+                                        let _ = tun.write_packet(payload).await;
+                                    } else {
+                                        warn!("dropping non-IP L3 datagram on origin");
+                                    }
                                 }
                                 continue;
                             }
