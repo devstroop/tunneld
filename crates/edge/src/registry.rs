@@ -831,7 +831,10 @@ impl EdgeState {
             state.mesh.set_region(region.clone());
         }
         if let Some(a) = &config.anycast_address {
-            *state.anycast_address.lock().unwrap_or_else(|e| e.into_inner()) = Some(a.clone());
+            *state
+                .anycast_address
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(a.clone());
             *state.anycast_addr.lock().unwrap_or_else(|e| e.into_inner()) = Some(a.clone());
             state.mesh.set_anycast_address(a.clone());
         }
