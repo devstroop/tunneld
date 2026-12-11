@@ -434,9 +434,16 @@ impl Drop for OriginCleanupGuard {
         // `conns` is keyed by tunnel id and holds a single active
         // quinn::Connection per tunnel; remove by stable id so a stale entry
         // from a replaced connection is not dropped.
-        self.state
+        // Only remove negotiated capabilities when this guard still owns the
+        // conns entry (matched by stable_id), so a stale/dropped guard cannot
+        // wipe a newer connection's capabilities for the same tunnel id.
+        let removed_conn = self
+            .state
             .conns
             .remove_if(&self.tunnel_id, |_, c| c.stable_id() == self.conn_stable_id);
+        if removed_conn.is_some() {
+            self.state.conn_capabilities.remove(&self.tunnel_id);
+        }
         self.state.registry.remove(self.tunnel_id);
     }
 }
@@ -548,11 +555,17 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
     // ownership atomically (re-checking the cap) so concurrent registrations
     // cannot exceed the configured limit.
     // Unified origin connection registry (ActiveConn).
+    let negotiated_caps =
+        tunneld_proto::negotiate_capabilities(reg.capabilities, tunneld_proto::EDGE_CAPABILITIES);
     let active = ActiveConn::new_with_tenant(reg.tunnel_id, reg.conn_index, tenant.clone())
-        .with_connection(conn.clone());
+        .with_connection(conn.clone())
+        .with_capabilities(negotiated_caps);
     state.registry.register(active);
     state.connections.insert(reg.tunnel_id, transport.clone());
     state.conns.insert(reg.tunnel_id, conn.clone());
+    state
+        .conn_capabilities
+        .insert(reg.tunnel_id, negotiated_caps);
     if !state.register_connection_tenant(reg.tunnel_id, tenant.clone()) {
         // Tenant registration was rejected, so the tenant maps were never
         // updated; only roll back the connection/transport/registry entries
@@ -561,9 +574,12 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
         state
             .connections
             .remove_if(&reg.tunnel_id, |_, v| std::sync::Arc::ptr_eq(v, &transport));
-        state
+        let removed_conn = state
             .conns
             .remove_if(&reg.tunnel_id, |_, c| c.stable_id() == conn.stable_id());
+        if removed_conn.is_some() {
+            state.conn_capabilities.remove(&reg.tunnel_id);
+        }
         tracing::warn!(tenant = %tenant, "origin registration rejected: tenant connection limit");
         // Close the registration stream so the origin does not hang.
         drop(framed);
@@ -583,10 +599,7 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
         location: "local".into(),
         remotely_managed: false,
         sync_config: true,
-        capabilities: tunneld_proto::negotiate_capabilities(
-            reg.capabilities,
-            tunneld_proto::EDGE_CAPABILITIES,
-        ),
+        capabilities: negotiated_caps,
         min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
     };
     let resp_payload = match tunneld_proto::encode(&resp) {

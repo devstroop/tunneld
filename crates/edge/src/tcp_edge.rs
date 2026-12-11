@@ -241,8 +241,15 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<EdgeState>) -> a
                         break;
                     }
                 }
+                let negotiated_caps = tunneld_proto::negotiate_capabilities(
+                    reg.capabilities,
+                    tunneld_proto::EDGE_CAPABILITIES,
+                );
                 let transport = crate::registry::transport_from_conn(conn.clone());
                 state.conns.insert(reg.tunnel_id, conn.clone());
+                state
+                    .conn_capabilities
+                    .insert(reg.tunnel_id, negotiated_caps);
                 // Unified origin connection registry (ActiveConn).
                 state.registry.register(
                     crate::registry::ActiveConn::new_with_tenant(
@@ -250,7 +257,8 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<EdgeState>) -> a
                         reg.conn_index,
                         reg.auth.account_tag.clone(),
                     )
-                    .with_connection(conn.clone()),
+                    .with_connection(conn.clone())
+                    .with_capabilities(negotiated_caps),
                 );
                 // Share the unified transport map so eyeball/router see this origin.
                 state.connections.insert(reg.tunnel_id, transport.clone());
@@ -260,9 +268,14 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<EdgeState>) -> a
                         .connections
                         .remove_if(&reg.tunnel_id, |_, t| std::sync::Arc::ptr_eq(t, &transport));
                     let sid = conn.stable_id();
-                    state
+                    let removed_conn = state
                         .conns
                         .remove_if(&reg.tunnel_id, |_, c| c.stable_id() == sid);
+                    // Only drop capabilities if this connection actually owned
+                    // the conns entry, so a newer connection's caps survive.
+                    if removed_conn.is_some() {
+                        state.conn_capabilities.remove(&reg.tunnel_id);
+                    }
                     tracing::warn!(tenant = %reg.auth.account_tag, "origin registration rejected: tenant connection limit");
                     return Ok(());
                 }
@@ -274,10 +287,7 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<EdgeState>) -> a
                     location: "local".into(),
                     remotely_managed: false,
                     sync_config: true,
-                    capabilities: tunneld_proto::negotiate_capabilities(
-                        reg.capabilities,
-                        tunneld_proto::EDGE_CAPABILITIES,
-                    ),
+                    capabilities: negotiated_caps,
                     min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
                 };
                 let resp_env = Envelope::new(
@@ -290,13 +300,18 @@ async fn handle_origin_conn(conn: quinn::Connection, state: Arc<EdgeState>) -> a
                     let _ = (send, recv);
                 });
                 conn.closed().await;
-                state
+                let removed_conn = state
                     .conns
                     .remove_if(&tunnel_id, |_, c| c.stable_id() == sid);
                 state
                     .connections
                     .remove_if(&tunnel_id, |_, t| std::sync::Arc::ptr_eq(t, &transport));
                 state.registry.remove(tunnel_id);
+                // Only drop capabilities if this connection owned the conns
+                // entry, so a newer connection's caps survive.
+                if removed_conn.is_some() {
+                    state.conn_capabilities.remove(&tunnel_id);
+                }
                 state.unregister_connection_tenant(tunnel_id);
                 return Ok(());
             }

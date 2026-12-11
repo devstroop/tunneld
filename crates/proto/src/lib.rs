@@ -18,7 +18,17 @@ pub fn negotiate_capabilities(a: u64, b: u64) -> u64 {
 }
 
 /// Capability bitmask advertised by the edge.
-pub const EDGE_CAPABILITIES: u64 = 0b1111;
+pub const EDGE_CAPABILITIES: u64 = 0b11111;
+
+/// Capability bit: zero-copy raw byte relay (1-shot header + raw body).
+pub const ZERO_COPY: u64 = 1 << 4;
+pub const ZERO_COPY_RELAY: u64 = ZERO_COPY;
+pub const CAP_ZERO_COPY: u64 = ZERO_COPY;
+pub const CAPABILITY_ZERO_COPY: u64 = ZERO_COPY;
+pub const ZERO_COPY_CAPABILITY: u64 = ZERO_COPY;
+
+/// Capability bitmask advertised by the origin.
+pub const ORIGIN_CAPABILITIES: u64 = 0b11111;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u16)]
