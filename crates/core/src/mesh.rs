@@ -236,7 +236,10 @@ impl Mesh {
     }
 
     pub fn anycast_address(&self) -> Option<String> {
-        self.anycast_address.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.anycast_address
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn anycast_handle(&self) -> Arc<Mutex<Option<String>>> {
@@ -248,7 +251,10 @@ impl Mesh {
     }
 
     pub fn set_anycast_address(&self, addr: impl Into<String>) {
-        *self.anycast_address.lock().unwrap_or_else(|e| e.into_inner()) = Some(addr.into());
+        *self
+            .anycast_address
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(addr.into());
     }
 
     pub fn anycast(&self) -> Option<String> {
@@ -256,7 +262,10 @@ impl Mesh {
     }
 
     pub fn local_id(&self) -> Option<String> {
-        self.local_id.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.local_id
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn set_local_id(&self, id: impl Into<String>) {
@@ -264,7 +273,10 @@ impl Mesh {
     }
 
     pub fn region(&self) -> Option<String> {
-        self.region.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.region
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn set_region(&self, region: impl Into<String>) {
@@ -462,7 +474,13 @@ pub fn select_peer(peers: &[Peer]) -> Option<Peer> {
     };
     candidates
         .into_iter()
-        .min_by_key(|p| (p.effective_load() as u64, p.effective_latency(), p.id.clone()))
+        .min_by_key(|p| {
+            (
+                p.effective_load() as u64,
+                p.effective_latency(),
+                p.id.clone(),
+            )
+        })
         .cloned()
 }
 
@@ -534,7 +552,11 @@ pub struct GossipMessage {
 
 pub fn gossip_update(peers: &mut [Peer], msg: &GossipMessage) {
     for p in peers.iter_mut() {
-        if p.id == msg.peer_id || p.name == msg.peer_id || p.pop == msg.peer_id || p.pop_id == msg.peer_id {
+        if p.id == msg.peer_id
+            || p.name == msg.peer_id
+            || p.pop == msg.peer_id
+            || p.pop_id == msg.peer_id
+        {
             p.healthy = msg.healthy;
             p.is_healthy = msg.healthy;
             p.available = msg.healthy;
@@ -590,7 +612,9 @@ mod tests {
         let p1 = Peer::new("p1", "10.0.0.1:4433").with_load(5);
         let mut p2 = Peer::new("p2", "10.0.0.2:4433").with_load(1);
         p2.healthy = true;
-        let p3 = Peer::new("p3", "10.0.0.3:4433").with_load(2).with_health(false);
+        let p3 = Peer::new("p3", "10.0.0.3:4433")
+            .with_load(2)
+            .with_health(false);
         let peers = vec![p1, p2, p3];
         let sel = select_peer(&peers).unwrap();
         assert_eq!(sel.id, "p2");
@@ -598,10 +622,7 @@ mod tests {
 
     #[test]
     fn routes_consistently() {
-        let peers = vec![
-            Peer::new("p1", "a"),
-            Peer::new("p2", "b"),
-        ];
+        let peers = vec![Peer::new("p1", "a"), Peer::new("p2", "b")];
         let r1 = route_to_peer("host.example.com", &peers).unwrap();
         let r2 = route_to_peer("host.example.com", &peers).unwrap();
         assert_eq!(r1.id, r2.id);
@@ -610,7 +631,14 @@ mod tests {
     #[test]
     fn gossip_updates_health() {
         let mut peers = vec![Peer::new("p1", "a")];
-        gossip_update(&mut peers, &GossipMessage { peer_id: "p1".into(), healthy: false, ..Default::default() });
+        gossip_update(
+            &mut peers,
+            &GossipMessage {
+                peer_id: "p1".into(),
+                healthy: false,
+                ..Default::default()
+            },
+        );
         assert!(!peers[0].effective_health());
     }
 
