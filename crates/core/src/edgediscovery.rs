@@ -4,10 +4,10 @@
 //! edge/origin PoP endpoints, scoring them by RTT and health, and ranking them
 //! for transport racing / connection establishment.
 
+use rand::Rng;
 use std::collections::{HashMap, HashSet};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
-use rand::Rng;
 
 use crate::mesh::Peer;
 use crate::transport::Transport;
@@ -866,6 +866,4 @@ mod tests {
             assert_eq!(sel.target, "b");
         }
     }
-
 }
-
