@@ -59,6 +59,10 @@ pub struct IngressRule {
     pub middleware_chain: Vec<Middleware>,
     pub middleware_pipeline: Vec<Middleware>,
     pub chain: Vec<Middleware>,
+    // TLS upstream options
+    pub ca_pool: Option<String>,
+    pub origin_server_name: Option<String>,
+    pub no_tls_verify: bool,
 }
 
 impl Default for IngressRule {
@@ -91,6 +95,9 @@ impl Default for IngressRule {
             middleware_chain: Vec::new(),
             middleware_pipeline: Vec::new(),
             chain: Vec::new(),
+            ca_pool: None,
+            origin_server_name: None,
+            no_tls_verify: false,
         }
     }
 }
@@ -125,6 +132,9 @@ impl IngressRule {
             middleware_chain: Vec::new(),
             middleware_pipeline: Vec::new(),
             chain: Vec::new(),
+            ca_pool: None,
+            origin_server_name: None,
+            no_tls_verify: false,
         }
     }
 
@@ -540,7 +550,7 @@ static HEALTH_HTTP_CLIENT: std::sync::OnceLock<
     >,
 > = std::sync::OnceLock::new();
 
-fn health_http_client() -> std::sync::Arc<
+pub fn health_http_client() -> std::sync::Arc<
     hyper_util::client::legacy::Client<
         hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
         http_body_util::Full<bytes::Bytes>,
@@ -705,6 +715,22 @@ impl IngressTable {
                 rule.middleware_chain = r.middleware_chain.clone();
                 rule.middleware_pipeline = r.middleware_pipeline.clone();
                 rule.chain = r.chain.clone();
+                rule.ca_pool = r.ca_pool.clone();
+                rule.origin_server_name = r.origin_server_name.clone();
+                rule.no_tls_verify = r.no_tls_verify;
+                // Validate TLS overrides at rule load time for early diagnostics.
+                if let Some(ca) = &rule.ca_pool {
+                    if !ca.contains("-----BEGIN CERTIFICATE-----") {
+                        if let Err(e) = std::fs::read(ca) {
+                            tracing::error!(ca, %e, "ca_pool file could not be read at rule load time");
+                        }
+                    }
+                }
+                if let Some(name) = &rule.origin_server_name {
+                    if rustls::pki_types::ServerName::try_from(name.clone()).is_err() {
+                        tracing::error!(sni = %name, "invalid origin_server_name at rule load time");
+                    }
+                }
                 rule
             })
             .collect();
@@ -809,7 +835,7 @@ impl serde::Serialize for IngressRule {
         S: serde::Serializer,
     {
         use serde::ser::SerializeStruct;
-        let mut state = serializer.serialize_struct("IngressRule", 27)?;
+        let mut state = serializer.serialize_struct("IngressRule", 30)?;
         state.serialize_field("hostname", &self.hostname)?;
         state.serialize_field("path", &self.path)?;
         state.serialize_field("service_url", &self.service_url)?;
@@ -840,6 +866,9 @@ impl serde::Serialize for IngressRule {
         state.serialize_field("middleware_chain", &self.middleware_chain)?;
         state.serialize_field("middleware_pipeline", &self.middleware_pipeline)?;
         state.serialize_field("chain", &self.chain)?;
+        state.serialize_field("ca_pool", &self.ca_pool)?;
+        state.serialize_field("origin_server_name", &self.origin_server_name)?;
+        state.serialize_field("no_tls_verify", &self.no_tls_verify)?;
         state.end()
     }
 }

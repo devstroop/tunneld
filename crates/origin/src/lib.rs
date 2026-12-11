@@ -1,7 +1,6 @@
 pub mod connection;
 pub mod error;
 pub mod ingress;
-pub mod origin_agent;
 pub mod proxy;
 pub mod supervisor;
 
@@ -12,7 +11,6 @@ pub use ingress::{
     IngressRule, IngressTable, IntoWeakIngress, JwtConfig, Middleware, RateLimitConfig,
     SharedIngress, WeakIngress,
 };
-pub use origin_agent::OriginAgent;
 pub use proxy::{handle_data_stream, run_origin};
 pub use supervisor::*;
 
@@ -241,6 +239,8 @@ async fn register_connection(conn: &Connection) -> Result<bool> {
             compression_quality: 0,
             num_previous_attempts: 0,
         },
+        capabilities: 0,
+        min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
     };
     let payload = encode(&reg)?;
     let env = Envelope::new(MessageKind::RegisterConnection, payload);
@@ -248,7 +248,27 @@ async fn register_connection(conn: &Connection) -> Result<bool> {
     write_frame(&mut send, &bytes).await?;
     let frame = read_frame(&mut recv).await?;
     let resp_env: Envelope = tunneld_proto::decode(&frame)?;
+    if resp_env.kind == MessageKind::Error {
+        let msg = match tunneld_proto::decode::<tunneld_proto::ProtoErrorPayload>(&resp_env.payload)
+        {
+            Ok(p) => p.message,
+            Err(_) => String::from_utf8_lossy(&resp_env.payload).into_owned(),
+        };
+        anyhow::bail!("edge registration failed: {}", msg);
+    }
+    if resp_env.kind != MessageKind::RegisterConnectionResponse {
+        anyhow::bail!("unexpected response kind: {:?}", resp_env.kind);
+    }
+    if resp_env.version < tunneld_proto::PROTOCOL_VERSION {
+        anyhow::bail!("edge protocol version below origin minimum");
+    }
     let resp: RegisterConnectionResponse = tunneld_proto::decode(&resp_env.payload)?;
+    if tunneld_proto::PROTOCOL_VERSION < resp.min_protocol_version {
+        anyhow::bail!("edge requires newer protocol than origin supports");
+    }
+    if tunneld_proto::validation::Validate::validate(&resp).is_err() {
+        anyhow::bail!("invalid registration response");
+    }
     Ok(resp.sync_config)
 }
 

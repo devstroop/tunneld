@@ -76,6 +76,9 @@ pub struct Registry {
     /// path). `None` in the standalone admin/QUIC path, where `inner` is the
     /// source of truth.
     pub edge_connections: Option<EdgeConnectionMap>,
+    /// Shared QUIC origin connection map (tunnel_id bytes -> quinn connection),
+    /// used for existence checks when `inner` is not populated.
+    pub edge_conns: Option<Arc<dashmap::DashMap<[u8; 16], quinn::Connection>>>,
     /// Shared unified origin connection registry, used for existence checks when
     /// `inner` is not populated.
     pub edge_registry: Option<Arc<crate::registry::EdgeRegistry>>,
@@ -135,15 +138,103 @@ impl Registry {
 
     pub fn snapshot(&self) -> Vec<TunnelStatus> {
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        g.iter()
-            .map(|(k, v)| TunnelStatus {
-                tunnel_id: k.clone(),
-                connections: v.clone(),
-            })
-            .collect()
+        if !g.is_empty() {
+            let out = g
+                .iter()
+                .map(|(k, v)| TunnelStatus {
+                    tunnel_id: k.clone(),
+                    connections: v.clone(),
+                })
+                .collect();
+            drop(g);
+            return out;
+        }
+        drop(g);
+        // Helper to enrich a fallback ConnectionInfo from the shared unified
+        // registry (tenant/account/remote) when available.
+        let enrich = |tunnel_bytes: [u8; 16], key: String| -> ConnectionInfo {
+            let (account_tag, tenant_id, remote) = if let Some(er) = &self.edge_registry {
+                let guard = er.connections.read().unwrap_or_else(|e| e.into_inner());
+                if let Some(c) = guard.iter().find(|c| c.conn_uuid == tunnel_bytes) {
+                    (
+                        c.account_tag.clone(),
+                        c.tenant_id.clone(),
+                        c.remote_addr.clone().unwrap_or_default(),
+                    )
+                } else {
+                    (String::new(), String::new(), String::new())
+                }
+            } else {
+                (String::new(), String::new(), String::new())
+            };
+            ConnectionInfo {
+                conn_uuid: key.clone(),
+                tunnel_id: key.clone(),
+                account_tag: account_tag.clone(),
+                tenant_id: tenant_id.clone(),
+                tenant: tenant_id.clone(),
+                account_id: account_tag.clone(),
+                account: account_tag.clone(),
+                remote,
+            }
+        };
+
+        // Unified path: derive a snapshot from the shared connection map when
+        // the observability map is empty.
+        if let Some(m) = &self.edge_connections {
+            if !m.is_empty() {
+                return m
+                    .iter()
+                    .map(|e| {
+                        let bytes = *e.key();
+                        let key = hex_encode(&bytes);
+                        TunnelStatus {
+                            tunnel_id: key.clone(),
+                            connections: vec![enrich(bytes, key)],
+                        }
+                    })
+                    .collect();
+            }
+        }
+        // Fallback to the quinn connection map when the transport map is empty.
+        if let Some(m) = &self.edge_conns {
+            if !m.is_empty() {
+                return m
+                    .iter()
+                    .map(|e| {
+                        let bytes = *e.key();
+                        let key = hex_encode(&bytes);
+                        TunnelStatus {
+                            tunnel_id: key.clone(),
+                            connections: vec![enrich(bytes, key)],
+                        }
+                    })
+                    .collect();
+            }
+        }
+        Vec::new()
     }
 
     pub fn connection_count(&self) -> usize {
+        // The unified maps hold one entry per tunnel (one active origin
+        // connection per tunnel), so their length is the connection count in
+        // that path.
+        if let Some(m) = &self.edge_connections {
+            if !m.is_empty() {
+                return m.len();
+            }
+        }
+        if let Some(m) = &self.edge_conns {
+            if !m.is_empty() {
+                return m.len();
+            }
+        }
+        if let Some(er) = &self.edge_registry {
+            let n = er.len();
+            if n > 0 {
+                return n;
+            }
+        }
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.values().map(|v| v.len()).sum()
     }
@@ -253,6 +344,11 @@ impl Registry {
                     .as_ref()
                     .map(|m| m.contains_key(&b))
                     .unwrap_or(false)
+                    || self
+                        .edge_conns
+                        .as_ref()
+                        .map(|m| m.contains_key(&b))
+                        .unwrap_or(false)
             })
             .unwrap_or(false)
             || self

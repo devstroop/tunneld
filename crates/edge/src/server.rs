@@ -107,6 +107,24 @@ async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<EdgeRegistry>
         tracing::warn!("origin registration rejected: tunnel draining");
         return;
     }
+    if env.version < tunneld_proto::PROTOCOL_VERSION {
+        tracing::warn!(
+            version = env.version,
+            "origin protocol version below edge minimum"
+        );
+        return;
+    }
+    if tunneld_proto::PROTOCOL_VERSION < reg.min_protocol_version {
+        tracing::warn!(
+            min = reg.min_protocol_version,
+            "origin requires newer protocol than edge supports"
+        );
+        return;
+    }
+    if tunneld_proto::validation::Validate::validate(&reg).is_err() {
+        tracing::warn!("origin registration rejected: invalid registration");
+        return;
+    }
     // preserve the full derived tunnel id; do not overwrite bytes with conn_index
     let active = ActiveConn::new(uuid, reg.conn_index).with_connection(conn.clone());
     registry.register(active);
@@ -118,6 +136,11 @@ async fn handle_origin_conn(conn: quinn::Connection, registry: Arc<EdgeRegistry>
         location: "local".into(),
         remotely_managed: true,
         sync_config: true,
+        capabilities: tunneld_proto::negotiate_capabilities(
+            reg.capabilities,
+            tunneld_proto::EDGE_CAPABILITIES,
+        ),
+        min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
     };
     if let Ok(bytes) = tunneld_proto::encode(&resp) {
         let resp_env = Envelope::new(MessageKind::RegisterConnectionResponse, bytes);
@@ -383,6 +406,7 @@ struct OriginCleanupGuard {
     state: Arc<EdgeState>,
     tunnel_id: [u8; 16],
     transport: Arc<dyn tunneld_core::TunnelTransport + Send + Sync>,
+    conn_stable_id: usize,
 }
 
 impl Drop for OriginCleanupGuard {
@@ -407,6 +431,13 @@ impl Drop for OriginCleanupGuard {
         self.state.connections.remove_if(&self.tunnel_id, |_, v| {
             std::sync::Arc::ptr_eq(v, &self.transport)
         });
+        // `conns` is keyed by tunnel id and holds a single active
+        // quinn::Connection per tunnel; remove by stable id so a stale entry
+        // from a replaced connection is not dropped.
+        self.state
+            .conns
+            .remove_if(&self.tunnel_id, |_, c| c.stable_id() == self.conn_stable_id);
+        self.state.registry.remove(self.tunnel_id);
     }
 }
 
@@ -439,6 +470,20 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
     }
     if state.is_tunnel_draining(reg.tunnel_id) {
         tracing::warn!("origin registration rejected: tunnel draining");
+        return;
+    }
+    if env.version < tunneld_proto::PROTOCOL_VERSION {
+        tracing::warn!(
+            version = env.version,
+            "origin protocol version below edge minimum"
+        );
+        return;
+    }
+    if tunneld_proto::PROTOCOL_VERSION < reg.min_protocol_version {
+        tracing::warn!(
+            min = reg.min_protocol_version,
+            "origin requires newer protocol than edge supports"
+        );
         return;
     }
     if tunneld_proto::validation::Validate::validate(&reg).is_err() {
@@ -502,11 +547,23 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
     // Register the connection in the transport map first, then record tenant
     // ownership atomically (re-checking the cap) so concurrent registrations
     // cannot exceed the configured limit.
+    // Unified origin connection registry (ActiveConn).
+    let active = ActiveConn::new_with_tenant(reg.tunnel_id, reg.conn_index, tenant.clone())
+        .with_connection(conn.clone());
+    state.registry.register(active);
     state.connections.insert(reg.tunnel_id, transport.clone());
+    state.conns.insert(reg.tunnel_id, conn.clone());
     if !state.register_connection_tenant(reg.tunnel_id, tenant.clone()) {
+        // Tenant registration was rejected, so the tenant maps were never
+        // updated; only roll back the connection/transport/registry entries
+        // inserted above.
+        state.registry.remove(reg.tunnel_id);
         state
             .connections
             .remove_if(&reg.tunnel_id, |_, v| std::sync::Arc::ptr_eq(v, &transport));
+        state
+            .conns
+            .remove_if(&reg.tunnel_id, |_, c| c.stable_id() == conn.stable_id());
         tracing::warn!(tenant = %tenant, "origin registration rejected: tenant connection limit");
         // Close the registration stream so the origin does not hang.
         drop(framed);
@@ -518,6 +575,7 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
         state: state.clone(),
         tunnel_id: reg.tunnel_id,
         transport: transport.clone(),
+        conn_stable_id: conn.stable_id(),
     };
 
     let resp = RegisterConnectionResponse {
@@ -525,6 +583,11 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
         location: "local".into(),
         remotely_managed: false,
         sync_config: true,
+        capabilities: tunneld_proto::negotiate_capabilities(
+            reg.capabilities,
+            tunneld_proto::EDGE_CAPABILITIES,
+        ),
+        min_protocol_version: tunneld_proto::PROTOCOL_VERSION,
     };
     let resp_payload = match tunneld_proto::encode(&resp) {
         Ok(p) => p,

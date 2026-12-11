@@ -38,7 +38,13 @@ sequenceDiagram
 - Root `CancellationToken` propagates to `OriginSupervisor` / `Edge` listeners, management/admin HTTP servers, config watcher (`watch_config`), and per-connection child tokens.
 - Both `tunneld-edge.rs` and `tunneld-origin.rs` track spawned `JoinHandle`s via `Option` in `tokio::select!` to avoid polling completed handles during shutdown.
 
-## 4. Wire Protocol Evolution & Hot-Path Framing (Proposal)
+## 4. Control Plane / Thin Edge Split (`crates/control` vs `crates/edge`)
+- **Current**: `crates/edge/src/admin.rs` and `crates/edge/src/k8s.rs` (plus `kube` / `k8s-openapi`) are compiled into `tunneld-edge`, coupling public data-plane PoPs with control-plane mutations and causing multi-edge admin state drift.
+- **Target Split**:
+  - **`tunneld-control` (`crates/control`)**: Isolated single source of truth owning `/admin/*` REST/WS, tenant & Argon2id token management, OIDC/RBAC/ACME, centralized `AuditLog`, multi-PoP cordon/drain, and `tunneld-k8s` Ingress ingestion.
+  - **Thin `tunneld-edge` (`crates/edge`)**: Pure data-plane forwarder (suited for tiny VPS servers) keeping only local connection state, `ArcSwap` compiled route/JWT caches, and `/healthz`, `/readyz`, `/metrics`. Thin edges dial outbound mTLS `ControlSync` to `tunneld-control` and maintain full **fate isolation** (existing/cached routes continue forwarding if `tunneld-control` is offline).
+
+## 5. Wire Protocol Evolution & Hot-Path Framing (Proposal)
 
 ```mermaid
 flowchart LR

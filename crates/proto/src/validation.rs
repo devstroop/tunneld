@@ -132,8 +132,11 @@ pub trait Validate {
 }
 
 impl Validate for crate::Envelope {
+    /// Accepts any non-zero version up to `PROTOCOL_VERSION`; callers are
+    /// responsible for enforcing the minimum supported version (see version
+    /// gating in registration paths).
     fn validate(&self) -> Result<(), ProtoError> {
-        if self.version != crate::PROTOCOL_VERSION {
+        if self.version == 0 || self.version > crate::PROTOCOL_VERSION {
             return Err(ProtoError::VersionMismatch {
                 got: self.version,
                 expected: crate::PROTOCOL_VERSION,
@@ -155,9 +158,36 @@ impl Validate for crate::TunnelAuth {
     }
 }
 
+impl Validate for crate::ProtoErrorPayload {
+    fn validate(&self) -> Result<(), ProtoError> {
+        if self.message.len() > 4096 {
+            return Err(ProtoError::InvalidPath("error message too long".into()));
+        }
+        Ok(())
+    }
+}
+
 impl Validate for crate::RegisterConnection {
     fn validate(&self) -> Result<(), ProtoError> {
         self.auth.validate()?;
+        if self.min_protocol_version == 0 || self.min_protocol_version > crate::PROTOCOL_VERSION {
+            return Err(ProtoError::VersionMismatch {
+                got: self.min_protocol_version,
+                expected: crate::PROTOCOL_VERSION,
+            });
+        }
+        Ok(())
+    }
+}
+
+impl Validate for crate::RegisterConnectionResponse {
+    fn validate(&self) -> Result<(), ProtoError> {
+        if self.min_protocol_version == 0 || self.min_protocol_version > crate::PROTOCOL_VERSION {
+            return Err(ProtoError::VersionMismatch {
+                got: self.min_protocol_version,
+                expected: crate::PROTOCOL_VERSION,
+            });
+        }
         Ok(())
     }
 }
@@ -395,6 +425,12 @@ impl crate::TunnelAuth {
 }
 
 impl crate::RegisterConnection {
+    pub fn validate(&self) -> Result<(), crate::ProtoError> {
+        <Self as Validate>::validate(self)
+    }
+}
+
+impl crate::RegisterConnectionResponse {
     pub fn validate(&self) -> Result<(), crate::ProtoError> {
         <Self as Validate>::validate(self)
     }

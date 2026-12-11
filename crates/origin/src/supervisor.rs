@@ -2,12 +2,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::info;
 
-use tunneld_core::config::{watch_config, OriginConfig, SharedConfig};
+use tokio::sync::mpsc;
+use tokio::sync::Notify;
+use tunneld_core::config::{watch_config_with_notify, OriginConfig, SharedConfig};
 
 use crate::connection::OriginConnection;
 use crate::ingress::SharedIngress;
@@ -107,7 +108,12 @@ pub struct OriginSupervisor {
     pub token: CancellationToken,
     pub tracker: ConnTracker,
     pub ingress: Option<SharedIngress>,
+    pub http_upstream: Option<std::net::SocketAddr>,
+    pub config_notify: Arc<Notify>,
     pub reload_status: Option<Arc<Mutex<ReloadStatus>>>,
+    /// PoP candidates discovered via DNS SRV (issue #22). When non-empty these
+    /// take precedence over the static `edge_addr` for connection establishment.
+    pub pop_candidates: Vec<tunneld_core::edgediscovery::PopCandidate>,
 }
 
 impl OriginSupervisor {
@@ -124,7 +130,10 @@ impl OriginSupervisor {
             token,
             tracker: ConnTracker::new(),
             ingress: None,
+            http_upstream: None,
+            config_notify: Arc::new(Notify::new()),
             reload_status: None,
+            pop_candidates: Vec::new(),
         }
     }
 
@@ -148,6 +157,11 @@ impl OriginSupervisor {
         self
     }
 
+    pub fn with_http_upstream(mut self, upstream: std::net::SocketAddr) -> Self {
+        self.http_upstream = Some(upstream);
+        self
+    }
+
     pub fn with_reload_status(mut self, status: Arc<Mutex<ReloadStatus>>) -> Self {
         self.reload_status = Some(status);
         self
@@ -157,16 +171,37 @@ impl OriginSupervisor {
         &self,
         conn_index: u8,
         tracker: &ConnTracker,
+        done_tx: mpsc::UnboundedSender<u8>,
     ) -> (CancellationToken, JoinHandle<()>) {
         let cfg = Arc::clone(&self.config);
-        let addr = self.edge_addr.clone();
+        let addr = if self.pop_candidates.is_empty() {
+            self.edge_addr.clone()
+        } else {
+            // Prefer healthy candidates that actually resolved to addresses.
+            let healthy: Vec<tunneld_core::edgediscovery::PopCandidate> = self
+                .pop_candidates
+                .iter()
+                .filter(|c| c.effective_health() && !c.addresses.is_empty())
+                .cloned()
+                .collect();
+            if healthy.is_empty() {
+                self.edge_addr.clone()
+            } else if let Some(c) = tunneld_core::edgediscovery::best_candidate(&healthy) {
+                let url = c.edge_url();
+                info!(candidate = %url, "selected discovered PoP candidate");
+                url
+            } else {
+                self.edge_addr.clone()
+            }
+        };
         let sname = self.server_name.clone();
         let child_tok = self.token.child_token();
         let tok_run = child_tok.clone();
         let tracker = tracker.clone();
-        let http_upstream = None;
+        let http_upstream = self.http_upstream;
         let ingress = self.ingress.clone();
         let reload_status = self.reload_status.clone();
+        let config_notify = self.config_notify.clone();
         tracker.set_state(conn_index, ConnState::Connecting);
         let handle = tokio::spawn(async move {
             let conn = OriginConnection {
@@ -178,11 +213,59 @@ impl OriginSupervisor {
                 http_upstream,
                 ingress,
                 reload_status,
+                config_notify: Some(config_notify),
             };
             conn.run_with_tracker(Some(tracker.clone())).await;
             tracker.set_state(conn_index, ConnState::Disconnected);
+            let _ = done_tx.send(conn_index);
         });
         (child_tok, handle)
+    }
+
+    async fn reconcile_active(
+        &self,
+        active: &mut HashMap<u8, (CancellationToken, JoinHandle<()>)>,
+        tracker: &ConnTracker,
+        done_tx: &mpsc::UnboundedSender<u8>,
+    ) {
+        // Prune finished tasks.
+        let finished: Vec<u8> = active
+            .iter()
+            .filter_map(|(&idx, (_, h))| if h.is_finished() { Some(idx) } else { None })
+            .collect();
+        for idx in finished {
+            if let Some((_, h)) = active.remove(&idx) {
+                let _ = h.await;
+            }
+            tracker.remove(idx);
+        }
+
+        let current: Vec<u8> = active.keys().copied().collect();
+        let target = self.config.load().ha_connections;
+        let (to_spawn, to_drain) = compute_reconcile_actions(&current, target);
+
+        for idx in to_spawn {
+            info!(
+                conn_index = idx,
+                target_ha = target.max(1),
+                "spawning HA origin connection"
+            );
+            let entry = self.spawn_conn(idx, tracker, done_tx.clone());
+            active.insert(idx, entry);
+        }
+        for idx in to_drain {
+            info!(
+                conn_index = idx,
+                target_ha = target.max(1),
+                "draining excess HA origin connection"
+            );
+            tracker.set_state(idx, ConnState::Draining);
+            if let Some((tok, h)) = active.remove(&idx) {
+                tok.cancel();
+                let _ = h.await;
+            }
+            tracker.remove(idx);
+        }
     }
 
     pub async fn run(self) -> anyhow::Result<()> {
@@ -190,52 +273,59 @@ impl OriginSupervisor {
             let cfg_clone = Arc::clone(&self.config);
             let tok = self.token.clone();
             let path = path.clone();
+            let notify = self.config_notify.clone();
             tokio::spawn(async move {
-                watch_config(path, cfg_clone, tok).await;
+                watch_config_with_notify(path, cfg_clone, tok, notify).await;
             });
         }
 
         let tracker = self.tracker.clone();
+        let notify = self.config_notify.clone();
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel::<u8>();
+
         let mut active: HashMap<u8, (CancellationToken, JoinHandle<()>)> = HashMap::new();
 
-        // Initial spawn + periodic reconciliation against config.ha_connections.
-        let mut interval = tokio::time::interval(Duration::from_millis(500));
+        // Initial reconciliation (spawns connections immediately).
+        self.reconcile_active(&mut active, &tracker, &done_tx).await;
+
+        let mut safety = tokio::time::interval(std::time::Duration::from_secs(5));
+        safety.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+        // Keep a single notified future alive and registered as a waiter
+        // across loop iterations. `Notify::notified()` only resolves for
+        // notifications issued after the future is polled/enabled, so creating
+        // it fresh inside the select arm (as `_ = notify.notified()`) can drop
+        // a wakeup that fires while no arm is being polled. We enable the
+        // waiter up front and recreate it only after it resolves.
+        let mut notified = Box::pin(notify.notified());
+        notified.as_mut().enable();
+
         loop {
             tokio::select! {
                 _ = self.token.cancelled() => {
                     break;
                 }
-                _ = interval.tick() => {
-                    // Prune finished tasks.
-                    let finished: Vec<u8> = active
-                        .iter()
-                        .filter_map(|(&idx, (_, h))| if h.is_finished() { Some(idx) } else { None })
-                        .collect();
-                    for idx in finished {
-                        if let Some((_, h)) = active.remove(&idx) {
-                            let _ = h.await;
-                        }
+                _ = notified.as_mut() => {
+                    // Re-arm a fresh waiter before reconciling so notifications
+                    // arriving during reconcile are not lost.
+                    notified = Box::pin(notify.notified());
+                    notified.as_mut().enable();
+                    self.reconcile_active(&mut active, &tracker, &done_tx).await;
+                }
+                Some(idx) = done_rx.recv() => {
+                    // Guard against stale indices: a connection may have already
+                    // been pruned by reconcile_active (or drained) by the time
+                    // its done message is delivered. Only cancel/await/remove
+                    // when the entry is still present to avoid double work.
+                    if let Some((tok, h)) = active.remove(&idx) {
+                        tok.cancel();
+                        let _ = h.await;
                         tracker.remove(idx);
                     }
-
-                    let current: Vec<u8> = active.keys().copied().collect();
-                    let target = self.config.load().ha_connections;
-                    let (to_spawn, to_drain) = compute_reconcile_actions(&current, target);
-
-                    for idx in to_spawn {
-                        info!(conn_index = idx, target_ha = target.max(1), "spawning HA origin connection");
-                        let entry = self.spawn_conn(idx, &tracker);
-                        active.insert(idx, entry);
-                    }
-                    for idx in to_drain {
-                        info!(conn_index = idx, target_ha = target.max(1), "draining excess HA origin connection");
-                        tracker.set_state(idx, ConnState::Draining);
-                        if let Some((tok, h)) = active.remove(&idx) {
-                            tok.cancel();
-                            let _ = h.await;
-                        }
-                        tracker.remove(idx);
-                    }
+                    self.reconcile_active(&mut active, &tracker, &done_tx).await;
+                }
+                _ = safety.tick() => {
+                    self.reconcile_active(&mut active, &tracker, &done_tx).await;
                 }
             }
         }
@@ -260,7 +350,10 @@ impl Default for OriginSupervisor {
             token: tokio_util::sync::CancellationToken::new(),
             tracker: ConnTracker::new(),
             ingress: None,
+            http_upstream: None,
+            config_notify: Arc::new(Notify::new()),
             reload_status: None,
+            pop_candidates: Vec::new(),
         }
     }
 }
