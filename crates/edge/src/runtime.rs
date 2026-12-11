@@ -310,6 +310,27 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
         }
     }
 
+    // Optional ACME provisioning feeding the CertResolver hot-reload.
+    #[cfg(feature = "acme")]
+    {
+        let acme_enabled = cfg
+            .as_ref()
+            .map(|c| c.acme_enabled || c.acme.is_some())
+            .unwrap_or(false);
+        if acme_enabled {
+            let acme_cfg = cfg
+                .as_ref()
+                .and_then(|c| c.acme.clone())
+                .unwrap_or_default();
+            let provisioner =
+                tunneld_core::acme::AcmeProvisioner::from_core_config(&acme_cfg, resolver.clone());
+            tokio::spawn(async move {
+                provisioner.run().await;
+            });
+            tracing::info!("ACME provisioning enabled");
+        }
+    }
+
     let tls_server_config = if loaded {
         tunneld_core::tls::server_config_with_resolver(resolver.clone(), tls_min_version.as_deref())
     } else {

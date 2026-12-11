@@ -439,6 +439,85 @@ pub struct TenantConfig {
     pub quotas: Option<TenantQuota>,
 }
 
+/// TLS routing mode for the edge eyeball/data plane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TlsRoutingMode {
+    #[default]
+    #[serde(
+        alias = "terminate",
+        alias = "termination",
+        alias = "l7",
+        alias = "http"
+    )]
+    Terminate,
+    #[serde(
+        alias = "passthrough",
+        alias = "pass_through",
+        alias = "sni_passthrough",
+        alias = "sni-passthrough",
+        alias = "tcp",
+        alias = "raw",
+        alias = "l4"
+    )]
+    Passthrough,
+}
+
+impl TlsRoutingMode {
+    pub fn is_passthrough(&self) -> bool {
+        matches!(self, TlsRoutingMode::Passthrough)
+    }
+    pub fn is_terminate(&self) -> bool {
+        matches!(self, TlsRoutingMode::Terminate)
+    }
+}
+
+// Back-compat aliases.
+pub type TlsMode = TlsRoutingMode;
+pub type RoutingMode = TlsRoutingMode;
+pub type ProxyMode = TlsRoutingMode;
+pub type SniMode = TlsRoutingMode;
+pub type EdgeTlsMode = TlsRoutingMode;
+
+/// ACME provisioning configuration (optional).
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct AcmeConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default, alias = "email_address", alias = "account_email")]
+    pub email: Option<String>,
+    #[serde(default, alias = "domains_list", alias = "hostnames")]
+    pub domains: Vec<String>,
+    #[serde(
+        default,
+        alias = "challenge_type",
+        alias = "challenge_kind",
+        alias = "method"
+    )]
+    pub challenge: String,
+    #[serde(default, alias = "directory", alias = "acme_directory", alias = "ca")]
+    pub directory_url: Option<String>,
+    #[serde(
+        default,
+        alias = "certs_dir",
+        alias = "certificates_dir",
+        alias = "storage_dir"
+    )]
+    pub cert_dir: Option<String>,
+    #[serde(default, alias = "certificate_path", alias = "cert")]
+    pub cert_path: Option<String>,
+    #[serde(default, alias = "key_path", alias = "private_key_path", alias = "key")]
+    pub key_path: Option<String>,
+    #[serde(default, alias = "renew_days", alias = "renewal_days")]
+    pub renew_before_days: Option<u64>,
+    #[serde(default, alias = "account_key")]
+    pub account_key_path: Option<String>,
+    #[serde(default, alias = "accept_terms", alias = "agree_tos")]
+    pub accept_tos: bool,
+    #[serde(default, alias = "tos_accepted")]
+    pub tos_accepted: bool,
+}
+
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct EdgeConfig {
     #[serde(default)]
@@ -598,6 +677,52 @@ pub struct EdgeConfig {
         alias = "minimum_tls_version"
     )]
     pub tls_min_version: Option<String>,
+    // ACME optional provisioning.
+    #[serde(default, alias = "acme_config", alias = "acme_settings")]
+    pub acme: Option<AcmeConfig>,
+    #[serde(default, alias = "enable_acme", alias = "acme_enabled")]
+    pub acme_enabled: bool,
+    #[serde(default, alias = "acme_email", alias = "acme_account_email")]
+    pub acme_email: Option<String>,
+    #[serde(default, alias = "acme_domains", alias = "acme_hostnames")]
+    pub acme_domains: Vec<String>,
+    #[serde(default, alias = "acme_challenge", alias = "acme_challenge_type")]
+    pub acme_challenge: Option<String>,
+    #[serde(default, alias = "acme_directory", alias = "acme_directory_url")]
+    pub acme_directory_url: Option<String>,
+    #[serde(default, alias = "acme_cert_dir", alias = "acme_certs_dir")]
+    pub acme_cert_dir: Option<String>,
+    // TLS routing / SNI passthrough.
+    #[serde(
+        default,
+        alias = "routing_mode",
+        alias = "tls_mode",
+        alias = "proxy_mode",
+        alias = "sni_mode",
+        alias = "tls_routing"
+    )]
+    pub tls_routing_mode: TlsRoutingMode,
+    #[serde(default)]
+    pub sni_passthrough: bool,
+    #[serde(default)]
+    pub tls_passthrough: bool,
+    #[serde(default)]
+    pub passthrough: bool,
+    #[serde(default)]
+    pub passthrough_mode: bool,
+    #[serde(default)]
+    pub sni_passthrough_enabled: bool,
+    #[serde(default)]
+    pub passthrough_enabled: bool,
+    #[serde(default)]
+    pub tls_passthrough_enabled: bool,
+    #[serde(default)]
+    pub sni_passthrough_hosts: Vec<String>,
+    #[serde(default, alias = "passthrough_hosts")]
+    pub passthrough_hosts: Vec<String>,
+    #[serde(default, alias = "tls_passthrough_hosts")]
+    pub tls_passthrough_hosts: Vec<String>,
+
     // Multi-PoP mesh / anycast gossip.
     #[serde(
         default,

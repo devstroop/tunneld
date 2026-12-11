@@ -281,6 +281,62 @@ impl SniCertResolver {
         Ok(())
     }
 
+    pub fn load_cert_pem(
+        &self,
+        cert_pem: &str,
+        key_pem: &str,
+        names: &[String],
+    ) -> anyhow::Result<()> {
+        install_crypto();
+        let mut cert_reader = std::io::BufReader::new(cert_pem.as_bytes());
+        let certs: Vec<CertificateDer<'static>> =
+            rustls_pemfile::certs(&mut cert_reader).collect::<Result<Vec<_>, _>>()?;
+        let mut key_reader = std::io::BufReader::new(key_pem.as_bytes());
+        let key = rustls_pemfile::private_key(&mut key_reader)?
+            .ok_or_else(|| anyhow::anyhow!("no private key found"))?;
+        let provider = match rustls::crypto::CryptoProvider::get_default().cloned() {
+            Some(p) => p,
+            None => {
+                install_crypto();
+                rustls::crypto::CryptoProvider::get_default()
+                    .cloned()
+                    .ok_or_else(|| anyhow::anyhow!("no crypto provider"))?
+            }
+        };
+        let certified = rustls::sign::CertifiedKey::from_der(certs, key, &provider)?;
+        self.insert(names, Arc::new(certified));
+        Ok(())
+    }
+
+    // Aliases for hot-reload / provisioning.
+    pub fn load_pem(&self, cert_pem: &str, key_pem: &str, names: &[String]) -> anyhow::Result<()> {
+        self.load_cert_pem(cert_pem, key_pem, names)
+    }
+    pub fn insert_pem(
+        &self,
+        cert_pem: &str,
+        key_pem: &str,
+        names: &[String],
+    ) -> anyhow::Result<()> {
+        self.load_cert_pem(cert_pem, key_pem, names)
+    }
+    pub fn install_cert(
+        &self,
+        cert_pem: &str,
+        key_pem: &str,
+        names: &[String],
+    ) -> anyhow::Result<()> {
+        self.load_cert_pem(cert_pem, key_pem, names)
+    }
+    pub fn provision_cert(
+        &self,
+        cert_pem: &str,
+        key_pem: &str,
+        names: &[String],
+    ) -> anyhow::Result<()> {
+        self.load_cert_pem(cert_pem, key_pem, names)
+    }
+
     pub fn load_dir(&self, dir: &std::path::Path) -> anyhow::Result<usize> {
         self.set_dir(dir.to_path_buf());
         // load all cert/key pairs: *.crt/*.key or *.pem
@@ -357,6 +413,24 @@ impl SniCertResolver {
         } else {
             Ok(0)
         }
+    }
+
+    // Hot-reload aliases (ACME / file watcher friendly).
+    pub fn reload_certificates(&self) -> anyhow::Result<usize> {
+        self.reload()
+    }
+    pub fn reload_from_dir(&self, dir: &std::path::Path) -> anyhow::Result<usize> {
+        self.set_dir(dir.to_path_buf());
+        self.reload()
+    }
+    pub fn hot_reload(&self) -> anyhow::Result<usize> {
+        self.reload()
+    }
+    pub fn refresh(&self) -> anyhow::Result<usize> {
+        self.reload()
+    }
+    pub fn reload_certs(&self) -> anyhow::Result<usize> {
+        self.reload()
     }
 
     pub fn default_key(&self, key: Arc<rustls::sign::CertifiedKey>) {
@@ -748,6 +822,116 @@ pub fn client_config_with_cert_resolver(
     Ok(Arc::new(cfg))
 }
 
+// ---------------------------------------------------------------------------
+// SNI extraction from a raw TLS ClientHello (for passthrough routing)
+// ---------------------------------------------------------------------------
+
+/// Extract the SNI server name from a raw TLS ClientHello byte buffer.
+pub fn parse_sni_from_client_hello(bytes: &[u8]) -> Option<String> {
+    // TLS record header
+    if bytes.len() < 5 || bytes[0] != 0x16 {
+        return None;
+    }
+    let _version = u16::from_be_bytes([bytes[1], bytes[2]]);
+    let record_len = u16::from_be_bytes([bytes[3], bytes[4]]) as usize;
+    if bytes.len() < 5 + record_len {
+        return None;
+    }
+    let mut pos = 5usize;
+    // handshake header
+    if pos + 4 > bytes.len() || bytes[pos] != 0x01 {
+        return None;
+    }
+    let hs_len = u24(bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]) as usize;
+    pos += 4;
+    let end = (pos + hs_len).min(bytes.len());
+    // client version
+    if pos + 2 > end {
+        return None;
+    }
+    pos += 2;
+    // random
+    if pos + 32 > end {
+        return None;
+    }
+    pos += 32;
+    // session id
+    if pos + 1 > end {
+        return None;
+    }
+    let sid_len = bytes[pos] as usize;
+    pos += 1 + sid_len;
+    // cipher suites
+    if pos + 2 > end {
+        return None;
+    }
+    let cs_len = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]) as usize;
+    pos += 2 + cs_len;
+    // compression methods
+    if pos + 1 > end {
+        return None;
+    }
+    let comp_len = bytes[pos] as usize;
+    pos += 1 + comp_len;
+    // extensions
+    if pos + 2 > end {
+        return None;
+    }
+    let ext_total = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]) as usize;
+    pos += 2;
+    let ext_end = (pos + ext_total).min(end);
+    while pos + 4 <= ext_end {
+        let ext_type = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]);
+        let ext_len = u16::from_be_bytes([bytes[pos + 2], bytes[pos + 3]]) as usize;
+        pos += 4;
+        if pos + ext_len > ext_end {
+            break;
+        }
+        if ext_type == 0x0000 {
+            // SNI
+            if ext_len >= 2 {
+                let mut epos = pos;
+                let list_len = u16::from_be_bytes([bytes[epos], bytes[epos + 1]]) as usize;
+                epos += 2;
+                let list_end = (epos + list_len).min(pos + ext_len);
+                while epos + 3 <= list_end {
+                    let name_type = bytes[epos];
+                    let name_len = u16::from_be_bytes([bytes[epos + 1], bytes[epos + 2]]) as usize;
+                    epos += 3;
+                    if epos + name_len > list_end {
+                        break;
+                    }
+                    if name_type == 0 {
+                        if let Ok(name) = std::str::from_utf8(&bytes[epos..epos + name_len]) {
+                            return Some(name.to_string());
+                        }
+                    }
+                    epos += name_len;
+                }
+            }
+        }
+        pos += ext_len;
+    }
+    None
+}
+
+fn u24(a: u8, b: u8, c: u8) -> u32 {
+    ((a as u32) << 16) | ((b as u32) << 8) | (c as u32)
+}
+
+/// Alias.
+pub fn extract_sni(bytes: &[u8]) -> Option<String> {
+    parse_sni_from_client_hello(bytes)
+}
+
+pub fn sni_from_client_hello(bytes: &[u8]) -> Option<String> {
+    parse_sni_from_client_hello(bytes)
+}
+
+pub fn client_hello_sni(bytes: &[u8]) -> Option<String> {
+    parse_sni_from_client_hello(bytes)
+}
+
 // Aliases
 pub fn mtls_client_config(
     ca_path: Option<&std::path::Path>,
@@ -818,5 +1002,44 @@ mod mtls_tests {
         let r = ClientCertResolver::new();
         assert!(!r.has_certs());
         assert_eq!(r.reload().unwrap(), 0);
+    }
+}
+
+// Aliases for SNI extraction.
+pub fn parse_sni(data: &[u8]) -> Option<String> {
+    parse_sni_from_client_hello(data)
+}
+pub fn sni_from_bytes(data: &[u8]) -> Option<String> {
+    parse_sni_from_client_hello(data)
+}
+pub fn peek_sni(data: &[u8]) -> Option<String> {
+    parse_sni_from_client_hello(data)
+}
+
+#[cfg(test)]
+mod cert_reload_tests {
+    use super::*;
+
+    #[test]
+    fn reload_from_dir_loads_certs() {
+        let dir = std::env::temp_dir().join("tunneld-cert-reload-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let cert = rcgen::generate_simple_self_signed(vec!["example.com".into()]).unwrap();
+        let cert_pem = cert.cert.pem();
+        let key_pem = cert.key_pair.serialize_pem();
+        std::fs::write(dir.join("example.com.crt"), cert_pem).unwrap();
+        std::fs::write(dir.join("example.com.key"), key_pem).unwrap();
+
+        let resolver = SniCertResolver::new();
+        let n = resolver.load_dir(&dir).unwrap();
+        assert!(n >= 1);
+
+        // hot-reload alias
+        let n2 = resolver.reload().unwrap();
+        assert!(n2 >= 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1049,3 +1049,56 @@ async fn write_frame<W: AsyncWrite + Unpin>(w: &mut W, env: &Envelope) -> anyhow
     w.flush().await?;
     Ok(())
 }
+
+/// SNI TLS passthrough: peek the ClientHello, resolve the tunnel by SNI, and
+/// relay the raw TLS stream to the origin without terminating TLS.
+pub async fn handle_sni_passthrough(
+    mut client: tokio::net::TcpStream,
+    state: Arc<EdgeState>,
+) -> anyhow::Result<()> {
+    let mut buf = vec![0u8; 4096];
+    let n = client.peek(&mut buf).await.unwrap_or(0);
+    if n == 0 {
+        return Ok(());
+    }
+    let sni = tunneld_core::tls::parse_sni_from_client_hello(&buf[..n]);
+    // Gate on passthrough eligibility: global passthrough mode must be on, or the
+    // resolved SNI host must itself be a passthrough host. Otherwise terminate.
+    let eligible = sni
+        .as_ref()
+        .map(|h| {
+            crate::router::is_passthrough_mode(&state)
+                || crate::router::is_sni_passthrough_host(&state, h)
+        })
+        .unwrap_or(false);
+    if !eligible {
+        let _ = client.shutdown().await;
+        return Ok(());
+    }
+    let tunnel_id = sni
+        .as_ref()
+        .and_then(|h| crate::router::resolve_tunnel_for_host(&state, h));
+    let transport = tunnel_id.and_then(|id| state.connections.get(&id).map(|v| v.clone()));
+    if let Some(transport) = transport {
+        if let Ok((mut origin, _)) = transport.open_bi().await {
+            let _ = tokio::io::copy_bidirectional(&mut client, &mut origin).await;
+            return Ok(());
+        }
+    }
+    let _ = client.shutdown().await;
+    Ok(())
+}
+
+pub async fn handle_tls_passthrough(
+    client: tokio::net::TcpStream,
+    state: Arc<EdgeState>,
+) -> anyhow::Result<()> {
+    handle_sni_passthrough(client, state).await
+}
+
+pub async fn handle_passthrough(
+    client: tokio::net::TcpStream,
+    state: Arc<EdgeState>,
+) -> anyhow::Result<()> {
+    handle_sni_passthrough(client, state).await
+}

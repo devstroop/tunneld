@@ -28,10 +28,22 @@ pub use error::*;
 pub use mesh::*;
 pub use policy::*;
 pub use registry::*;
+pub use router::is_passthrough_mode;
+pub use router::parse_sni;
+pub use router::resolve_passthrough_tunnel;
+pub use router::sni_passthrough_route;
 pub use server::*;
+pub use tcp_edge::handle_passthrough;
+pub use tcp_edge::handle_sni_passthrough;
+pub use tcp_edge::handle_tls_passthrough;
 pub use tcp_edge::spawn_edge;
 pub use tcp_edge::spawn_edge_with_config;
 pub use tcp_edge::EdgeHandle;
+#[cfg(feature = "acme")]
+pub use tunneld_core::acme;
+pub use tunneld_core::config::AcmeConfig;
+pub use tunneld_core::config::TlsRoutingMode;
+pub use tunneld_core::tls::parse_sni_from_client_hello;
 
 pub fn crate_name() -> &'static str {
     "edge"

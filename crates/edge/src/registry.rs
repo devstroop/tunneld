@@ -684,6 +684,19 @@ pub struct EdgeState {
     pub conns: Arc<DashMap<[u8; 16], quinn::Connection>>,
     pub conn_capabilities: Arc<DashMap<[u8; 16], u64>>,
     pub hostname_to_tunnel: Arc<DashMap<String, [u8; 16]>>,
+    // SNI TLS passthrough routing (backends terminate TLS themselves).
+    pub sni_passthrough_enabled: Arc<AtomicBool>,
+    pub passthrough_enabled: Arc<AtomicBool>,
+    pub tls_passthrough_enabled: Arc<AtomicBool>,
+    pub sni_passthrough: Arc<AtomicBool>,
+    pub tls_passthrough: Arc<AtomicBool>,
+    pub passthrough_mode: Arc<AtomicBool>,
+    pub sni_passthrough_hosts: Arc<DashMap<String, [u8; 16]>>,
+    pub passthrough_hosts: Arc<DashMap<String, [u8; 16]>>,
+    pub tls_passthrough_hosts: Arc<DashMap<String, [u8; 16]>>,
+    pub sni_passthrough_hostnames: Arc<DashMap<String, [u8; 16]>>,
+    pub passthrough_hostnames: Arc<DashMap<String, [u8; 16]>>,
+    pub tls_passthrough_hostnames: Arc<DashMap<String, [u8; 16]>>,
     /// Tenant (account) that owns each connection.
     pub connection_tenants: Arc<DashMap<[u8; 16], String>>,
     /// Connections grouped by tenant.
@@ -709,6 +722,9 @@ pub struct EdgeState {
     pub audit_log: Arc<crate::admin::AuditLog>,
     /// Concurrent stream/request limiter for eyeball backpressure.
     pub stream_limiter: Arc<tunneld_core::backpressure::StreamLimiter>,
+    // TLS routing mode (terminate vs passthrough).
+    pub tls_routing_mode: tunneld_core::config::TlsRoutingMode,
+    pub routing_mode: tunneld_core::config::TlsRoutingMode,
     // TCP/SOCKS/Bastion (tcp_edge) specific.
     pub tcp_target: Option<(String, u16)>,
     pub expected_account_tag: Option<String>,
@@ -770,6 +786,18 @@ impl EdgeState {
             conns,
             conn_capabilities,
             hostname_to_tunnel: Arc::new(DashMap::new()),
+            sni_passthrough_enabled: Arc::new(AtomicBool::new(false)),
+            passthrough_enabled: Arc::new(AtomicBool::new(false)),
+            tls_passthrough_enabled: Arc::new(AtomicBool::new(false)),
+            sni_passthrough: Arc::new(AtomicBool::new(false)),
+            tls_passthrough: Arc::new(AtomicBool::new(false)),
+            passthrough_mode: Arc::new(AtomicBool::new(false)),
+            sni_passthrough_hosts: Arc::new(DashMap::new()),
+            passthrough_hosts: Arc::new(DashMap::new()),
+            tls_passthrough_hosts: Arc::new(DashMap::new()),
+            sni_passthrough_hostnames: Arc::new(DashMap::new()),
+            passthrough_hostnames: Arc::new(DashMap::new()),
+            tls_passthrough_hostnames: Arc::new(DashMap::new()),
             connection_tenants: Arc::new(DashMap::new()),
             tenant_connections: Arc::new(DashMap::new()),
             hostname_tenants: Arc::new(DashMap::new()),
@@ -783,6 +811,8 @@ impl EdgeState {
             jwt_policy: Arc::new(std::sync::Mutex::new(None)),
             audit_log: Arc::new(crate::admin::AuditLog::default()),
             stream_limiter: Arc::new(tunneld_core::backpressure::StreamLimiter::new(4096)),
+            tls_routing_mode: tunneld_core::config::TlsRoutingMode::Terminate,
+            routing_mode: tunneld_core::config::TlsRoutingMode::Terminate,
             tcp_target: None,
             expected_account_tag: None,
             expected_tunnel_secret: None,
@@ -844,6 +874,83 @@ impl EdgeState {
         let stream_limit = config.stream_limit();
         state.stream_limiter =
             Arc::new(tunneld_core::backpressure::StreamLimiter::new(stream_limit));
+        // TLS routing / SNI passthrough from config.
+        state.tls_routing_mode = config.tls_routing_mode;
+        state.routing_mode = config.tls_routing_mode;
+        let enabled = config.sni_passthrough
+            || config.tls_passthrough
+            || config.passthrough
+            || config.passthrough_mode
+            || config.sni_passthrough_enabled
+            || config.passthrough_enabled
+            || config.tls_passthrough_enabled
+            || config.tls_routing_mode.is_passthrough();
+        state
+            .sni_passthrough
+            .store(enabled, std::sync::atomic::Ordering::SeqCst);
+        state
+            .tls_passthrough
+            .store(enabled, std::sync::atomic::Ordering::SeqCst);
+        state
+            .passthrough_mode
+            .store(enabled, std::sync::atomic::Ordering::SeqCst);
+        state
+            .passthrough_enabled
+            .store(enabled, std::sync::atomic::Ordering::SeqCst);
+        state
+            .tls_passthrough_enabled
+            .store(enabled, std::sync::atomic::Ordering::SeqCst);
+        state
+            .sni_passthrough_enabled
+            .store(enabled, std::sync::atomic::Ordering::SeqCst);
+        if enabled {
+            state.tls_routing_mode = tunneld_core::config::TlsRoutingMode::Passthrough;
+            state.routing_mode = tunneld_core::config::TlsRoutingMode::Passthrough;
+        }
+        // SNI passthrough config.
+        if config.sni_passthrough
+            || config.passthrough
+            || config.tls_passthrough
+            || config.sni_passthrough_enabled
+            || config.passthrough_enabled
+            || config.tls_passthrough_enabled
+        {
+            state
+                .sni_passthrough_enabled
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            state
+                .passthrough_enabled
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            state
+                .tls_passthrough_enabled
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            state
+                .sni_passthrough
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            state
+                .tls_passthrough
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            state
+                .passthrough_mode
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        for h in config
+            .sni_passthrough_hosts
+            .iter()
+            .chain(config.passthrough_hosts.iter())
+            .chain(config.tls_passthrough_hosts.iter())
+        {
+            if let Some(tid) = state.hostname_to_tunnel.get(h).map(|e| *e.value()) {
+                state.sni_passthrough_hosts.insert(h.clone(), tid);
+            } else {
+                state.sni_passthrough_hosts.insert(h.clone(), [0u8; 16]);
+            }
+            state.passthrough_hosts.insert(h.clone(), [0u8; 16]);
+            state.tls_passthrough_hosts.insert(h.clone(), [0u8; 16]);
+            state.sni_passthrough_hostnames.insert(h.clone(), [0u8; 16]);
+            state.passthrough_hostnames.insert(h.clone(), [0u8; 16]);
+            state.tls_passthrough_hostnames.insert(h.clone(), [0u8; 16]);
+        }
         // Multi-PoP mesh config.
         for p in &config.peers {
             let canonical = canonicalize_peer(p);

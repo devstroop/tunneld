@@ -19,6 +19,8 @@ pub use edgediscovery::*;
 pub mod quick_tunnel;
 pub mod validation;
 pub use tunneld_proto::packet;
+#[cfg(feature = "acme")]
+pub mod acme;
 pub mod anycast;
 pub mod backpressure;
 pub mod circuit_breaker;
@@ -39,6 +41,8 @@ pub mod reconnect;
 pub mod route;
 pub mod shutdown;
 pub mod tls;
+#[cfg(feature = "acme")]
+pub use acme::*;
 pub mod tracing_init;
 pub mod transport;
 pub mod tun;
