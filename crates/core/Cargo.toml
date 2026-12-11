@@ -7,6 +7,12 @@ license.workspace = true
 
 [features]
 default = ["dev-tls", "webpki-roots"]
+# Optional ACME provisioning (off by default).
+acme = []
+sni-passthrough = []
+passthrough = []
+tls-passthrough = []
+acme-client = ["acme"]
 dev-tls = []
 # OTLP distributed tracing (optional). Aliases for compatibility.
 otlp = ["dep:opentelemetry", "dep:opentelemetry-otlp", "dep:opentelemetry_sdk", "dep:tracing-opentelemetry"]
