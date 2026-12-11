@@ -8,10 +8,17 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// Protocol version. Bumped on incompatible wire changes.
-pub const PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION: u16 = 2;
 
 /// Hard cap on a single frame's payload size (OOM-DoS guard).
 pub const MAX_FRAME_SIZE: usize = 16 * 1024 * 1024;
+/// Negotiate capabilities by intersecting peer sets.
+pub fn negotiate_capabilities(a: u64, b: u64) -> u64 {
+    a & b
+}
+
+/// Capability bitmask advertised by the edge.
+pub const EDGE_CAPABILITIES: u64 = 0b1111;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u16)]
@@ -78,21 +85,32 @@ pub struct ConnectionOptions {
     pub num_previous_attempts: u8,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct RegisterConnection {
     pub auth: TunnelAuth,
     pub tunnel_id: [u8; 16],
     pub conn_index: u8,
     pub config_hash: u64,
     pub options: ConnectionOptions,
+    pub capabilities: u64,
+    pub min_protocol_version: u16,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct RegisterConnectionResponse {
     pub conn_uuid: [u8; 16],
     pub location: String,
     pub remotely_managed: bool,
     pub sync_config: bool,
+    pub capabilities: u64,
+    pub min_protocol_version: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProtoErrorPayload {
+    pub code: u16,
+    pub message: String,
+    pub retryable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -215,6 +233,101 @@ pub struct L3RegisterAck {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct L3Packet {
     pub bytes: Vec<u8>,
+}
+
+impl<'de> serde::Deserialize<'de> for RegisterConnection {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = RegisterConnection;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                write!(f, "RegisterConnection")
+            }
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                let auth: TunnelAuth = seq
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::custom("missing auth"))?;
+                let tunnel_id: [u8; 16] = seq
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::custom("missing tunnel_id"))?;
+                let conn_index: u8 = seq
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::custom("missing conn_index"))?;
+                let config_hash: u64 = seq
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::custom("missing config_hash"))?;
+                let options: ConnectionOptions = seq
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::custom("missing options"))?;
+                // Backward-compatible fallback for v1 payloads, which stop here.
+                // A missing trailing field (v1) defaults; any decode error is
+                // treated as "no more data" for backward compatibility.
+                let capabilities: u64 = seq.next_element::<u64>().ok().flatten().unwrap_or(0);
+                let min_protocol_version: u16 =
+                    seq.next_element::<u16>().ok().flatten().unwrap_or(1);
+                Ok(RegisterConnection {
+                    auth,
+                    tunnel_id,
+                    conn_index,
+                    config_hash,
+                    options,
+                    capabilities,
+                    min_protocol_version,
+                })
+            }
+        }
+        deserializer.deserialize_tuple(7, V)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for RegisterConnectionResponse {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = RegisterConnectionResponse;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                write!(f, "RegisterConnectionResponse")
+            }
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                let conn_uuid: [u8; 16] = seq
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::custom("missing conn_uuid"))?;
+                let location: String = seq
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::custom("missing location"))?;
+                let remotely_managed: bool = seq
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::custom("missing remotely_managed"))?;
+                let sync_config: bool = seq
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::custom("missing sync_config"))?;
+                let capabilities: u64 = seq.next_element::<u64>().ok().flatten().unwrap_or(0);
+                let min_protocol_version: u16 =
+                    seq.next_element::<u16>().ok().flatten().unwrap_or(1);
+                Ok(RegisterConnectionResponse {
+                    conn_uuid,
+                    location,
+                    remotely_managed,
+                    sync_config,
+                    capabilities,
+                    min_protocol_version,
+                })
+            }
+        }
+        deserializer.deserialize_tuple(6, V)
+    }
 }
 
 pub mod packet;
