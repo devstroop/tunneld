@@ -282,13 +282,13 @@ async fn handle_request_inner(
         .iter()
         .map(|(k, v)| (k.to_string(), v.as_bytes().to_vec()))
         .collect();
-    let is_upgrade_request = headers
-        .iter()
-        .any(|(k, v)| {
-            (k.eq_ignore_ascii_case("connection")
-                && String::from_utf8_lossy(v).to_ascii_lowercase().contains("upgrade"))
-                || k.eq_ignore_ascii_case("upgrade")
-        });
+    let is_upgrade_request = headers.iter().any(|(k, v)| {
+        (k.eq_ignore_ascii_case("connection")
+            && String::from_utf8_lossy(v)
+                .to_ascii_lowercase()
+                .contains("upgrade"))
+            || k.eq_ignore_ascii_case("upgrade")
+    });
     let http_head = HttpRequestHead {
         method: parts.method.to_string(),
         uri: parts.uri.to_string(),

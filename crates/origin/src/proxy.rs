@@ -91,7 +91,9 @@ pub async fn handle_data_stream_inner(
                 };
                 let is_upgrade = head.headers.iter().any(|(k, v)| {
                     (k.eq_ignore_ascii_case("connection")
-                        && String::from_utf8_lossy(v).to_ascii_lowercase().contains("upgrade"))
+                        && String::from_utf8_lossy(v)
+                            .to_ascii_lowercase()
+                            .contains("upgrade"))
                         || k.eq_ignore_ascii_case("upgrade")
                 });
                 // read raw body until EOF (only non-upgrade; upgrades keep stream open)
