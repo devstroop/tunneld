@@ -18,18 +18,11 @@
 
 ```mermaid
 flowchart LR
-  proto["tunneld-proto<br/>Envelope, MessageKind, FrameCodec, IP/ICMP"]
-  core["tunneld-core<br/>Transport, TLS, Auth, JWT, Audit, Mesh, L3, Metrics"]
-  edge["tunneld-edge<br/>Eyeball, Router, TCP/SOCKS/Bastion, Policy, Admin API"]
-  origin["tunneld-origin<br/>OriginSupervisor, Connection, IngressTable, Proxy, Mgmt"]
-  client["tunneld-client<br/>TCP/WS/L3 TUN Client"]
-  k8s["tunneld-k8s<br/>K8s Ingress Sync Controller"]
-
-  proto --> core
-  core --> edge
-  core --> origin
-  core --> client
-  edge --> k8s
+  k8s["tunneld-k8s<br/>K8s Ingress Sync Controller"] -->|"depends on / syncs into"| edge
+  edge["tunneld-edge<br/>Eyeball, Router, TCP/SOCKS/Bastion, Policy, Admin API"] --> core
+  origin["tunneld-origin<br/>OriginSupervisor, Connection, IngressTable, Proxy, Mgmt"] --> core
+  client["tunneld-client<br/>TCP/WS/L3 TUN Client"] --> core
+  core["tunneld-core<br/>Transport, TLS, Auth, JWT, Audit, Mesh, L3, Metrics"] --> proto["tunneld-proto<br/>Envelope, MessageKind, FrameCodec, IP/ICMP"]
 ```
 
 ## Non-Negotiable Architectural Invariants
