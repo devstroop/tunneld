@@ -4,8 +4,9 @@ A self-hosted Rust reverse-tunnel, L4/L7 proxy, and L3 private networking stack:
 
 ```mermaid
 flowchart LR
-  Eyeball["Public Eyeballs (HTTP/WS/TLS)"] --> Edge["tunneld-edge<br/>Router · Policy · Admin API"]
-  Client["tunneld-client<br/>TCP · SOCKS5 · Bastion · L3 TUN"] --> Edge
+  Eyeball["Public Eyeballs (HTTP/WS/TLS)"] --> Edge["Thin tunneld-edge<br/>Router · Policy Enforcer · /healthz /readyz /metrics"]
+  Client["tunneld-client<br/>TCP · WebSocket · L3 TUN"] --> Edge
+  Control["tunneld-control<br/>Admin API · OIDC/RBAC · ACME · K8s Sync · AuditLog"] <-.->|"Outbound mTLS ControlSync<br/>(Signed EdgeSnapshot ↔ Telemetry)"| Edge
   Edge <-->|"Outbound Tunnel<br/>QUIC · H2 · Yamux · WS"| FW["Firewall / NAT<br/>Inbound Ports: NONE"]
   FW <--> Origin["tunneld-origin<br/>HA Supervisor · Ingress · Proxy"]
   Origin --> Upstream["Private Services<br/>http:// · tcp:// · udp://"]
@@ -20,7 +21,8 @@ flowchart LR
 - **L7 Ingress & Middleware**: `ArcSwap<IngressTable>` with host/wildcard/path/method matching, weighted tiers, active health checks, rate limiting, header rewrites, CORS, and JWT checks
 - **L3 Private Routing & DNS**: Linux TUN / macOS `utun` (`sid=0`), `ClientIpAllocator`, longest-prefix IPv4/IPv6 CIDR routing, ICMP echo/TTL, split-DNS proxy, and Quick Tunnels (`--url`)
 - **Zero-Trust Security**: Post-quantum ML-KEM TLS (`TUNNELD_POST_QUANTUM`), rotatable mTLS, Argon2id auth, JWT policy engine (`policy.rs`), and multi-tenant isolation
-- **Resilience & Operations**: Dynamic HA `ConnTracker`, `CircuitBreaker`, `StreamLimiter` backpressure, Prometheus metrics, Admin Control API (`/admin/tunnels`, `/drain`, `/cordon`, `/audit`), and Kubernetes `Ingress` sync (`tunneld-k8s`)
+- **Resilience & Operations**: Dynamic HA `ConnTracker`, `CircuitBreaker`, `StreamLimiter` backpressure, Prometheus metrics, and Kubernetes `Ingress` sync (`tunneld-k8s`)
+- **Control Plane**: Separate `tunneld-control` binary owns the Admin Control API (`/admin/tunnels`, `/drain`, `/cordon`, `/audit`), tenant/token authority, OIDC/RBAC/ACME, centralized `AuditLog`, and K8s sync; thin `tunneld-edge` keeps only `/healthz`, `/readyz`, and `/metrics`
 
 ## Workspace Crates
 
@@ -28,10 +30,11 @@ flowchart LR
 | :--- | :--- |
 | `tunneld-proto` | `FrameCodec`, `postcard` `Envelope`, `MessageKind`, datagram & IP/ICMP packet codecs |
 | `tunneld-core` | Transports (`quinn`, `h2`, `yamux`, `racing`), TLS/PQ, auth, JWT, audit log, mesh, L3/TUN, metrics |
-| `tunneld-edge` | Eyeball HTTP/WS listener, hostname `router`, TCP/SOCKS5/Bastion proxies, policy engine, Admin API, K8s sync |
+| `tunneld-control` | Admin Control API, tenant/token authority, OIDC/RBAC/ACME, centralized `AuditLog`, K8s sync target, air-gappable management plane |
+| `tunneld-edge` | Thin data-plane forwarder: eyeball HTTP/WS listener, hostname `router`, TCP/SOCKS5/Bastion proxies, read-only policy enforcer, ControlSync client, `/healthz` `/readyz` `/metrics` |
 | `tunneld-origin` | `OriginSupervisor`, `OriginConnection`, `IngressTable` + L7 middleware, HTTP/TCP/UDP proxy, management API |
 | `tunneld-client` | Client CLI/library for TCP, WebSocket, and L3 TUN access |
-| `tunneld-k8s` | Standalone Kubernetes `Ingress` controller syncing routes to `tunneld-edge` |
+| `tunneld-k8s` | Standalone Kubernetes `Ingress` controller syncing routes to `tunneld-control` |
 
 ## Documentation & Architecture Book
 
