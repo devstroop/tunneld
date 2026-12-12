@@ -43,8 +43,8 @@ fn tenant_connection_limits() {
 
 #[test]
 fn admin_tenant_aggregation() {
-    use tunneld_edge::admin::ConnectionInfo;
-    use tunneld_edge::admin::Registry;
+    use tunneld_control::admin::ConnectionInfo;
+    use tunneld_control::admin::Registry;
     let reg = Registry::new();
     reg.register(
         [1u8; 16],

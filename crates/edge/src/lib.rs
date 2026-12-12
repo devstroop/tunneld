@@ -1,12 +1,10 @@
 pub mod anycast;
+pub mod control_sync;
 pub mod cross_pop;
 pub mod error;
 pub mod eyeball;
 pub mod gossip;
-#[cfg(feature = "compat")]
-pub mod k8s;
-#[cfg(not(feature = "compat"))]
-mod k8s;
+pub mod health;
 pub mod mesh;
 pub mod multi_pop;
 pub mod multi_pop_mesh;
@@ -23,15 +21,9 @@ pub mod tcp_edge;
 pub use runtime::run_binary as run_edge_binary;
 pub use runtime::Args as EdgeArgs;
 
-#[cfg(feature = "compat")]
-pub use admin::build_admin_router;
-#[cfg(feature = "compat")]
-pub use admin::AuditEntry;
-#[cfg(feature = "compat")]
-pub use admin::AuditLog;
-#[cfg(feature = "compat")]
-pub use admin::Registry as AdminRegistry;
+pub use control_sync::ControlSyncClient;
 pub use error::*;
+pub use health::router as health_router;
 pub use mesh::*;
 pub use registry::*;
 pub use router::is_passthrough_mode;
@@ -134,11 +126,11 @@ fn _install_crypto() {
 
 use std::sync::OnceLock;
 #[cfg(feature = "compat")]
-static EDGE_AUDIT_LOG: OnceLock<Arc<AuditLog>> = OnceLock::new();
+static EDGE_AUDIT_LOG: OnceLock<Arc<tunneld_control::admin::AuditLog>> = OnceLock::new();
 #[cfg(feature = "compat")]
-pub fn edge_audit_log() -> Arc<AuditLog> {
+pub fn edge_audit_log() -> Arc<tunneld_control::admin::AuditLog> {
     EDGE_AUDIT_LOG
-        .get_or_init(|| Arc::new(AuditLog::default()))
+        .get_or_init(|| Arc::new(tunneld_control::admin::AuditLog::default()))
         .clone()
 }
 
@@ -1115,16 +1107,6 @@ async fn write_frame(send: &mut quinn::SendStream, bytes: &[u8]) -> anyhow::Resu
 
 // expose read/write? no
 
-#[cfg(feature = "compat")]
-pub mod admin;
-#[cfg(not(feature = "compat"))]
-mod admin;
-#[cfg(feature = "compat")]
-pub use admin as management;
-#[cfg(feature = "compat")]
-pub use admin as admin_api;
-#[cfg(feature = "compat")]
-pub use admin::*;
 pub use error as errors;
 
 // Re-export core hardening primitives for convenience.
@@ -1132,10 +1114,6 @@ pub use tunneld_core::backpressure;
 pub use tunneld_core::circuit_breaker;
 pub use tunneld_core::drain;
 pub use tunneld_core::reconnect;
-
-// Re-export k8s controller types at crate root for convenience.
-#[cfg(feature = "compat")]
-pub use k8s::*;
 
 fn parse_l3_destination(payload: &[u8]) -> Option<IpAddr> {
     // payload may be an encoded L3Packet or a raw IP packet.

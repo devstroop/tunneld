@@ -765,7 +765,7 @@ pub struct EdgeState {
     pub oidc_auth_states:
         Arc<std::sync::Mutex<std::collections::HashMap<String, crate::policy::OidcAuthRequest>>>,
     /// Audit log for policy decisions.
-    pub audit_log: Arc<crate::admin::AuditLog>,
+    pub audit_log: Arc<tunneld_control::admin::AuditLog>,
     /// Per-app host:port target ACL allowlist (empty = allow all).
     pub allowed_targets: Vec<String>,
     /// Concurrent stream/request limiter for eyeball backpressure.
@@ -781,12 +781,14 @@ pub struct EdgeState {
     pub cordoned: Arc<AtomicBool>,
     /// Tunnel ids currently draining.
     pub draining_tunnels: Arc<Mutex<HashSet<String>>>,
+    /// Read-only policy snapshot consumed by the policy enforcer.
+    pub policy_snapshot: Arc<arc_swap::ArcSwap<tunneld_proto::CompiledPolicy>>,
     /// Unified origin connection registry (ActiveConn).
     pub registry: Arc<EdgeRegistry>,
     /// Alias for `registry`.
     pub edge_registry: Arc<EdgeRegistry>,
     /// Unified admin connection registry.
-    pub admin_registry: crate::admin::Registry,
+    pub admin_registry: tunneld_control::admin::Registry,
     /// Multi-PoP mesh state.
     pub mesh: Arc<crate::mesh::Mesh>,
     /// Peer list (PoP endpoints).
@@ -816,6 +818,9 @@ impl EdgeState {
     pub fn new() -> Self {
         let cordoned = Arc::new(AtomicBool::new(false));
         let draining_tunnels: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
+        let policy_snapshot = Arc::new(arc_swap::ArcSwap::from_pointee(
+            tunneld_proto::CompiledPolicy::default(),
+        ));
         let connections: Arc<DashMap<[u8; 16], Arc<dyn TunnelTransport + Send + Sync>>> =
             Arc::new(DashMap::new());
         let conns: Arc<DashMap<[u8; 16], quinn::Connection>> = Arc::new(DashMap::new());
@@ -826,6 +831,15 @@ impl EdgeState {
         shared_edge_registry.cordoned = cordoned.clone();
         shared_edge_registry.draining = draining_tunnels.clone();
         let shared_edge_registry = Arc::new(shared_edge_registry);
+        let admin_registry = {
+            let mut r = tunneld_control::admin::Registry::new();
+            r.draining_tunnels = draining_tunnels.clone();
+            r.cordoned = cordoned.clone();
+            r.edge_connections = Some(connections.clone());
+            r.edge_conns = Some(conns.clone());
+            r.edge_registry = Some(shared_edge_registry.clone());
+            r
+        };
         let mesh = Arc::new(crate::mesh::Mesh::new());
         let peers = mesh.peers_handle();
         let peer_list = peers.clone();
@@ -834,15 +848,6 @@ impl EdgeState {
         ));
         let anycast_address = mesh.anycast_handle();
         let anycast_addr = anycast_address.clone();
-        let admin_registry = crate::admin::Registry {
-            inner: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            draining_tunnels: draining_tunnels.clone(),
-            cordoned: cordoned.clone(),
-            edge_connections: Some(connections.clone()),
-            edge_conns: Some(conns.clone()),
-            edge_registry: Some(shared_edge_registry.clone()),
-            local_configurations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-        };
         Self {
             connections,
             conns,
@@ -879,7 +884,7 @@ impl EdgeState {
             rbac_rules: Arc::new(std::sync::Mutex::new(Vec::new())),
             resource_policies: Arc::new(std::sync::Mutex::new(Vec::new())),
             oidc_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            audit_log: Arc::new(crate::admin::AuditLog::default()),
+            audit_log: Arc::new(tunneld_control::admin::AuditLog::default()),
             allowed_targets: Vec::new(),
             stream_limiter: Arc::new(tunneld_core::backpressure::StreamLimiter::new(4096)),
             tls_routing_mode: tunneld_core::config::TlsRoutingMode::Terminate,
@@ -889,6 +894,7 @@ impl EdgeState {
             expected_tunnel_secret: None,
             cordoned,
             draining_tunnels,
+            policy_snapshot: policy_snapshot.clone(),
             registry: shared_edge_registry.clone(),
             edge_registry: shared_edge_registry,
             admin_registry,

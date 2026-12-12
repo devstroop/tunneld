@@ -4140,8 +4140,6 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "jsonwebtoken",
- "k8s-openapi",
- "kube",
  "metrics",
  "metrics-exporter-prometheus",
  "quinn",
