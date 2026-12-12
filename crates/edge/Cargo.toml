@@ -28,6 +28,7 @@ opentelemetry = ["otlp"]
 [dependencies]
 tunneld-proto = { path = "../proto" }
 tunneld-core = { path = "../core" }
+tunneld-control = { path = "../control" }
 tokio.workspace = true
 tokio-util.workspace = true
 bytes.workspace = true
