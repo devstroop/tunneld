@@ -607,7 +607,7 @@ pub fn build_admin_router(state: Arc<AdminState>) -> Router {
 }
 
 pub async fn serve_admin(config: AdminConfig, registry: Registry) -> anyhow::Result<()> {
-    serve_admin_inner(config, registry, None, None).await
+    serve_admin_inner(config, registry, None, None, None).await
 }
 
 pub async fn serve_admin_with_shutdown(
@@ -615,7 +615,7 @@ pub async fn serve_admin_with_shutdown(
     registry: Registry,
     shutdown: tokio_util::sync::CancellationToken,
 ) -> anyhow::Result<()> {
-    serve_admin_inner(config, registry, Some(shutdown), None).await
+    serve_admin_inner(config, registry, Some(shutdown), None, None).await
 }
 
 pub async fn serve_admin_with_edge_state(
@@ -623,7 +623,7 @@ pub async fn serve_admin_with_edge_state(
     registry: Registry,
     edge_state: Option<Arc<crate::ControlState>>,
 ) -> anyhow::Result<()> {
-    serve_admin_inner(config, registry, None, edge_state).await
+    serve_admin_inner(config, registry, None, edge_state, None).await
 }
 
 pub async fn serve_admin_with_state(
@@ -631,7 +631,7 @@ pub async fn serve_admin_with_state(
     registry: Registry,
     edge_state: Option<Arc<crate::ControlState>>,
 ) -> anyhow::Result<()> {
-    serve_admin_inner(config, registry, None, edge_state).await
+    serve_admin_inner(config, registry, None, edge_state, None).await
 }
 
 pub async fn serve_admin_with_edge(
@@ -639,7 +639,7 @@ pub async fn serve_admin_with_edge(
     registry: Registry,
     edge_state: Option<Arc<crate::ControlState>>,
 ) -> anyhow::Result<()> {
-    serve_admin_inner(config, registry, None, edge_state).await
+    serve_admin_inner(config, registry, None, edge_state, None).await
 }
 
 pub async fn serve_admin_with_shutdown_and_edge_state(
@@ -648,7 +648,7 @@ pub async fn serve_admin_with_shutdown_and_edge_state(
     shutdown: tokio_util::sync::CancellationToken,
     edge_state: Option<Arc<crate::ControlState>>,
 ) -> anyhow::Result<()> {
-    serve_admin_inner(config, registry, Some(shutdown), edge_state).await
+    serve_admin_inner(config, registry, Some(shutdown), edge_state, None).await
 }
 
 pub async fn serve_admin_with_shutdown_and_state(
@@ -657,7 +657,7 @@ pub async fn serve_admin_with_shutdown_and_state(
     shutdown: tokio_util::sync::CancellationToken,
     edge_state: Option<Arc<crate::ControlState>>,
 ) -> anyhow::Result<()> {
-    serve_admin_inner(config, registry, Some(shutdown), edge_state).await
+    serve_admin_inner(config, registry, Some(shutdown), edge_state, None).await
 }
 
 pub async fn serve_admin_with_shutdown_and_edge(
@@ -666,7 +666,62 @@ pub async fn serve_admin_with_shutdown_and_edge(
     shutdown: tokio_util::sync::CancellationToken,
     edge_state: Option<Arc<crate::ControlState>>,
 ) -> anyhow::Result<()> {
-    serve_admin_inner(config, registry, Some(shutdown), edge_state).await
+    serve_admin_inner(config, registry, Some(shutdown), edge_state, None).await
+}
+
+// Audit-aware variants.
+pub async fn serve_admin_with_audit_log(
+    config: AdminConfig,
+    registry: Registry,
+    audit_log: Arc<AuditLog>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(config, registry, None, None, Some(audit_log)).await
+}
+
+pub async fn serve_admin_with_audit_store(
+    config: AdminConfig,
+    registry: Registry,
+    audit_store: Arc<dyn AuditStore>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(
+        config,
+        registry,
+        None,
+        None,
+        Some(Arc::new(AuditLog::with_store(audit_store))),
+    )
+    .await
+}
+
+pub async fn serve_admin_with_audit_store_path(
+    config: AdminConfig,
+    registry: Registry,
+    audit_store_path: impl AsRef<std::path::Path>,
+) -> anyhow::Result<()> {
+    serve_admin_inner(
+        config,
+        registry,
+        None,
+        None,
+        Some(Arc::new(AuditLog::from_path(audit_store_path))),
+    )
+    .await
+}
+
+pub async fn serve_admin_with_audit_path(
+    config: AdminConfig,
+    registry: Registry,
+    path: impl AsRef<std::path::Path>,
+) -> anyhow::Result<()> {
+    serve_admin_with_audit_store_path(config, registry, path).await
+}
+
+pub async fn serve_admin_with_audit(
+    config: AdminConfig,
+    registry: Registry,
+    audit: Arc<AuditLog>,
+) -> anyhow::Result<()> {
+    serve_admin_with_audit_log(config, registry, audit).await
 }
 
 async fn serve_admin_inner(
@@ -674,6 +729,7 @@ async fn serve_admin_inner(
     registry: Registry,
     shutdown: Option<tokio_util::sync::CancellationToken>,
     edge_state: Option<Arc<crate::ControlState>>,
+    audit_log: Option<Arc<AuditLog>>,
 ) -> anyhow::Result<()> {
     let metrics_handle = if let Some(h) = tunneld_core::metrics::get_prometheus() {
         Some(h)
@@ -691,7 +747,7 @@ async fn serve_admin_inner(
             1000,
             std::time::Duration::from_secs(60),
         )),
-        audit_log: Arc::new(AuditLog::default()),
+        audit_log: audit_log.unwrap_or_else(|| Arc::new(AuditLog::default())),
         edge_state,
     });
 
