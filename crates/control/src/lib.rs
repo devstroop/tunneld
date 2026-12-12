@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod k8s;
 pub mod policy;
 
 use dashmap::DashMap;
@@ -73,8 +74,28 @@ pub struct ControlState {
     pub connection_tenants: Arc<DashMap<[u8; 16], String>>,
 }
 
+impl ControlState {
+    pub fn new() -> Self {
+        Self {
+            connections: Arc::new(DashMap::new()),
+            hostname_to_tunnel: Arc::new(DashMap::new()),
+            hostname_tenants: Arc::new(DashMap::new()),
+            tenant_hostname_to_tunnel: Arc::new(DashMap::new()),
+            connection_tenants: Arc::new(DashMap::new()),
+        }
+    }
+}
+
+impl Default for ControlState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 // Backwards-compatible alias expected by callers moving from edge.
 pub type EdgeState = ControlState;
+
+pub use k8s::*;
 
 pub fn crate_name() -> &'static str {
     "control"

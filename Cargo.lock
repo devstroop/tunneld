@@ -4052,13 +4052,17 @@ dependencies = [
  "http",
  "http-body-util",
  "hyper",
+ "hyper-rustls",
  "hyper-util",
  "jsonwebtoken",
+ "k8s-openapi",
+ "kube",
  "metrics",
  "metrics-exporter-prometheus",
  "quinn",
  "reqwest 0.12.28",
  "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "subtle",
@@ -4069,6 +4073,7 @@ dependencies = [
  "tracing-subscriber",
  "tunneld-core",
  "tunneld-proto",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -4172,8 +4177,8 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "tunneld-control",
  "tunneld-core",
- "tunneld-edge",
 ]
 
 [[package]]
