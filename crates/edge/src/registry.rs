@@ -1397,6 +1397,21 @@ impl EdgeState {
     }
 }
 
+impl EdgeState {
+    /// Build a `ControlState` that shares the underlying state maps with this
+    /// edge state, so a `K8sController` reconciles into the same hostname
+    /// mappings used for routing.
+    pub fn to_control_state(&self) -> std::sync::Arc<tunneld_control::ControlState> {
+        std::sync::Arc::new(tunneld_control::ControlState {
+            connections: self.connections.clone(),
+            hostname_to_tunnel: self.hostname_to_tunnel.clone(),
+            hostname_tenants: self.hostname_tenants.clone(),
+            tenant_hostname_to_tunnel: self.tenant_hostname_to_tunnel.clone(),
+            connection_tenants: self.connection_tenants.clone(),
+        })
+    }
+}
+
 impl Default for EdgeState {
     fn default() -> Self {
         Self::new()
