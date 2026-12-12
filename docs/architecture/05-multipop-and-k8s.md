@@ -4,7 +4,7 @@
 
 ## 1. Centralized Control & Multi-PoP Edge Mesh (`crates/control`, `core/mesh.rs`, `edge/mesh.rs`)
 
-- **Control-Plane Consistency (Target)**: A centralized `tunneld-control` instance signs and fans out one authoritative `EdgeSnapshot` (routes, JWT/RBAC policy, revocations, cordon/drain) across all connected thin edges via outbound mTLS `ControlSync`, eliminating multi-edge admin split-brain.
+- **Control-Plane Consistency (Target)**: A centralized `tunneld-control` instance signs and fans out one authoritative `EdgeSnapshot` (routes, JWT/RBAC policy, revocations, cordon/drain) across all connected thin edges via outbound mTLS `ControlSync`, eliminating inconsistent multi-edge admin state.
 - **Data-Plane Cross-PoP Mesh**: Each thin `tunneld-edge` PoP maintains local connected `origin` registrations alongside a peer PoP directory. When an eyeball arrives at **PoP A** for a tunnel registered only on **PoP B**, PoP A forwards the stream across edge-to-edge mesh transport with loop/hop protection.
 
 ```mermaid
@@ -23,5 +23,5 @@ flowchart LR
 
 ## 3. Production Deployment Topologies
 - **Control Plane (`tunneld-control`)**: Standalone management service runnable in a private VPC or internal network; edges dial outbound mTLS to pull snapshots and stream audit/telemetry batches.
-- **Thin Edge PoPs (`tunneld-edge`)**: Lightweight, fate-isolated data-plane nodes sized for tiny VPS servers behind Anycast / DNS / L4 load balancers.
+- **Thin Edge PoPs (`tunneld-edge`)**: Lightweight data-plane nodes behind Anycast / DNS / L4 load balancers.
 - **Origin Connectors & Clients**: HA fleets of `tunneld-origin` (zero inbound ports) + `tunneld-client` CLI / L3 TUN daemon.
