@@ -1152,12 +1152,12 @@ impl PolicyEngine {
             {
                 return true;
             }
-            return false;
+            false
         } else if !snapshot.compiled_policy.rules.is_empty() {
-            return self.consume_snapshot(&snapshot.compiled_policy);
+            self.consume_snapshot(&snapshot.compiled_policy)
         } else {
             // Both empty: clear any existing rules.
-            return self.consume_snapshot(&snapshot.policy);
+            self.consume_snapshot(&snapshot.policy)
         }
     }
 
