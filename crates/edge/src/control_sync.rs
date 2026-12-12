@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::net::TcpStream;
+use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 
 use crate::registry::EdgeState;
@@ -29,6 +30,7 @@ pub struct ControlSyncClient {
     pub allow_unsigned: bool,
     pub initial_backoff: Duration,
     pub max_backoff: Duration,
+    pub shutdown: Option<CancellationToken>,
 }
 
 impl ControlSyncClient {
@@ -41,6 +43,7 @@ impl ControlSyncClient {
             allow_unsigned: false,
             initial_backoff: Duration::from_secs(1),
             max_backoff: Duration::from_secs(60),
+            shutdown: None,
         }
     }
 
@@ -70,6 +73,11 @@ impl ControlSyncClient {
         self
     }
 
+    pub fn with_shutdown(mut self, token: CancellationToken) -> Self {
+        self.shutdown = Some(token);
+        self
+    }
+
     fn unsigned_allowed(&self) -> bool {
         self.allow_unsigned
             || cfg!(debug_assertions)
@@ -83,9 +91,23 @@ impl ControlSyncClient {
     /// Run the client forever, applying snapshots as they arrive. Never returns
     /// under normal operation; errors are retried with backoff.
     pub async fn run(self) {
+        let shutdown = self.shutdown.clone();
         let mut backoff = self.initial_backoff;
         loop {
-            match self.run_once().await {
+            let res = tokio::select! {
+                _ = async {
+                    if let Some(t) = &shutdown {
+                        t.cancelled().await
+                    } else {
+                        std::future::pending::<()>().await
+                    }
+                } => {
+                    info!("control-sync shutting down");
+                    return;
+                }
+                r = self.run_once() => r,
+            };
+            match res {
                 Ok(()) => {
                     backoff = self.initial_backoff;
                 }
@@ -196,8 +218,14 @@ impl ControlSyncClient {
 
 /// Spawn a control-sync client task with independent operation.
 pub fn spawn(client: ControlSyncClient) -> tokio::task::JoinHandle<()> {
+    let shutdown = client.shutdown.clone();
     tokio::spawn(async move {
         client.run().await;
+        if shutdown.map(|t| t.is_cancelled()).unwrap_or(false) {
+            info!("control-sync task exited");
+        } else {
+            warn!("control-sync task exited unexpectedly");
+        }
     })
 }
 

@@ -6,10 +6,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 
+use crate::control_sync::ControlSyncClient;
+use crate::health;
+use crate::registry::EdgeState;
 use quinn::crypto::rustls::QuicServerConfig;
-use tunneld_control::admin::{
-    self as admin, AdminConfig, ConnectionInfo, Registry as AdminRegistry,
-};
+use tunneld_control::admin::{self as admin, ConnectionInfo, Registry as AdminRegistry};
 use tunneld_core::config::EdgeConfig;
 #[cfg(feature = "dev-tls")]
 use tunneld_core::tls::dev_server_config;
@@ -47,6 +48,19 @@ pub struct Args {
     admin_listen: String,
     #[arg(long, default_value = "", aliases = ["admin-token", "token"])]
     admin_token: String,
+    // Control-sync (outbound to tunneld-control)
+    #[arg(long, aliases = ["control-sync-endpoint", "control-sync-addr", "control-endpoint", "control-url", "sync-endpoint"])]
+    control_sync_endpoint: Option<String>,
+    #[arg(long, aliases = ["control-sync-signing-key", "signing-key", "sync-signing-key"])]
+    control_sync_signing_key: Option<String>,
+    #[arg(long, aliases = ["control-sync-ca", "sync-ca", "control-ca"])]
+    control_sync_ca: Option<String>,
+    #[arg(long, aliases = ["control-sync-cert", "sync-cert", "control-cert"])]
+    control_sync_cert: Option<String>,
+    #[arg(long, aliases = ["control-sync-key", "sync-key", "control-key"])]
+    control_sync_key: Option<String>,
+    #[arg(long, alias = "allow-unsigned", alias = "allow-unsigned-snapshots")]
+    allow_unsigned_snapshots: bool,
     // TLS (production)
     #[arg(long, aliases = ["cert", "tls_cert", "certificate"])]
     cert_path: Option<String>,
@@ -246,19 +260,33 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     let registry = Registry::new();
     let admin_registry = AdminRegistry::new();
 
-    // admin server
-    let admin_cfg = AdminConfig {
-        listen: admin_addr,
-        admin_token: if args.admin_token.is_empty() {
-            None
-        } else {
-            Some(args.admin_token.clone())
-        },
+    // Local edge state (cordon/drain/snapshot flags) used for origin gating.
+    let mut state = if let Some(c) = cfg.as_ref() {
+        EdgeState::from_config(c)
+    } else {
+        EdgeState::new()
     };
-    let admin_registry_for_admin = admin_registry.clone();
-    let shutdown_admin = shutdown.clone();
-    let admin_task = tokio::spawn(async move {
-        admin::serve_admin_with_shutdown(admin_cfg, admin_registry_for_admin, shutdown_admin).await
+    state.admin_registry = admin_registry.clone();
+    let state = std::sync::Arc::new(state);
+
+    // Local health surface (replaces the removed admin server).
+    let health_state = state.clone();
+    let shutdown_health = shutdown.clone();
+    let health_handle = tokio::spawn(async move {
+        let app = health::router(Some(health_state));
+        match tokio::net::TcpListener::bind(admin_addr).await {
+            Ok(listener) => {
+                if let Err(e) = axum::serve(listener, app)
+                    .with_graceful_shutdown(async move { shutdown_health.cancelled().await })
+                    .await
+                {
+                    tracing::error!(%e, "health server terminated unexpectedly");
+                }
+            }
+            Err(e) => {
+                tracing::error!(%e, %admin_addr, "failed to bind health listener");
+            }
+        }
     });
 
     let tls_min_version = args
@@ -363,10 +391,71 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     let conn_semaphore =
         max_connections.map(|n| std::sync::Arc::new(tokio::sync::Semaphore::new(n)));
 
+    // Start control-sync client task (shutdown-aware; never fails the edge).
+    let control_sync_endpoint = args
+        .control_sync_endpoint
+        .clone()
+        .or_else(|| std::env::var("TUNNELD_CONTROL_SYNC_ENDPOINT").ok())
+        .or_else(|| std::env::var("CONTROL_SYNC_ENDPOINT").ok());
+    let mut control_sync_handle: Option<tokio::task::JoinHandle<()>> = None;
+    if let Some(endpoint) = control_sync_endpoint {
+        let mut signing_key = args
+            .control_sync_signing_key
+            .clone()
+            .or_else(|| std::env::var("TUNNELD_CONTROL_SYNC_SIGNING_KEY").ok())
+            .map(|s| s.into_bytes())
+            .unwrap_or_default();
+        // Also accept hex-encoded keys.
+        if signing_key.is_empty() {
+            if let Ok(hex) = std::env::var("TUNNELD_CONTROL_SYNC_SIGNING_KEY_HEX") {
+                signing_key = (0..hex.len())
+                    .step_by(2)
+                    .filter_map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok())
+                    .collect();
+            }
+        }
+        let allow_unsigned = args.allow_unsigned_snapshots
+            || dev_mode
+            || std::env::var("TUNNELD_DEV_MODE").ok().as_deref() == Some("1")
+            || std::env::var("TUNNELD_ALLOW_UNSIGNED_SNAPSHOTS")
+                .ok()
+                .as_deref()
+                == Some("1");
+        let mut client = ControlSyncClient::new(endpoint, state.clone());
+        // mTLS configuration (paths or inline PEM).
+        let ca = args.control_sync_ca.clone();
+        let cert = args.control_sync_cert.clone();
+        let key = args.control_sync_key.clone();
+        if let (Some(ca), Some(cert), Some(key)) = (ca, cert, key) {
+            let read = |s: String| -> String {
+                if s.contains("-----BEGIN") {
+                    s
+                } else {
+                    std::fs::read_to_string(&s).unwrap_or(s)
+                }
+            };
+            let ca = read(ca);
+            let cert = read(cert);
+            let key = read(key);
+            if let Ok(c) = client.clone().with_mtls_pem(&ca, &cert, &key) {
+                client = c;
+            } else {
+                tracing::warn!("control-sync mTLS configuration failed; continuing without mTLS");
+            }
+        }
+        client = client.with_signing_key(signing_key);
+        client = client.with_unsigned(allow_unsigned);
+        client = client.with_shutdown(shutdown.clone());
+        let handle = crate::control_sync::spawn(client);
+        control_sync_handle = Some(handle);
+        tracing::info!("control-sync client task started");
+    }
+
     // Spawn QUIC accept loop (rich path).
     let quic_conn_semaphore = conn_semaphore.clone();
     let quic_registry = registry.clone();
     let quic_admin_registry = admin_registry.clone();
+    let quic_state = state.clone();
     let quic_expected = expected.clone();
     let quic_dev_mode = dev_mode;
     let shutdown_quic = shutdown.clone();
@@ -398,9 +487,10 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
                             } else {
                                 None
                             };
+                            let state = quic_state.clone();
                             tokio::spawn(async move {
                                 let _permit = permit;
-                                handle_conn(conn, registry, admin_registry, expected, dev_mode).await
+                                handle_conn(conn, registry, admin_registry, state, expected, dev_mode).await
                             });
                         }
                         None => break,
@@ -415,6 +505,7 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     let tcp_conn_semaphore = conn_semaphore.clone();
     let tcp_tls_cfg = tls_server_config.clone();
     let tcp_admin_registry = admin_registry.clone();
+    let tcp_state = state.clone();
     let tcp_expected = expected.clone();
     let tcp_dev_mode = dev_mode;
     let shutdown_tcp = shutdown.clone();
@@ -442,6 +533,7 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
                             } else {
                                 None
                             };
+                            let tcp_state = tcp_state.clone();
                             tokio::spawn(async move {
                                 let _permit = permit;
                                 let acceptor = tokio_rustls::TlsAcceptor::from(cfg.clone());
@@ -454,11 +546,13 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
                                             .map(|p| p == b"h2")
                                             .unwrap_or(false);
                                         if is_h2 {
+                                            let state = tcp_state.clone();
                                             match Http2Transport::server_handshake(tls).await {
                                                 Ok(t) => {
                                                     handle_transport(
                                                         Box::new(t),
                                                         admin_registry,
+                                                        state,
                                                         expected,
                                                         dev_mode,
                                                         peer_addr,
@@ -470,10 +564,12 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
                                                 }
                                             }
                                         } else {
+                                            let state = tcp_state.clone();
                                             let transport = YamuxTransport::new_server_io(tls);
                                             handle_transport(
                                                 Box::new(transport),
                                                 admin_registry,
+                                                state,
                                                 expected,
                                                 dev_mode,
                                                 peer_addr,
@@ -495,19 +591,10 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
         Ok::<(), anyhow::Error>(())
     });
 
-    // Observe admin + quic + tcp without coupling.
-    let mut admin_task = Some(admin_task);
+    // Observe quic + tcp without coupling.
     let mut quic_handle = Some(quic_handle);
     let mut tcp_handle = Some(tcp_handle);
     tokio::select! {
-        res = admin_task.as_mut().unwrap(), if admin_task.is_some() => {
-            admin_task = None;
-            match res {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => tracing::error!(%e, "admin server failed"),
-                Err(e) => tracing::error!(%e, "admin task panicked"),
-            }
-        }
         r = quic_handle.as_mut().unwrap(), if quic_handle.is_some() => {
             tracing::error!(?r, "QUIC accept loop terminated");
             quic_handle = None;
@@ -519,14 +606,21 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
         _ = shutdown.cancelled() => {}
     }
     shutdown.cancel();
-    if let Some(h) = admin_task {
-        let _ = h.await;
-    }
     if let Some(h) = quic_handle {
         let _ = h.await;
     }
     if let Some(h) = tcp_handle {
         let _ = h.await;
+    }
+    match health_handle.await {
+        Ok(()) => {}
+        Err(e) => tracing::error!(%e, "health task panicked"),
+    }
+    if let Some(h) = control_sync_handle {
+        match h.await {
+            Ok(()) => {}
+            Err(e) => tracing::error!(%e, "control-sync task panicked"),
+        }
     }
     Ok(())
 }
@@ -535,6 +629,7 @@ async fn handle_conn(
     conn: quinn::Connection,
     registry: Arc<Registry>,
     admin_registry: AdminRegistry,
+    state: Arc<EdgeState>,
     expected: Option<String>,
     dev_mode: bool,
 ) {
@@ -548,6 +643,7 @@ async fn handle_conn(
                 let conn = conn.clone();
                 let registry = registry.clone();
                 let admin_registry = admin_registry.clone();
+                let state = state.clone();
                 let tunnel_ids = tunnel_ids.clone();
                 tokio::spawn(handle_stream(
                     conn,
@@ -555,6 +651,7 @@ async fn handle_conn(
                     recv,
                     registry,
                     admin_registry,
+                    state,
                     expected.clone(),
                     dev_mode,
                     tunnel_ids,
@@ -575,6 +672,7 @@ async fn handle_stream(
     mut recv: quinn::RecvStream,
     registry: Arc<Registry>,
     admin_registry: AdminRegistry,
+    state: Arc<EdgeState>,
     expected: Option<String>,
     dev_mode: bool,
     tunnel_ids: Arc<DashMap<usize, [u8; 16]>>,
@@ -644,12 +742,12 @@ async fn handle_stream(
                 let _ = send.finish();
                 return Ok(());
             }
-            if admin_registry.is_cordoned() {
+            if state.is_cordoned() {
                 tracing::warn!("origin registration rejected: edge cordoned");
                 let _ = send.finish();
                 return Ok(());
             }
-            if admin_registry.is_tunnel_draining(&admin::hex_encode(&reg.tunnel_id)) {
+            if state.is_tunnel_draining(reg.tunnel_id) {
                 tracing::warn!("origin registration rejected: tunnel draining");
                 let _ = send.finish();
                 return Ok(());
@@ -917,6 +1015,7 @@ impl Drop for FallbackRegGuard {
 async fn handle_transport(
     transport: Box<dyn TunnelTransport>,
     admin_registry: AdminRegistry,
+    state: Arc<EdgeState>,
     expected: Option<String>,
     dev_mode: bool,
     peer: std::net::SocketAddr,
@@ -977,6 +1076,14 @@ async fn handle_transport(
                 }
                 if tunneld_proto::validation::Validate::validate(&reg).is_err() {
                     tracing::warn!("origin registration rejected: invalid registration");
+                    continue;
+                }
+                if state.is_cordoned() {
+                    tracing::warn!("origin registration rejected: edge cordoned");
+                    continue;
+                }
+                if state.is_tunnel_draining(reg.tunnel_id) {
+                    tracing::warn!("origin registration rejected: tunnel draining");
                     continue;
                 }
                 // Authenticate origin (consistent with QUIC path).
