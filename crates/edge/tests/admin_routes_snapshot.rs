@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::time::{sleep, Duration};
 
-use tunneld_edge::admin::{build_admin_router, AdminState, Registry};
+use tunneld_control::admin::{build_admin_router, AdminState, Registry};
 
 fn make_state() -> Arc<AdminState> {
     Arc::new(AdminState {
@@ -15,7 +15,7 @@ fn make_state() -> Arc<AdminState> {
             1000,
             Duration::from_secs(60),
         )),
-        audit_log: Arc::new(tunneld_edge::admin::AuditLog::default()),
+        audit_log: Arc::new(tunneld_control::admin::AuditLog::default()),
         edge_state: None,
     })
 }

@@ -427,9 +427,7 @@ impl Drop for OriginCleanupGuard {
         }
         self.state.unregister_connection_tenant(self.tunnel_id);
         self.state.unclaim_hostnames_for_tunnel(self.tunnel_id);
-        self.state
-            .admin_registry
-            .remove_local_configuration(self.tunnel_id);
+        self.state.admin_registry.remove_local_configuration(self.tunnel_id);
         self.state.connections.remove_if(&self.tunnel_id, |_, v| {
             std::sync::Arc::ptr_eq(v, &self.transport)
         });
@@ -636,9 +634,7 @@ async fn handle_origin_connection(conn: quinn::Connection, state: Arc<EdgeState>
                         // Key by tunnel id via the admin registry so per-tunnel data
                         // is retained; the single-slot EdgeRegistry is not used to
                         // avoid clobbering across origins/tunnels.
-                        state
-                            .admin_registry
-                            .store_local_configuration(reg.tunnel_id, slc);
+                        state.admin_registry.store_local_configuration(reg.tunnel_id, slc);
                     }
                 }
                 MessageKind::Heartbeat => {

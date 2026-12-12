@@ -6,8 +6,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 
-use crate::admin::{self as admin, AdminConfig, ConnectionInfo, Registry as AdminRegistry};
 use quinn::crypto::rustls::QuicServerConfig;
+use tunneld_control::admin::{
+    self as admin, AdminConfig, ConnectionInfo, Registry as AdminRegistry,
+};
 use tunneld_core::config::EdgeConfig;
 #[cfg(feature = "dev-tls")]
 use tunneld_core::tls::dev_server_config;
