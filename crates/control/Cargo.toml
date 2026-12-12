@@ -1,0 +1,51 @@
+[package]
+name = "tunneld-control"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "tunneld-control"
+path = "src/bin/tunneld-control.rs"
+
+[features]
+default = ["dev-tls", "compat"]
+compat = []
+dev-tls = ["tunneld-core/dev-tls"]
+otlp = ["tunneld-core/otlp"]
+otel = ["otlp"]
+otlp-tracing = ["otlp"]
+tracing-otlp = ["otlp"]
+opentelemetry = ["otlp"]
+
+[dependencies]
+tunneld-proto = { path = "../proto" }
+tunneld-core = { path = "../core" }
+tokio.workspace = true
+tokio-util.workspace = true
+bytes.workspace = true
+serde.workspace = true
+serde_json = "1"
+thiserror.workspace = true
+anyhow.workspace = true
+subtle = "2"
+rustls.workspace = true
+metrics.workspace = true
+metrics-exporter-prometheus.workspace = true
+quinn.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+arc-swap.workspace = true
+dashmap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+clap.workspace = true
+axum = { version = "0.8", features = ["ws"] }
+jsonwebtoken.workspace = true
+reqwest = { version = "0.12", features = ["json"] }
+
+[lints]
+workspace = true

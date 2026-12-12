@@ -668,6 +668,42 @@ mod tests {
     }
 }
 
+// Implement the control crate's unified-registry abstraction so the admin
+// `Registry` can enrich/snapshot/count/locate tunnels via the shared
+// `EdgeRegistry`.
+impl tunneld_control::admin::UnifiedEdgeRegistry for EdgeRegistry {
+    fn lookup_connection(&self, tunnel_id: [u8; 16]) -> Option<(String, String, String)> {
+        let guard = self.connections.read().unwrap_or_else(|e| e.into_inner());
+        guard.iter().find(|c| c.conn_uuid == tunnel_id).map(|c| {
+            (
+                c.account_tag.clone(),
+                c.tenant_id.clone(),
+                c.remote_addr.clone().unwrap_or_default(),
+            )
+        })
+    }
+
+    fn len(&self) -> usize {
+        EdgeRegistry::len(self)
+    }
+
+    fn contains_tunnel(&self, tunnel_id_hex: &str) -> bool {
+        let key = tunnel_id_hex.to_ascii_lowercase();
+        let guard = self.connections.read().unwrap_or_else(|e| e.into_inner());
+        guard
+            .iter()
+            .any(|c| tunneld_core::auth::hex_encode(&c.conn_uuid).to_ascii_lowercase() == key)
+    }
+
+    fn drain_tunnel(&self, tunnel_id: &str) -> bool {
+        EdgeRegistry::drain_tunnel(self, tunnel_id)
+    }
+
+    fn undrain_tunnel(&self, tunnel_id: &str) -> bool {
+        EdgeRegistry::undrain_tunnel(self, tunnel_id)
+    }
+}
+
 // --- http-proxy edge state (tunnel transport map) ---
 
 use dashmap::DashMap;
