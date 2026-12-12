@@ -2,8 +2,8 @@
 use k8s_openapi::api::networking::v1::{Ingress, IngressRule, IngressSpec};
 use std::collections::BTreeMap;
 use std::collections::HashSet;
-use tunneld_edge::k8s::{apply_ingresses, DEFAULT_TUNNEL_ID_ANNOTATION};
-use tunneld_edge::registry::EdgeState;
+use tunneld_control::k8s::{apply_ingresses, DEFAULT_TUNNEL_ID_ANNOTATION};
+use tunneld_control::ControlState as EdgeState;
 
 fn mk_ingress(hosts: &[&str], tid: Option<&str>) -> Ingress {
     let mut ann = BTreeMap::new();

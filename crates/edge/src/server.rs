@@ -229,7 +229,6 @@ async fn read_frame_quinn_recv(recv: &mut quinn::RecvStream) -> anyhow::Result<E
 
 // --- http-proxy edge (EdgeConfig / run_edge / eyeball) ---
 
-use crate::k8s::{K8sConfig, K8sController};
 use crate::registry::{transport_from_conn, EdgeState};
 use futures::{SinkExt, StreamExt};
 use quinn::crypto::rustls::QuicServerConfig;
@@ -348,18 +347,21 @@ pub async fn run_edge(config: EdgeConfig, state: Arc<EdgeState>) -> anyhow::Resu
 
 /// Run the http-proxy edge with an in-process Kubernetes ingress controller
 /// sharing the same `EdgeState`, so reconciled hostname mappings affect routing.
+///
+/// Deprecated: the Kubernetes controller now lives in `tunneld-control`. Prefer
+/// constructing a `tunneld_control::k8s::K8sController` and running it
+/// alongside `run_edge`.
 pub async fn run_edge_with_k8s(
     config: EdgeConfig,
     state: Arc<EdgeState>,
-    k8s_config: K8sConfig,
+    k8s_config: tunneld_control::k8s::K8sConfig,
 ) -> anyhow::Result<()> {
-    let controller = K8sController::new(k8s_config, state.clone());
-    let ctrl_state = state.clone();
+    let control_state = state.to_control_state();
+    let controller = tunneld_control::k8s::K8sController::new(k8s_config, control_state);
     let ctrl_handle = tokio::spawn(async move {
         if let Err(e) = controller.run().await {
             tracing::warn!(%e, "k8s ingress controller stopped");
         }
-        let _ = ctrl_state;
     });
     let res = run_edge(config, state).await;
     ctrl_handle.abort();
