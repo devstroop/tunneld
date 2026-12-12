@@ -487,9 +487,10 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
                             } else {
                                 None
                             };
+                            let state = quic_state.clone();
                             tokio::spawn(async move {
                                 let _permit = permit;
-                                handle_conn(conn, registry, admin_registry, expected, dev_mode).await
+                                handle_conn(conn, registry, admin_registry, state, expected, dev_mode).await
                             });
                         }
                         None => break,
@@ -504,6 +505,7 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     let tcp_conn_semaphore = conn_semaphore.clone();
     let tcp_tls_cfg = tls_server_config.clone();
     let tcp_admin_registry = admin_registry.clone();
+    let tcp_state = state.clone();
     let tcp_expected = expected.clone();
     let tcp_dev_mode = dev_mode;
     let shutdown_tcp = shutdown.clone();
@@ -531,6 +533,7 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
                             } else {
                                 None
                             };
+                            let tcp_state = tcp_state.clone();
                             tokio::spawn(async move {
                                 let _permit = permit;
                                 let acceptor = tokio_rustls::TlsAcceptor::from(cfg.clone());
@@ -543,11 +546,13 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
                                             .map(|p| p == b"h2")
                                             .unwrap_or(false);
                                         if is_h2 {
+                                            let state = tcp_state.clone();
                                             match Http2Transport::server_handshake(tls).await {
                                                 Ok(t) => {
                                                     handle_transport(
                                                         Box::new(t),
                                                         admin_registry,
+                                                        state,
                                                         expected,
                                                         dev_mode,
                                                         peer_addr,
@@ -559,10 +564,12 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
                                                 }
                                             }
                                         } else {
+                                            let state = tcp_state.clone();
                                             let transport = YamuxTransport::new_server_io(tls);
                                             handle_transport(
                                                 Box::new(transport),
                                                 admin_registry,
+                                                state,
                                                 expected,
                                                 dev_mode,
                                                 peer_addr,
@@ -622,6 +629,7 @@ async fn handle_conn(
     conn: quinn::Connection,
     registry: Arc<Registry>,
     admin_registry: AdminRegistry,
+    state: Arc<EdgeState>,
     expected: Option<String>,
     dev_mode: bool,
 ) {
@@ -635,6 +643,7 @@ async fn handle_conn(
                 let conn = conn.clone();
                 let registry = registry.clone();
                 let admin_registry = admin_registry.clone();
+                let state = state.clone();
                 let tunnel_ids = tunnel_ids.clone();
                 tokio::spawn(handle_stream(
                     conn,
@@ -642,6 +651,7 @@ async fn handle_conn(
                     recv,
                     registry,
                     admin_registry,
+                    state,
                     expected.clone(),
                     dev_mode,
                     tunnel_ids,
@@ -662,6 +672,7 @@ async fn handle_stream(
     mut recv: quinn::RecvStream,
     registry: Arc<Registry>,
     admin_registry: AdminRegistry,
+    state: Arc<EdgeState>,
     expected: Option<String>,
     dev_mode: bool,
     tunnel_ids: Arc<DashMap<usize, [u8; 16]>>,
@@ -731,12 +742,12 @@ async fn handle_stream(
                 let _ = send.finish();
                 return Ok(());
             }
-            if admin_registry.is_cordoned() {
+            if state.is_cordoned() {
                 tracing::warn!("origin registration rejected: edge cordoned");
                 let _ = send.finish();
                 return Ok(());
             }
-            if admin_registry.is_tunnel_draining(&admin::hex_encode(&reg.tunnel_id)) {
+            if state.is_tunnel_draining(reg.tunnel_id) {
                 tracing::warn!("origin registration rejected: tunnel draining");
                 let _ = send.finish();
                 return Ok(());
@@ -1004,6 +1015,7 @@ impl Drop for FallbackRegGuard {
 async fn handle_transport(
     transport: Box<dyn TunnelTransport>,
     admin_registry: AdminRegistry,
+    state: Arc<EdgeState>,
     expected: Option<String>,
     dev_mode: bool,
     peer: std::net::SocketAddr,
@@ -1064,6 +1076,14 @@ async fn handle_transport(
                 }
                 if tunneld_proto::validation::Validate::validate(&reg).is_err() {
                     tracing::warn!("origin registration rejected: invalid registration");
+                    continue;
+                }
+                if state.is_cordoned() {
+                    tracing::warn!("origin registration rejected: edge cordoned");
+                    continue;
+                }
+                if state.is_tunnel_draining(reg.tunnel_id) {
+                    tracing::warn!("origin registration rejected: tunnel draining");
                     continue;
                 }
                 // Authenticate origin (consistent with QUIC path).
