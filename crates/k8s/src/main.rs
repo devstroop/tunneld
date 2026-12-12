@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tracing_subscriber::EnvFilter;
-use tunneld_edge::k8s::{K8sConfig, K8sController};
-use tunneld_edge::registry::EdgeState;
+use tunneld_control::k8s::{K8sConfig, K8sController};
+use tunneld_control::EdgeState;
 
 #[derive(Parser, Debug)]
 struct Args {

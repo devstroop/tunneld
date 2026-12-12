@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-tunneld-edge = { path = "../edge", features = ["compat"] }
+tunneld-control = { path = "../control" }
 tunneld-core = { path = "../core" }
 tokio.workspace = true
 clap = { workspace = true }
