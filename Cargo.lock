@@ -4040,6 +4040,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "tunneld-control"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "axum",
+ "bytes",
+ "clap",
+ "dashmap",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "jsonwebtoken",
+ "metrics",
+ "metrics-exporter-prometheus",
+ "quinn",
+ "reqwest 0.12.28",
+ "rustls",
+ "serde",
+ "serde_json",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+ "tunneld-core",
+ "tunneld-proto",
+]
+
+[[package]]
 name = "tunneld-core"
 version = "0.1.0"
 dependencies = [
@@ -4123,6 +4155,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tunneld-client",
+ "tunneld-control",
  "tunneld-core",
  "tunneld-origin",
  "tunneld-proto",
