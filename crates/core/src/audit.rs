@@ -465,6 +465,30 @@ impl IntoAuditStore for FileAuditStore {
     }
 }
 
+impl IntoAuditStore for std::path::PathBuf {
+    fn into_audit_store(self) -> Arc<dyn AuditStore> {
+        Arc::new(FileAuditStore::open(self))
+    }
+}
+
+impl IntoAuditStore for &std::path::Path {
+    fn into_audit_store(self) -> Arc<dyn AuditStore> {
+        Arc::new(FileAuditStore::open(self))
+    }
+}
+
+impl IntoAuditStore for &str {
+    fn into_audit_store(self) -> Arc<dyn AuditStore> {
+        Arc::new(FileAuditStore::open(self))
+    }
+}
+
+impl IntoAuditStore for String {
+    fn into_audit_store(self) -> Arc<dyn AuditStore> {
+        Arc::new(FileAuditStore::open(self))
+    }
+}
+
 impl IntoAuditStore for Box<dyn AuditStore> {
     fn into_audit_store(self) -> Arc<dyn AuditStore> {
         Arc::new(self) as Arc<dyn AuditStore>
@@ -511,6 +535,18 @@ impl AuditLog {
 
     pub fn new_from_store(store: Arc<dyn AuditStore>) -> Self {
         Self { store }
+    }
+
+    pub fn from_path(path: impl AsRef<std::path::Path>) -> Self {
+        Self::new(FileAuditStore::open(path))
+    }
+
+    pub fn with_path(path: impl AsRef<std::path::Path>) -> Self {
+        Self::from_path(path)
+    }
+
+    pub fn open(path: impl AsRef<std::path::Path>) -> Self {
+        Self::from_path(path)
     }
 
     pub fn record(
