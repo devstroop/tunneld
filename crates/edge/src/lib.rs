@@ -33,7 +33,6 @@ pub use admin::AuditLog;
 pub use admin::Registry as AdminRegistry;
 pub use error::*;
 pub use mesh::*;
-pub use tunneld_control::policy::*;
 pub use registry::*;
 pub use router::is_passthrough_mode;
 pub use router::parse_sni;
@@ -46,6 +45,7 @@ pub use tcp_edge::handle_tls_passthrough;
 pub use tcp_edge::spawn_edge;
 pub use tcp_edge::spawn_edge_with_config;
 pub use tcp_edge::EdgeHandle;
+pub use tunneld_control::policy::*;
 #[cfg(feature = "acme")]
 pub use tunneld_core::acme;
 pub use tunneld_core::config::AcmeConfig;

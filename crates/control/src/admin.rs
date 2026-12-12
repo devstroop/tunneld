@@ -123,9 +123,7 @@ impl Default for Registry {
             edge_connections: None,
             edge_conns: None,
             edge_registry: None,
-            local_configurations: Arc::new(std::sync::Mutex::new(
-                std::collections::HashMap::new(),
-            )),
+            local_configurations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         }
     }
 }
@@ -1526,7 +1524,6 @@ pub fn hex_encode(bytes: &[u8]) -> String {
     }
     out
 }
-
 
 #[cfg(test)]
 mod tests {
