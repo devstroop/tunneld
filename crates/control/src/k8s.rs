@@ -199,9 +199,15 @@ impl K8sConfig {
         if let Some(v) = &self.control_address {
             candidates.push(v.clone());
         }
-        for cfg in [&self.edge_admin, &self.edge, &self.admin, &self.control_admin, &self.control]
-            .into_iter()
-            .flatten()
+        for cfg in [
+            &self.edge_admin,
+            &self.edge,
+            &self.admin,
+            &self.control_admin,
+            &self.control,
+        ]
+        .into_iter()
+        .flatten()
         {
             if let Some(v) = &cfg.url {
                 candidates.push(v.clone());
@@ -239,9 +245,15 @@ impl K8sConfig {
         if let Some(v) = &self.control_admin_token {
             candidates.push(v.clone());
         }
-        for cfg in [&self.edge_admin, &self.edge, &self.admin, &self.control_admin, &self.control]
-            .into_iter()
-            .flatten()
+        for cfg in [
+            &self.edge_admin,
+            &self.edge,
+            &self.admin,
+            &self.control_admin,
+            &self.control,
+        ]
+        .into_iter()
+        .flatten()
         {
             if let Some(v) = &cfg.token {
                 candidates.push(v.clone());
@@ -319,9 +331,15 @@ impl K8sConfig {
         if let Some(v) = &self.password {
             candidates.push(v.clone());
         }
-        for cfg in [&self.edge_admin, &self.edge, &self.admin, &self.control_admin, &self.control]
-            .into_iter()
-            .flatten()
+        for cfg in [
+            &self.edge_admin,
+            &self.edge,
+            &self.admin,
+            &self.control_admin,
+            &self.control,
+        ]
+        .into_iter()
+        .flatten()
         {
             if let Some(v) = &cfg.password {
                 candidates.push(v.clone());
