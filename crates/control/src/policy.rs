@@ -1001,6 +1001,69 @@ fn collect_strings(v: &serde_json::Value, out: &mut Vec<String>) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Thin-edge read-only policy consumption (control-sync snapshot)
+// ---------------------------------------------------------------------------
+
+impl PolicyEngine {
+    /// Consume a compiled policy snapshot. The enforcer becomes read-only: rules
+    /// are replaced wholesale from the snapshot rather than mutated incrementally.
+    /// Returns `true` when the snapshot was applied (or cleared) successfully,
+    /// and `false` when deserialization failed and previous rules were retained.
+    pub fn consume_snapshot(&mut self, snapshot: &tunneld_proto::CompiledPolicy) -> bool {
+        // Apply whenever deserialization succeeds. An empty `rules` payload
+        // (including a legitimately empty policy that revokes all rules) clears
+        // the existing rule sets instead of being ignored.
+        let rules: Vec<RbacRule> = if snapshot.rules.is_empty() {
+            Vec::new()
+        } else {
+            match serde_json::from_slice::<Vec<RbacRule>>(&snapshot.rules) {
+                Ok(r) => r,
+                Err(e) => {
+                    tracing::warn!(
+                        error = %e,
+                        "failed to deserialize compiled policy snapshot; previous (possibly stale) rules remain active until a valid snapshot arrives"
+                    );
+                    return false;
+                }
+            }
+        };
+        self.rbac_rules = rules.clone();
+        self.resource_policies = rules.clone();
+        self.rules = rules;
+        true
+    }
+
+    pub fn consume_edge_snapshot(&mut self, snapshot: &tunneld_proto::EdgeSnapshot) -> bool {
+        // `policy` and `compiled_policy` are aliases for the same bundle; apply
+        // at most one of them so a stale/empty alias cannot clobber the
+        // authoritative one. Prefer `policy` (the canonical field) when it
+        // carries rules, falling back to `compiled_policy` for snapshots that
+        // only populate the alias. If the primary alias fails to deserialize,
+        // attempt the alternate alias before retaining stale rules.
+        if !snapshot.policy.rules.is_empty() {
+            if self.consume_snapshot(&snapshot.policy) {
+                return true;
+            }
+            if !snapshot.compiled_policy.rules.is_empty()
+                && self.consume_snapshot(&snapshot.compiled_policy)
+            {
+                return true;
+            }
+            false
+        } else if !snapshot.compiled_policy.rules.is_empty() {
+            self.consume_snapshot(&snapshot.compiled_policy)
+        } else {
+            // Both empty: clear any existing rules.
+            self.consume_snapshot(&snapshot.policy)
+        }
+    }
+
+    pub fn read_only(&self) -> bool {
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1100,68 +1163,5 @@ mod tests {
             ..Default::default()
         };
         assert!(engine.evaluate(&ctx).allow);
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Thin-edge read-only policy consumption (control-sync snapshot)
-// ---------------------------------------------------------------------------
-
-impl PolicyEngine {
-    /// Consume a compiled policy snapshot. The enforcer becomes read-only: rules
-    /// are replaced wholesale from the snapshot rather than mutated incrementally.
-    /// Returns `true` when the snapshot was applied (or cleared) successfully,
-    /// and `false` when deserialization failed and previous rules were retained.
-    pub fn consume_snapshot(&mut self, snapshot: &tunneld_proto::CompiledPolicy) -> bool {
-        // Apply whenever deserialization succeeds. An empty `rules` payload
-        // (including a legitimately empty policy that revokes all rules) clears
-        // the existing rule sets instead of being ignored.
-        let rules: Vec<RbacRule> = if snapshot.rules.is_empty() {
-            Vec::new()
-        } else {
-            match serde_json::from_slice::<Vec<RbacRule>>(&snapshot.rules) {
-                Ok(r) => r,
-                Err(e) => {
-                    tracing::warn!(
-                        error = %e,
-                        "failed to deserialize compiled policy snapshot; previous (possibly stale) rules remain active until a valid snapshot arrives"
-                    );
-                    return false;
-                }
-            }
-        };
-        self.rbac_rules = rules.clone();
-        self.resource_policies = rules.clone();
-        self.rules = rules;
-        true
-    }
-
-    pub fn consume_edge_snapshot(&mut self, snapshot: &tunneld_proto::EdgeSnapshot) -> bool {
-        // `policy` and `compiled_policy` are aliases for the same bundle; apply
-        // at most one of them so a stale/empty alias cannot clobber the
-        // authoritative one. Prefer `policy` (the canonical field) when it
-        // carries rules, falling back to `compiled_policy` for snapshots that
-        // only populate the alias. If the primary alias fails to deserialize,
-        // attempt the alternate alias before retaining stale rules.
-        if !snapshot.policy.rules.is_empty() {
-            if self.consume_snapshot(&snapshot.policy) {
-                return true;
-            }
-            if !snapshot.compiled_policy.rules.is_empty()
-                && self.consume_snapshot(&snapshot.compiled_policy)
-            {
-                return true;
-            }
-            false
-        } else if !snapshot.compiled_policy.rules.is_empty() {
-            self.consume_snapshot(&snapshot.compiled_policy)
-        } else {
-            // Both empty: clear any existing rules.
-            self.consume_snapshot(&snapshot.policy)
-        }
-    }
-
-    pub fn read_only(&self) -> bool {
-        true
     }
 }
