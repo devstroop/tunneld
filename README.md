@@ -30,7 +30,7 @@ flowchart LR
 | :--- | :--- |
 | `tunneld-proto` | `FrameCodec`, `postcard` `Envelope`, `MessageKind`, datagram & IP/ICMP packet codecs |
 | `tunneld-core` | Transports (`quinn`, `h2`, `yamux`, `racing`), TLS/PQ, auth, JWT, audit log, mesh, L3/TUN, metrics |
-| `tunneld-control` | Admin Control API, tenant/token authority, OIDC/RBAC/ACME, centralized `AuditLog`, K8s sync target, air-gappable management plane |
+| `tunneld-control` | Admin Control API, tenant/token authority, OIDC/RBAC/ACME, centralized `AuditLog`, K8s sync target, centralized management plane |
 | `tunneld-edge` | Thin data-plane forwarder: eyeball HTTP/WS listener, hostname `router`, TCP/SOCKS5/Bastion proxies, read-only policy enforcer, ControlSync client, `/healthz` `/readyz` `/metrics` |
 | `tunneld-origin` | `OriginSupervisor`, `OriginConnection`, `IngressTable` + L7 middleware, HTTP/TCP/UDP proxy, management API |
 | `tunneld-client` | Client CLI/library for TCP, WebSocket, and L3 TUN access |

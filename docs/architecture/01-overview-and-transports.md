@@ -6,7 +6,7 @@
 
 `tunneld-origin` runs inside a private network or behind CGNAT with **zero inbound ports** and maintains persistent outbound connections to lightweight `tunneld-edge` PoPs. Eyeballs and `tunneld-client` connect to `tunneld-edge`, which authenticates locally, resolves hostnames via `router.rs`, and forwards traffic back through the established tunnel.
 
-- **Control / Data Plane Split (Target)**: Management APIs (`admin.rs`), tenant/token authority, OIDC/RBAC/ACME, `AuditLog`, and Kubernetes sync (`tunneld-k8s`) move out of `tunneld-edge` into **`tunneld-control`** (`crates/control`), allowing control infrastructure to remain isolated while thin `tunneld-edge` binaries run cleanly on tiny VPS servers without multi-edge admin split-brain.
+- **Control / Data Plane Split (Target)**: Management APIs (`admin.rs`), tenant/token authority, OIDC/RBAC/ACME, `AuditLog`, and Kubernetes sync (`tunneld-k8s`) move out of `tunneld-edge` into **`tunneld-control`** (`crates/control`), allowing control infrastructure to remain isolated while thin `tunneld-edge` binaries run on lightweight edge nodes without multi-edge admin inconsistency.
 
 ```mermaid
 flowchart LR
